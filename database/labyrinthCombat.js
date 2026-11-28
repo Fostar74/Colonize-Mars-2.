@@ -4,7 +4,7 @@ const attackMultipliers = [
   1.96,1.92,1.88,1.84,1.80,1.76,1.72,1.68,1.64,1.60,
   1.56,1.52,1.48,1.44,1.40,1.36,1.32,1.28,1.24,1.20,
 ];
-const roundLimit=20;
+const roundLimit=Infinity;
 const COMBAT_VERSION=2;
 const BALANCE={knightHealMaxPercent:50,knightHealMinRatio:0.92,knightHealMaxRatio:0.99,monsterHealCapFromStage:6,monsterHealCapMultiplier:0.85,monsterHealSoftCapRatio:0.80};
 function knightHealSoftCapRatio(stage){return Math.min(0.99,0.92+(stage-1)*(0.07/24));}
@@ -32,13 +32,12 @@ function createBattle(monster,knight,startedAt) {
 
 function strikeV1(active) {
   const {knight,monster}=active;
-  if(active.round>=150)active.knightHp=0;
   active.round++;
-  const damage=knight.attack;
+  const damage=Math.min(active.monsterHp,Math.max(1,knight.attack*2));
   active.monsterHp=Math.max(0,active.monsterHp-damage);
   active.log.push({round:active.round,actor:"knight",damage,knightHp:active.knightHp,monsterHp:active.monsterHp});
   if(active.monsterHp>0){
-    const monsterDamage=Math.max(1,Math.round(monster.damage*(1-knight.enemyAttackReduction/100)));
+    const monsterDamage=Math.max(1,Math.round(monster.damage*2*(1-knight.enemyAttackReduction/100)));
     active.knightHp=Math.max(0,active.knightHp-monsterDamage);
     if(active.knightHp>0&&knight.healing>0)
       active.knightHp=Math.min(knight.maxHp,active.knightHp+Math.floor((knight.maxHp-active.knightHp)*knight.healing/100));
@@ -57,13 +56,12 @@ function strikeV1(active) {
 
 function strikeV2(active){
   const {knight,monster}=active;
-  if(active.round>=roundLimit){active.knightHp=0;return {victory:false,defeat:true};}
   active.round++;
-  const damage=Math.min(active.monsterHp,knight.attack);
+  const damage=Math.min(active.monsterHp,Math.max(1,knight.attack*2));
   active.monsterHp-=damage;
   active.log.push({round:active.round,actor:"knight",damage,regen:0,knightHp:active.knightHp,monsterHp:active.monsterHp});
   if(active.monsterHp<=0)return {victory:true,defeat:false};
-  const incoming=Math.max(1,Math.round(monster.damage*(1-(knight.enemyAttackReduction||0)/100)));
+  const incoming=Math.max(1,Math.round(monster.damage*2*(1-(knight.enemyAttackReduction||0)/100)));
   const monsterDamage=Math.min(active.knightHp,incoming);
   active.knightHp-=monsterDamage;
   let knightRegen=0,monsterRegen=0;
@@ -75,7 +73,6 @@ function strikeV2(active){
     active.monsterHp+=monsterRegen;
   }
   active.log.push({round:active.round,actor:"monster",damage:monsterDamage,regen:monsterRegen,knightRegen,knightHp:active.knightHp,monsterHp:active.monsterHp});
-  if(active.round>=roundLimit)active.knightHp=0;
   return {victory:false,defeat:active.knightHp<=0};
 }
 function strike(active){return active.combatVersion===2?strikeV2(active):strikeV1(active);}
