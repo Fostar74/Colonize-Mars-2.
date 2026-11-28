@@ -3260,9 +3260,11 @@ Rewards are distributed per participating player, not once per alliance. / На�
         this.sideQuests.record(userId,"labyrinthStart");
         return {battle:active,status:this.getLabyrinthStatus(userId)};
       }
-      if(action!=="strike"||!active)return {error:"Start a battle first."};
+      if(!["strike","attack","critical","regen"].includes(action)||!active)return {error:"Start a battle first."};
       const {monster}=active;
-      const {victory,defeat}=strike(active);
+      const outcome=strike(active,action==="strike"?"attack":action);
+      if(outcome.error)return {error:outcome.error};
+      const {victory,defeat}=outcome;
       if(!victory&&!defeat){
         db.prepare("UPDATE labyrinth_players SET combat_active=? WHERE user_id=?").run(JSON.stringify(active),userId);
         return {battle:active,status:this.getLabyrinthStatus(userId)};
@@ -3288,7 +3290,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const start=this.labyrinthBattle(userId,"start",options);
     if(start.error)return start;
     let result=start;
-    for(let i=0;i<=roundLimit&&result.battle;i++)result=this.labyrinthBattle(userId,"strike");
+    for(let i=0;i<=roundLimit&&result.battle&&!result.error;i++)result=this.labyrinthBattle(userId,"strike");
     return {...result,success:!result.error,room:start.battle?.room};
   }
 

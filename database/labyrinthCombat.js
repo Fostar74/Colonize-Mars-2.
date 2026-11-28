@@ -5,7 +5,7 @@ const attackMultipliers = [
   1.56,1.52,1.48,1.44,1.40,1.36,1.32,1.28,1.24,1.20,
 ];
 const roundLimit=Infinity;
-const COMBAT_VERSION=2;
+const COMBAT_VERSION=3;
 const BALANCE={knightHealMaxPercent:50,knightHealMinRatio:0.92,knightHealMaxRatio:0.99,monsterHealCapFromStage:6,monsterHealCapMultiplier:0.85,monsterHealSoftCapRatio:0.80};
 function knightHealSoftCapRatio(stage){return Math.min(0.99,0.92+(stage-1)*(0.07/24));}
 
@@ -27,7 +27,7 @@ function labyrinthMonster(room,version=COMBAT_VERSION) {
 
 function createBattle(monster,knight,startedAt) {
   const monsterMaxHp=Math.max(1,Math.round(monster.hp*(1-knight.enemyHpReduction/100)));
-  return {room:monster.room,monster,knight,knightHp:knight.maxHp,monsterHp:monsterMaxHp,monsterMaxHp,round:0,log:[],startedAt,combatVersion:COMBAT_VERSION};
+  return {room:monster.room,monster,knight,knightHp:knight.maxHp,monsterHp:monsterMaxHp,monsterMaxHp,round:0,log:[],startedAt,combatVersion:COMBAT_VERSION,criticalUsed:false,regenUsed:false};
 }
 
 function strikeV1(active) {
@@ -75,5 +75,30 @@ function strikeV2(active){
   active.log.push({round:active.round,actor:"monster",damage:monsterDamage,regen:monsterRegen,knightRegen,knightHp:active.knightHp,monsterHp:active.monsterHp});
   return {victory:false,defeat:active.knightHp<=0};
 }
-function strike(active){return active.combatVersion===2?strikeV2(active):strikeV1(active);}
-module.exports={attackMultipliers,roundLimit,COMBAT_VERSION,BALANCE,knightHealSoftCapRatio,labyrinthMonster,createBattle,strike,strikeV1,strikeV2};
+function strikeV3(active,action="attack"){
+  const {knight,monster}=active;
+  if(!["attack","critical","regen"].includes(action))return {error:"Invalid combat action."};
+  if(action==="critical"&&active.criticalUsed)return {error:"Critical Hit already used."};
+  if(action==="regen"&&active.regenUsed)return {error:"Regeneration already used."};
+  active.round++;
+  let damage=0,heal=0;
+  if(action==="regen"){active.regenUsed=true;heal=Math.min(knight.maxHp-active.knightHp,Math.floor(knight.maxHp/2));active.knightHp+=heal;}
+  else{if(action==="critical")active.criticalUsed=true;damage=Math.min(active.monsterHp,Math.max(1,Math.round(knight.attack*(action==="critical"?2:1))));active.monsterHp-=damage;}
+  active.log.push({round:active.round,actor:"knight",action,damage,heal,regen:0,knightHp:active.knightHp,monsterHp:active.monsterHp});
+  if(active.monsterHp<=0)return {victory:true,defeat:false};
+  const incoming=Math.max(1,Math.round(monster.damage*2*(1-(knight.enemyAttackReduction||0)/100)));
+  const monsterDamage=Math.min(active.knightHp,incoming);
+  active.knightHp-=monsterDamage;
+  let knightRegen=0,monsterRegen=0;
+  if(active.knightHp>0){
+    knightRegen=Math.min(Math.floor(knight.maxHp*Math.min(50,knight.healing||0)/100),Math.floor(incoming*knightHealSoftCapRatio(monster.stage)),knight.maxHp-active.knightHp);
+    active.knightHp+=knightRegen;
+    const mitigation=1-(knight.enemyHealingReduction||0)/100;
+    monsterRegen=Math.min(Math.floor(Math.min(active.monsterMaxHp*monster.heal/100,monster.healingCap??Infinity)*mitigation),Math.floor(knight.attack*0.8),active.monsterMaxHp-active.monsterHp);
+    active.monsterHp+=monsterRegen;
+  }
+  active.log.push({round:active.round,actor:"monster",damage:monsterDamage,regen:monsterRegen,knightRegen,knightHp:active.knightHp,monsterHp:active.monsterHp});
+  return {victory:false,defeat:active.knightHp<=0};
+}
+function strike(active,action="attack"){if(active.combatVersion===3)return strikeV3(active,action);if(action!=="attack")return {error:"Special abilities require a new battle."};return active.combatVersion===2?strikeV2(active):strikeV1(active);}
+module.exports={attackMultipliers,roundLimit,COMBAT_VERSION,BALANCE,knightHealSoftCapRatio,labyrinthMonster,createBattle,strike,strikeV1,strikeV2,strikeV3};

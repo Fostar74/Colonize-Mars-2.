@@ -359,7 +359,7 @@ function EventsPanel({onOpenInventory}) {
       const result=await response.json();
       if(!response.ok)throw Error(result.message||"Battle action failed.");
       setLabyrinthBattle(result.battle||null);setLabyrinth(result.status);
-      if(action==="strike"){
+      if(action==="strike"||action==="attack"||action==="critical"){
         setLabyrinthImpact(n=>n+1);
         await new Promise(resolve=>setTimeout(resolve,1700));
       }
@@ -481,7 +481,7 @@ function EventsPanel({onOpenInventory}) {
             </div>
           </div>
           <style>{`@keyframes labyrinthBolt{0%{left:0;opacity:0;transform:scale(.5)}15%{opacity:1}85%{opacity:1}100%{left:95%;opacity:0;transform:scale(1.6)}}@keyframes labyrinthCounter{0%{right:0;opacity:0;transform:scale(.5)}15%{opacity:1}85%{opacity:1}100%{right:95%;opacity:0;transform:scale(1.6)}}@keyframes labyrinthHeroStrike{0%{transform:translateX(0)}35%{transform:translateX(25px) scale(1.05)}100%{transform:translateX(0)}}@keyframes labyrinthMonsterHit{0%{transform:translateX(0);filter:brightness(1)}40%{transform:translateX(12px);filter:brightness(2.5)}70%{transform:translateX(-12px)}100%{transform:translateX(0);filter:brightness(1)}}`}</style>
-          {labyrinthBattle?.log?.length>0&&<p style={{background:"#060c1dcc",padding:10,borderRadius:8,textAlign:"center"}}>{t("Last round","Последен рунд")}: ⚔️ −{labyrinthBattle.log[labyrinthBattle.log.length-2]?.damage||labyrinthBattle.log[labyrinthBattle.log.length-1]?.damage} · {t("Monster counterattack","Контраатака на чудовището")}: −{labyrinthBattle.log[labyrinthBattle.log.length-1]?.actor==="monster"?labyrinthBattle.log[labyrinthBattle.log.length-1].damage:0}</p>}
+          {labyrinthBattle?.log?.length>0&&<p style={{background:"#060c1dcc",padding:10,borderRadius:8,textAlign:"center"}}>{t("Last round","Последен рунд")}: {labyrinthBattle.log[labyrinthBattle.log.length-2]?.action==="regen"?"💚 +"+labyrinthBattle.log[labyrinthBattle.log.length-2].heal+" HP":"⚔️ −"+(labyrinthBattle.log[labyrinthBattle.log.length-2]?.damage??0)} · {t("Monster counterattack","Контраатака на чудовището")}: −{labyrinthBattle.log[labyrinthBattle.log.length-1]?.actor==="monster"?labyrinthBattle.log[labyrinthBattle.log.length-1].damage:0}</p>}
         </div>
 
         </>}
@@ -490,14 +490,19 @@ function EventsPanel({onOpenInventory}) {
         {labyrinth.medicineFound?<p style={{color:"#f8b7d8",fontWeight:800}}>🧪 {t("You found Nova's medicine!","Откри лекарството за Nova!")}</p>:<>
           {labyrinthBattle?<div style={{display:"flex",gap:12,flexWrap:"wrap",marginBottom:12}}>
             <button type="button" disabled={labyrinthBusy} onClick={()=>labyrinthCombat("strike")} style={{padding:"14px 28px",fontWeight:900,fontSize:18,background:"#b65b18",color:"white",borderRadius:10}}>⚔️ {t("ATTACK","АТАКУВАЙ")} · {t("Round","Рунд")} {labyrinthBattle.round+1}</button>
+            {labyrinthBattle.combatVersion===3&&<>
+              <button type="button" disabled={labyrinthBusy||labyrinthBattle.criticalUsed} onClick={()=>labyrinthCombat("critical")} style={{padding:"14px 22px",fontWeight:900,background:"#c43c2e",color:"white",borderRadius:10}}>💥 {t("Critical Hit","Критичен удар")}{labyrinthBattle.criticalUsed?" ✓":""}</button>
+              <button type="button" disabled={labyrinthBusy||labyrinthBattle.regenUsed} onClick={()=>labyrinthCombat("regen")} style={{padding:"14px 22px",fontWeight:900,background:"#2a8f5b",color:"white",borderRadius:10}}>💚 {t("Regeneration","Регенерация")}{labyrinthBattle.regenUsed?" ✓":""}</button>
+            </>}
 
           </div>:<button type="button" disabled={labyrinthBusy||(labyrinth.missionsToday>=labyrinth.missionsPerDay&&!labyrinth.bonusBattles)} onClick={()=>labyrinthCombat("start")} style={{padding:"12px 24px",fontWeight:800,background:"#7452b1",color:"white",borderRadius:9}}>{t("Enter chamber and face monster","Влез в залата и се изправи срещу чудовището")}</button>}
           {labyrinthBattle&&<div style={{marginTop:12}}><p style={{color:"#e6cda7"}}>{t("You can leave this battle to replay an easier cleared room. The attempt is not refunded.","Можеш да напуснеш тази битка и да повториш по-лесна спечелена стая. Опитът не се връща.")}</p><button type="button" disabled={labyrinthBusy} onClick={()=>labyrinthCombat("retreat")} style={{padding:"9px 16px",background:"#6d4050",color:"white",borderRadius:8}}>{t("Leave battle","Напусни битката")}</button></div>}
           {labyrinth.room>1&&<div style={{marginTop:12}}>
-            <label htmlFor="labyrinth-replay-room">{t("Repeat a cleared room (automatic battle)","Повтори спечелена стая (автоматична битка)")}: </label>
+            <label htmlFor="labyrinth-replay-room">{t("Repeat a cleared room","Повтори спечелена стая")}: </label>
             <select id="labyrinth-replay-room" defaultValue={Math.max(1,labyrinth.room-1)} onChange={e=>{e.currentTarget.dataset.room=e.target.value;}} style={{padding:7,background:"#28213b",color:"white"}}>
               {Array.from({length:Math.min(300,labyrinth.room-1)},(_,i)=><option key={i+1} value={i+1}>{Math.ceil((i+1)/10)}-{i%10+1}</option>)}
             </select>
+            <button type="button" disabled={labyrinthBusy||!!labyrinthBattle||(labyrinth.missionsToday>=labyrinth.missionsPerDay&&!labyrinth.bonusBattles)} onClick={()=>labyrinthCombat("start",Number(document.getElementById("labyrinth-replay-room")?.value)||1)} style={{marginLeft:8,padding:"8px 14px"}}>{t("Manual battle","Ръчна битка")}</button>
             <button type="button" disabled={labyrinthBusy||(labyrinth.missionsToday>=labyrinth.missionsPerDay&&!labyrinth.bonusBattles)} onClick={()=>replayClearedLabyrinthRoom(Number(document.getElementById("labyrinth-replay-room")?.value)||1)} style={{marginLeft:8,padding:"8px 14px"}}>{t("Auto battle","Автоматична битка")}</button>
           </div>}
         </>}
