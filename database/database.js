@@ -1853,7 +1853,10 @@ class DatabaseManager {
       db.prepare("UPDATE game_progress SET resources=?,last_saved=CURRENT_TIMESTAMP WHERE user_id=?").run(JSON.stringify(progress.resources),userId);
       db.prepare("INSERT OR IGNORE INTO alliance_treasury(alliance_id,resources,bonuses) VALUES (?,?,?)").run(member.alliance_id,JSON.stringify({Gold:0,Iron:0,Water:0,Solar:0}),"{}");
       db.prepare("UPDATE alliance_treasury SET resources=? WHERE alliance_id=?").run(JSON.stringify(treasury),member.alliance_id);
-      return {from,to,amount,received,donated,economy:this.allianceEconomy(userId,member.alliance_id)};
+      const pointsEarned=Math.floor(donated/10);
+      db.prepare("INSERT OR IGNORE INTO alliance_wallets(user_id) VALUES (?)").run(userId);
+      db.prepare("UPDATE alliance_wallets SET points=points+? WHERE user_id=?").run(pointsEarned,userId);
+      return {from,to,amount,received,donated,pointsEarned,economy:this.allianceEconomy(userId,member.alliance_id)};
     }).immediate();
   }
   upgradeAllianceBonus(userId,kind){
@@ -3261,6 +3264,15 @@ class DatabaseManager {
     return db.transaction(()=>{
       const season=db.prepare("SELECT * FROM saturday_invasion_seasons WHERE week_start=?").get(weekStart);
       if(!season||season.settled||Date.now()<season.ends_at)return false;
+      // Award market points at the existing season reset, including extra test seasons.
+      // The season's settled flag and wallet credits commit in the same transaction.
+      const marketAwards=db.prepare(`SELECT m.user_id,m.score FROM saturday_invasion_members m
+        JOIN saturday_invasion_runs r ON r.id=m.run_id WHERE r.week_start=? AND m.score>=10`).all(weekStart);
+      for(const player of marketAwards){
+        const points=Math.floor(player.score/10);
+        db.prepare("INSERT OR IGNORE INTO alliance_wallets(user_id) VALUES (?)").run(player.user_id);
+        db.prepare("UPDATE alliance_wallets SET points=points+? WHERE user_id=?").run(points,player.user_id);
+      }
       if(season.test_only){
         const completedAt=Date.now();
         db.prepare("UPDATE saturday_invasion_runs SET status='completed',completed_at=COALESCE(completed_at,?) WHERE week_start=? AND status='active'").run(completedAt,weekStart);
