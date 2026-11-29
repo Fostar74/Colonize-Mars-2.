@@ -50,7 +50,16 @@ test("invasion resolves two defeats, three combined contingents, treatment and p
     const army=id=>JSON.parse(game.runtime(id).army)[unit]||0;
     for(const id of ids)game.runtime(id);
     for(const [id,count] of [[home,3],[a,1],[b,200],[c,200],[d,1500]])setArmy(id,count);
-    const started=game.startSaturdayAllianceInvasion(home);
+    now=start-86400000;
+    assert.match(game.startSaturdayAllianceInvasion(home).error,/only be started on Saturday/);
+    now=start;
+    assert.match(game.startSaturdayAllianceInvasion(a).error,/Only an alliance leader or co-leader/);
+    sql.prepare("UPDATE alliance_members SET role='Co-Leader' WHERE user_id=?").run(a);
+    assert.equal(game.getSaturdayAllianceInvasion(home).alliance.canStart,true);
+    assert.equal(game.getSaturdayAllianceInvasion(a).alliance.canStart,true);
+    assert.equal(game.getSaturdayAllianceInvasion(b).alliance.canStart,false);
+    const started=game.startSaturdayAllianceInvasion(a);
+    assert.match(game.startSaturdayAllianceInvasion(home).error,/already started/);
     assert.ok(started.success,started.error);
     const run=started.runId;
     const state=id=>sql.prepare("SELECT * FROM saturday_invasion_members WHERE run_id=? AND user_id=?").get(run,id);

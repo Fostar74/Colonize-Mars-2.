@@ -1,3 +1,4 @@
+import InvasionStartButton, {canLeadInvasion} from "../shared/InvasionStartButton";
 import PlayerAvatar from "../shared/PlayerAvatar";
 import AllianceMessages from "./AllianceMessages";
 import AllianceMineProgress from "./AllianceMineProgress";
@@ -61,6 +62,10 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
    <p style={{marginTop:20}}>{t("To join an existing alliance, open","За да се присъединиш, отвори")} <strong>{t("Rankings → Alliances","Класиране → Алианси")}</strong> {t("and click Apply to Join beside its name. No typing or search required.","и натисни бутона за кандидатстване до името му.")}</p>
   </div>:<div>
    <h3>🛡 {state.alliance.name}</h3>
+   {canLeadInvasion(state.alliance.role)&&<section aria-label={localLabel("Alien Invasion")}>
+     <strong>{localLabel("Alien Invasion")}</strong>
+     <InvasionStartButton api={api} userId={getUserId()} headers={headers()} role={state.alliance.role}/>
+   </section>}
    <section style={{margin:"12px 0",padding:12,border:"1px solid #47758e",borderRadius:8,background:"#142637"}}>
     <h4 style={{marginTop:0}}>{t("Alliance profile","Профил на алианса")}</h4>
     {state.alliance.description?<p style={{overflowWrap:"anywhere"}}><LinkifiedText text={state.alliance.description}/></p>:<p>{t("The alliance has not added a profile message yet.","Алиансът все още няма представяне.")}</p>}
