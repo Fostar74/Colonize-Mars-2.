@@ -3404,7 +3404,13 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const season=db.prepare("SELECT settled FROM saturday_invasion_seasons WHERE week_start=?").get(window.startsAt);
     const reward=db.prepare("SELECT rank,amount_each AS amountEach,credited_at AS creditedAt FROM saturday_invasion_reward_ledger WHERE week_start=? AND user_id=?").get(window.startsAt,userId)||null;
     const myAttacks=myRun?db.prepare("SELECT id,level,launched_at AS launchedAt,arrives_at AS arrivesAt,resolved_at AS resolvedAt,result FROM saturday_invasion_attacks WHERE run_id=? AND user_id=? AND resolved_at IS NULL ORDER BY id DESC LIMIT 20").all(myRun.id,userId).map(attack=>({...attack,result:attack.result?JSON.parse(attack.result):null})):[];
-    return {name:"Alien Invasion",startsAt:test?novaInvasionTestStart:window.startsAt,endsAt:test?novaInvasionTestEnd:window.endsAt,active:!!test||isOpen,settled:!test&&!!season?.settled,reward:test?null:reward,alliance:alliance?{...alliance,run:myRun?{id:myRun.id,status:myRun.status}:null,testAttempts:test?{remaining:test.remaining,total:test.total,blocked:test.blocked}:null,canStart:["Leader","Co-Leader"].includes(alliance.role)&&(test?test.remaining>0&&!test.blocked:isOpen&&!myRun)}:null,myResult:mine,myAttacks,alliances,players,rewards:[50000,30000,15000].map((amount,index)=>({rank:index+1,resources:amount})),nextStartsAt:now>=window.endsAt?window.startsAt+7*86400000:window.startsAt};
+    const weeklyOpen=now>=upcoming.startsAt&&now<upcoming.endsAt;
+    const regularSchedule={
+      ...upcoming,
+      nextStartsAt:upcoming.startsAt+7*86400000,
+      attemptsRemaining:alliance?Number(!weeklyOpen||!myRun):null,
+    };
+    return {name:"Alien Invasion",regularSchedule,startsAt:test?novaInvasionTestStart:window.startsAt,endsAt:test?novaInvasionTestEnd:window.endsAt,active:!!test||isOpen,settled:!test&&!!season?.settled,reward:test?null:reward,alliance:alliance?{...alliance,run:myRun?{id:myRun.id,status:myRun.status}:null,testAttempts:test?{remaining:test.remaining,total:test.total,blocked:test.blocked}:null,canStart:["Leader","Co-Leader"].includes(alliance.role)&&(test?test.remaining>0&&!test.blocked:isOpen&&!myRun)}:null,myResult:mine,myAttacks,alliances,players,rewards:[50000,30000,15000].map((amount,index)=>({rank:index+1,resources:amount})),nextStartsAt:now>=window.endsAt?window.startsAt+7*86400000:window.startsAt};
   }
 
   getInvasionReports(userId,before) {
@@ -3445,7 +3451,9 @@ Rewards are distributed per participating player, not once per alliance. / На�
     }
     const mine=db.prepare("SELECT COUNT(*) AS count FROM mothership_attacks WHERE event_id=? AND user_id=?").get(event.id,userId).count;
     const prestige=db.prepare("SELECT prestige FROM alien_rewards WHERE user_id=?").get(userId)?.prestige||0;
-    return {id:event.id,serverTime:now,name:"Attack the Alien Command Ship",startsAt:event.starts_at,endsAt:event.ends_at,active:now>=event.starts_at&&now<event.ends_at,settled:!!event.rewards_distributed,coordinates:{x:50,y:50},hp:event.hp_remaining,attacksRemaining:Math.max(0,10-mine),myAttacks:mine,prestige,attacks,rankings,nextStartsAt:event.ends_at<=now?weekStart+7*86400000:weekStart+7*86400000};
+    const scheduleStart=now>=event.ends_at?weekStart+7*86400000:event.starts_at;
+    const schedule={startsAt:scheduleStart,endsAt:scheduleStart+event.ends_at-event.starts_at,nextStartsAt:scheduleStart+7*86400000};
+    return {id:event.id,serverTime:now,schedule,name:"Attack the Alien Command Ship",startsAt:event.starts_at,endsAt:event.ends_at,active:now>=event.starts_at&&now<event.ends_at,settled:!!event.rewards_distributed,coordinates:{x:50,y:50},hp:event.hp_remaining,attacksRemaining:Math.max(0,10-mine),myAttacks:mine,prestige,attacks,rankings,nextStartsAt:event.ends_at<=now?weekStart+7*86400000:weekStart+7*86400000};
   }
 
   launchMothershipAttack(userId,selectedArmy,formation,includeCyberKnight) {

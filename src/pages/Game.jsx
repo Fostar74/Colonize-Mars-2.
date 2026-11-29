@@ -1,3 +1,4 @@
+import EventCountdown from "../shared/EventCountdown";
 import InvasionStandings from "../shared/InvasionStandings";
 import InvasionStartButton, {canLeadInvasion} from "../shared/InvasionStartButton";
 import ChangeUsername from "../shared/ChangeUsername";
@@ -266,7 +267,7 @@ function LabyrinthMap({labyrinth,busy,onMove,onBacktrack,t}){
 }
 
 function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
-  const {locale,language,t,label}=useLanguage();
+  const {locale,t,label}=useLanguage();
   const navigate=useNavigate();
   const [data,setData]=useState(null);
   const [motherShip,setMotherShip]=useState(null);
@@ -278,15 +279,24 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
   const [labyrinthBusy,setLabyrinthBusy]=useState(false);
   const [labyrinthNotice,setLabyrinthNotice]=useState("");
   const [labyrinthTick,setLabyrinthTick]=useState(Date.now());
+  const [serverOffset,setServerOffset]=useState(null);
+  const eventClock=serverOffset==null?null:labyrinthTick+serverOffset;
+
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
   const userId=sessionStorage.getItem("userId");
   const api=(process.env.REACT_APP_API_URL||window.location.origin).replace(/\/$/,"");
   const headers={Authorization:"Bearer "+sessionStorage.getItem("authToken"),"Content-Type":"application/json"};
   const refresh=async()=>{
+    const requestedAt=Date.now();
     const response=await fetch(api+"/events/"+encodeURIComponent(userId),{headers,cache:"no-store"});
     const result=await response.json();
     if(!response.ok)throw Error(result.message||"Events unavailable.");
+    const receivedAt=Date.now();
+    if(Number.isFinite(result.serverTime)){
+      setServerOffset(result.serverTime-(requestedAt+receivedAt)/2);
+      setLabyrinthTick(receivedAt);
+    }
     setData(result.saturdayInvasion);
     setMotherShip(result.motherShip||null);
     setLabyrinth(result.labyrinth||null);
@@ -311,7 +321,6 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
     return [[days,t("d","д")],[hours,t("h","ч")],[minutes,t("min","мин")],[remaining,t("s","сек")]]
       .filter(([value],index)=>value||index===3).map(([value,suffix])=>value.toLocaleString(locale)+" "+suffix).join(" ");
   };
-  const date=value=>value?new Date(value).toLocaleString(language==="bg"?"bg-BG":"en-US",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"})+" UTC":"—";
   const crystalLabel={yellow:t("yellow","жълт"),blue:t("blue","син"),orange:t("orange","оранжев"),purple:t("purple","лилав")};
   const runLabyrinthMission=async(room)=>{
     setLabyrinthBusy(true);setLabyrinthNotice("");
@@ -384,10 +393,17 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
   if(!data)return <div><p>{label(notice)||t("Loading events…","Зареждане на събитията…")}</p></div>;
   return <div style={{color:"#eef6ff",padding:12,minWidth:0}}>
     <h2>{label("Alien Invasion")}</h2>
+    <div className="event-countdown-grid">
+      <EventCountdown title={t("Saturday Alien Invasion","Съботно извънземно нашествие")}
+        clock={eventClock} schedule={data.regularSchedule}
+        remainingAttempts={data.regularSchedule?.attemptsRemaining}/>
+      <EventCountdown title={t("Alien Command Ship","Команден кораб на извънземните")}
+        clock={eventClock} schedule={motherShip?.schedule} remainingAttempts={motherShip?.attacksRemaining}/>
+    </div>
     {data.active&&(!data.alliance?.run||data.alliance.testAttempts?.remaining>0&&data.alliance.run.status==="completed")&&<p>{t("Awaiting alliance leader activation","Очаква активиране от лидера")}</p>}
     {!data.active&&data.settled&&<p>{t("Event results are final","Класирането е окончателно")}</p>}
-    {!data.active&&<p>{t("Next invasion in:","Следващо нашествие след:")} {formatDuration(Math.max(0,data.nextStartsAt-labyrinthTick))} · {date(data.nextStartsAt)}</p>}
-    <p>{date(data.startsAt)} – {date(data.endsAt)}</p>
+    {data.alliance?.testAttempts&&<EventCountdown title={t("NOVA LEGION Sunday invasion tests","Неделни тестове на NOVA LEGION")}
+      clock={eventClock} schedule={data} oneTime/>}
     {data.alliance?.testAttempts&&<p>{t("NOVA LEGION test runs are separate from weekly standings and prizes.","Тестовите участия на NOVA LEGION са отделни от седмичното класиране и наградите.")}</p>}
     {!data.alliance?.testAttempts&&<p>{t("Alliance prizes are awarded at the Sunday 00:00 UTC reset after all alliances finish: 1st place 50,000, 2nd 30,000, 3rd 15,000 of EACH resource for each member with points. Prizes are saved in Inventory and can be withdrawn later.","Наградите се раздават при ресета в неделя в 00:00 UTC, след като приключат всички алианси: 1-во място 50 000, 2-ро 30 000, 3-то 15 000 от ВСЕКИ ресурс за всеки член с точки. Наградите се пазят в Инвентара и могат да се изтеглят по-късно.")}</p>}
     {data.reward&&<p role="status" style={{fontWeight:700}}>🎁 {t("Reward deposited in Inventory","Наградата е добавена в Инвентара")}: #{data.reward.rank} · {Number(data.reward.amountEach).toLocaleString(locale)} {t("of each resource","от всеки ресурс")}. <button type="button" onClick={onOpenInventory}>{t("Open Inventory","Отвори Инвентара")}</button></p>}
@@ -407,7 +423,7 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
       {data.myAttacks?.filter(attack=>!attack.result).map(attack=><p key={attack.id}>
         {t("Incoming alien attack","Приближаваща извънземна атака")} · {t("Wave","Вълна")} {attack.level} · {formatDuration(Math.max(0,attack.arrivesAt-labyrinthTick))}
       </p>)}
-      {data.alliance&&!data.alliance.run&&!canLeadInvasion(data.alliance.role)&&<p>{t("Only an alliance leader or co-leader can start the event, and only during Saturday UTC.","Само лидерът или заместникът на алианса може да стартира събитието в събота по UTC.")}</p>}
+      {data.alliance&&!data.alliance.run&&!data.alliance.testAttempts&&!canLeadInvasion(data.alliance.role)&&<p>{t("Only an alliance leader or co-leader can start the event, and only during Saturday UTC.","Само лидерът или заместникът на алианса може да стартира събитието в събота по UTC.")}</p>}
     </div>}
     <InvasionReports api={api} userId={userId} />
     <section style={{margin:"18px 0",padding:16,border:"1px solid #536c80",borderRadius:12,background:"rgba(14,27,44,.75)"}} aria-label={t("Saturday invasion standings","Класиране на съботната инвазия")}>
@@ -421,9 +437,9 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
     </section>
     {motherShip&&<div style={{border:"1px solid #789",borderRadius:8,padding:10,marginBottom:12}}>
       <h2>{t("Attack on the Alien Command Ship","Атака срещу командния кораб на извънземните")}</h2>
-      <p>{motherShip.active?t("Event is active","Събитието е активно"):motherShip.settled?t("Results are final","Класирането е окончателно"):t("Scheduled weekly event","Седмично събитие")}: {date(motherShip.startsAt)} – {date(motherShip.endsAt)}</p>
+      {motherShip.settled&&<p>{t("Results are final","Класирането е окончателно")}</p>}
       <p>{t("The flight takes 30 seconds. After the battle, your full army and Cyber Knight return immediately, ready to attack again. Each attack has a damage total in Reports.","Полетът трае 30 секунди. След битката цялата армия и Cyber Knight се връщат веднага и са готови за нова атака. Нанесените щети от всяка атака се виждат в „Доклади“.")}</p>
-      <p>{t("Attacks remaining","Оставащи атаки")}: {motherShip.attacksRemaining} · {t("Alien Command Ship health","Живот на командния кораб на извънземните")}: {Number(motherShip.hp||0).toLocaleString(locale)}</p>
+      <p>{t("Alien Command Ship health","Живот на командния кораб на извънземните")}: {Number(motherShip.hp||0).toLocaleString(locale)}</p>
       {motherShip.rankings?.length>0&&<div style={{overflowX:"auto"}}><table><thead><tr><th>#</th><th>{t("Player","Играч")}</th><th>{t("Damage","Щети")}</th><th>{t("Attacks","Атаки")}</th></tr></thead><tbody>{motherShip.rankings.slice(0,10).map((row,index)=><tr key={row.user_id}><td>{index+1}</td><td>{row.username}</td><td>{Number(row.damage||0).toLocaleString(locale)}</td><td>{row.attacks}</td></tr>)}</tbody></table></div>}
       <button type="button" onClick={()=>navigate("/map?campaign=1")}>{t("Open command ship campaign","Отвори кампанията срещу кораба")}</button>
     </div>}
@@ -938,6 +954,8 @@ function Game() {
     else setMessageRecipient("");
   };
 
+  const questRewardCount=mainRewards.length+sideQuestUnread;
+
   return (
     <div className="game-container earth-chapter">
       <div className="top-resource-bar">
@@ -963,16 +981,15 @@ function Game() {
       <div className="bottom-bar">
         <button onClick={() => setShowCyberKnight(true)}>{t("Cyber Knight","Cyber Knight")}</button>
         <button onClick={()=>setShowTalents(true)}>{t("Commander Protocols","Протоколи на командира")}</button>
-        <button className={sideQuestUnread?"messages-nav-button messages-unread":""} onClick={()=>{
+        <button className={questRewardCount>0?"messages-nav-button messages-unread":""} onClick={()=>{
           if(sideQuestUnread)acknowledgeSideRewards([sideReward]);
           setQuestTab(sideQuestUnread?"side":"main");
           setShowQuests(true);
-        }}>{t("Quests","Мисии")}{Boolean(sideQuestUnread)&&<span className="messages-badge"
-          aria-label={t("Side quest reward available","Налична награда за странична мисия")}>1</span>}</button>
+        }}>{t("Quests","Мисии")}{questRewardCount>0&&<span className="messages-badge"
+          aria-label={t(`Unclaimed quest rewards: ${questRewardCount}`,`Неполучени награди за мисии: ${questRewardCount}`)}>{questRewardCount}</span>}</button>
         <button onClick={() => navigate("/map?campaign=1")}>{t("Campaign","Кампании")}</button>
-        <button className={mainRewards.length?"messages-nav-button messages-unread":""} onClick={()=>{setOpenLabyrinthFromMission(false);setShowEvents(true);}}>
-          {t("Events","Събития")}{mainRewards.length>0&&<span className="messages-badge"
-            aria-label={t("Main quest reward available","Налична награда за основна мисия")}>{mainRewards.length}</span>}
+        <button onClick={()=>{setOpenLabyrinthFromMission(false);setShowEvents(true);}}>
+          {t("Events","Събития")}
         </button>
         <button onClick={()=>setShowMarket(true)}>{t("Market","Пазар")}</button>
         <button className={hospitalWoundedCount>0?"reports-nav-button reports-unread":""} onClick={()=>{
@@ -1080,9 +1097,7 @@ function Game() {
       )}
 
       {showTalents&&<div className="popup"><div className="popup-header"><span>{t("COMMANDER PROTOCOLS","ПРОТОКОЛИ НА КОМАНДИРА")}</span><button className="close-button" onClick={()=>setShowTalents(false)}>X</button></div><div className="popup-content"><PlayerTalents/></div></div>}
-      {showEvents&&<div className="popup" style={{zIndex:1004}}><div className="popup-header"><span>{t("EVENTS","СЪБИТИЯ")}</span><button className="close-button" onClick={()=>setShowEvents(false)}>X</button></div><div className="popup-content">{mainRewards.length>0&&<button type="button" className="messages-nav-button messages-unread" onClick={()=>{
-        setShowEvents(false);setQuestTab("main");setShowQuests(true);
-      }}>{t("View main quest rewards","Виж наградите за основните мисии")}</button>}<EventsPanel initialLabyrinth={openLabyrinthFromMission} onOpenInventory={()=>{setShowEvents(false);setShowInventory(true);}}/></div></div>}
+      {showEvents&&<div className="popup" style={{zIndex:1004}}><div className="popup-header"><span>{t("EVENTS","СЪБИТИЯ")}</span><button className="close-button" onClick={()=>setShowEvents(false)}>X</button></div><div className="popup-content"><EventsPanel initialLabyrinth={openLabyrinthFromMission} onOpenInventory={()=>{setShowEvents(false);setShowInventory(true);}}/></div></div>}
       {showAlliance&&<div className="popup"><div className="popup-header"><span>{t("ALLIANCE","АЛИАНС")}</span><button className="close-button" onClick={()=>setShowAlliance(false)}>X</button></div><div className="popup-content"><AlliancePanel key={supportTarget?.id || "alliance"} supportTarget={supportTarget} playerAction={playerAction} tab={allianceTab} setTab={setAllianceTab} markMessagesDisplayed={markAllianceMessagesDisplayed}/></div></div>}
       {showRankings&&<div className="popup"><div className="popup-header"><span>{t("RANKINGS","КЛАСИРАНЕ")}</span><button className="close-button" onClick={()=>setShowRankings(false)}>X</button></div><div className="popup-content"><Rankings playerAction={playerAction}/></div></div>}
       {messageRecipient!==null&&<div className="popup" style={{zIndex:1002}}>

@@ -533,7 +533,11 @@ router.get("/events/invasion-reports/:userId",requireSession,(req,res)=>{
 });
 
 router.get("/events/:userId",requireSession,(req,res)=>{
-  try{const userId=Number(req.params.userId);res.json({saturdayInvasion:db.getSaturdayAllianceInvasion(userId),motherShip:db.getMothershipEvent(userId),labyrinth:db.getLabyrinthStatus(userId)});}
+  try{
+    const userId=Number(req.params.userId);
+    const saturdayInvasion=db.getSaturdayAllianceInvasion(userId),motherShip=db.getMothershipEvent(userId),labyrinth=db.getLabyrinthStatus(userId);
+    res.json({saturdayInvasion,motherShip,labyrinth,serverTime:Date.now()});
+  }
   catch(error){console.error("Events:",error);res.status(500).json({message:"Events unavailable."});}
 });
 router.post("/events/labyrinth/battle",requireSession,(req,res)=>{
