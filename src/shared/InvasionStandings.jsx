@@ -15,7 +15,7 @@ export default function InvasionStandings({players,clock,formatDuration,alliance
           <strong className={"invasion-defeats invasion-defeats-"+Math.min(2,player.defeats)}>
             {t("Defeats","Поражения")} {player.defeats}/2
             {player.defeats===1&&" · "+t("Needs reinforcement","Нуждае се от подкрепление")}
-            {player.eliminated&&" · "+t("Eliminated","Елиминиран")}
+            {Boolean(player.eliminated)&&" · "+t("Eliminated","Елиминиран")}
           </strong>}</p>
       {player.incomingAttack?<p>{t("Incoming wave","Приближаваща вълна")} {player.incomingAttack.level} · {formatDuration(Math.max(0,player.incomingAttack.arrivesAt-clock))}</p>
         :!player.supportOnly&&<p>{t("Waves resolved","Приключили вълни")} {player.waves}/20</p>}
