@@ -1,6 +1,6 @@
 import React from "react";
 import {useLanguage} from "../language";
-import {CampaignUnits,CampaignFormation} from "./CampaignArmy";
+import {CampaignUnits,CampaignFormation} from "./CampaignArmy.jsx";
 import {campaignCargo} from "./campaignArmy";
 import {armyPopulation} from "./unitProfiles";
 
