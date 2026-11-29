@@ -85,22 +85,31 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
       row.add(column);
     }
   }
-  const bonusesForSide=side=>side===playerSide?bonuses:((defenderIsPlayer||alienBaseDefense)&&side===1?options.defenderBonuses||null:null);
+  const bonusesForSide=side=>side===0&&attackerIsAlien?options.attackerBonuses||null:side===playerSide?bonuses:((defenderIsPlayer||alienBaseDefense)&&side===1?options.defenderBonuses||null:null);
   const bonusesForGroup=(side,group)=>group.contingent?.bonuses||bonusesForSide(side);
   // Each side's deployed special units provide their bonuses for the entire battle.
   const specialBonuses = [
     specialUnitCombatBonuses(attackerIsAlien ? null : attackerArmy),
     specialUnitCombatBonuses(defenderIsPlayer ? defenderArmy : null)
   ];
+  const combinedDebuffs = options.defenderContingents?.length ? {} : null;
+  if(combinedDebuffs){
+    for(const force of [bonusesForSide(1),...options.defenderContingents.map(item=>item.bonuses)]){
+      for(const [unit,effects] of Object.entries(force?.enemyDebuffs||{})){
+        const current=combinedDebuffs[unit]??={};
+        for(const [stat,value] of Object.entries(effects))current[stat]=Math.max(current[stat]||0,Number(value)||0);
+      }
+    }
+  }
   // Apply each owner’s upgrades and equipment, including opposing equipment debuffs.
   for(let side=0;side<2;side++)for(const group of sides[side]){
     const ownerBonuses=bonusesForGroup(side,group)||{};
-    const enemyBonuses=side===playerSide?(options.defenderBonuses||{}):bonuses;
+    const enemyBonuses=side===playerSide?((attackerIsAlien?options.attackerBonuses:options.defenderBonuses)||{}):bonuses;
     const upgrades=group.contingent?ownerBonuses.unitUpgrades?.[group.unit]:side===playerSide?bonuses.unitUpgrades?.[group.unit]:alienBaseDefense?ownerBonuses.unitUpgrades?.[group.unit]:(options.defenderUnitUpgrades||options.defenderBonuses?.unitUpgrades||bonuses.unitUpgrades)?.[group.unit];
     if(profileFor(group.unit)){const stats=unitCombatStats(group.unit,upgrades||{});group.hp=stats.health;group.attackVs=stats.attack;group.wallAttack=stats.wallAttack;}
     const categoryBonus=group.category==="ranged"?ownerBonuses.rangedAttack:group.category==="infantry"?ownerBonuses.infantryAttack:group.category==="mobile"?ownerBonuses.mobileAttack:group.category==="artillery"?ownerBonuses.artilleryAttack:0;
     const research=ownerBonuses.unitResearch?.[group.unit]||options.defenderUnitResearch?.[group.unit];
-    const unitEffect=ownerBonuses.unitEffects?.[group.unit]||{},enemyDebuff=enemyBonuses.enemyDebuffs?.[group.unit]||{};
+    const unitEffect=ownerBonuses.unitEffects?.[group.unit]||{},enemyDebuff=(side===0&&combinedDebuffs?combinedDebuffs:enemyBonuses.enemyDebuffs)?.[group.unit]||{};
     // Helmet/weapon and armor/shield are FLAT per-soldier modifiers, not percentages.
     const flatAttack=(Number(unitEffect.attack)||0)-(Number(enemyDebuff.attack)||0);
     const flatHealth=(Number(unitEffect.health)||0)-(Number(enemyDebuff.health)||0);
@@ -133,6 +142,7 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
   });
   const gridStats=defenseGridLevels[options.defenseGridLevel];
   let gridHealth=gridStats?.health||0;
+  const effectiveDamage=options.trackEffectiveDamage||options.recordEffectiveDamage?{}:null;
   const report=[];let rounds=0;
   const alive=side=>side.some(g=>g.count>0);
   while(alive(sides[0])&&(alive(sides[1])||gridHealth>0)&&rounds<(options.maxRounds??80)){
@@ -146,7 +156,7 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
     }
     applyDesertion(sides,(side,group)=>group.contingent ? group.contingent.bonuses : bonusesForSide(side),round.events);
     for(const group of sides[0])group.roundStartCount=group.count;
-    for(const group of sides[1])if(group.contingent||alienBaseDefense)group.roundStartCount=group.count;
+    for(const group of sides[1])if(group.contingent||alienBaseDefense||options.trackEffectiveDamage)group.roundStartCount=group.count;
     const pick = targets => {
       if(!targets.length)return null;
       const targetIndex=Math.floor(random()*targets.length);
@@ -164,12 +174,14 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
         const evadedPercent=dodgeMax>0?minimum+Math.floor(random()*(dodgeMax-minimum+1)):0;
         const appliedDamage=damage*(1-evadedPercent/100);
         const previous=hits.get(target)||0;
+        const remainingHealth=target.count*target.hp-(previous%target.hp);
+        const cappedDamage=Math.max(0,Math.min(appliedDamage,remainingHealth));
         hits.set(target,previous+appliedDamage);
         // Combine fractional damage within a phase, recording each action's actual losses.
         const killed=Math.min(target.count,Math.floor((previous+appliedDamage)/target.hp)-Math.floor(previous/target.hp));
         target.count-=killed;
         casualties.set(target,(casualties.get(target)||0)+killed);
-        shots.push({side,group,target,appliedDamage});
+        shots.push({side,group,target,appliedDamage,effectiveDamage:cappedDamage});
         const attacker=turret?"Defense Grid":side===0?(attackerIsAlien?"Alien Base":"Player"):(defenderIsPlayer?"Player Defense":"Alien Base");
         round.events.push({
           phase:step,attacker,unit:group?.unit||"Defense Grid",units:count,target:target.unit,
@@ -179,6 +191,7 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
             sourceSide:side,sourceGroup:group?sides[side].indexOf(group):null,
             targetSide:1-side,targetGroup:sides[1-side].indexOf(target),
             appliedDamage,baseDamage:damage,targetLoss:killed,targetIndex,eligibleTargets,
+            ...(effectiveDamage?{effectiveDamage:cappedDamage}:{}),
           }:{})
         });
       };
@@ -230,7 +243,7 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
         const index=sides[side].indexOf(target);
         round.losses[side][index]=(round.losses[side][index]||0)+killed;
       }
-      if(options.trackCasualties)trackVolleys(shots,hits,casualties);
+      if(options.trackCasualties||effectiveDamage)trackVolleys(shots,hits,casualties,options.trackEffectiveDamage?effectiveDamage:null,effectiveDamage);
     }
     // Restore a percentage of casualties at the end of each round, capped
     // at the original deployed group size. Fractions accumulate per group.
@@ -259,7 +272,15 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
     report.push(round);
   }
   // A dispatched battle counts as at least one round, even against an empty defense.
-  if(rounds===0){rounds=1;report.push({round:1,events:[]});}
+  if(rounds===0){
+    rounds=1;
+    const empty={round:1,events:[]};
+    if(options.trace&&options.trackEffectiveDamage)Object.assign(empty,{
+      start:sides.map(groups=>groups.map(traceGroup)),losses:[{},{}],protocols:traceEffects(),
+      end:sides.map(groups=>groups.map(group=>group.count)),
+    });
+    report.push(empty);
+  }
   const countArmy = (army, groups, count) => Object.fromEntries(Object.keys(army).map(unit =>
     [unit, groups.filter(group=>group.unit===unit).reduce((total,group)=>total+count(group),0)]));
   const returned = group => group.count+(group.deserted||0);
@@ -272,7 +293,8 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
     defenderSurvivors:countArmy(defenderArmy,sides[1].filter(group=>!group.contingent),returned),
     ...(options.trace&&report[0]?.start?{traceVersion:1}:{}),
     defendersRemaining:sides[1].reduce((sum,group)=>sum+group.count,0),provisional:true,
-    ...(options.trackCasualties?{creditedKills:creditedKills(sides,options.hospitalSides||[])}:{}),
+    ...(effectiveDamage?{effectiveDamage}:{}),
+    ...(options.trackCasualties||options.trackEffectiveDamage?{creditedKills:creditedKills(sides,options.hospitalSides||[])}:{}),
     ...(options.defenderContingents?{contingentSurvivors}:{}),
   };
 }

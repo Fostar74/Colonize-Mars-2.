@@ -3,7 +3,7 @@ import {useLanguage} from "../language";
 import {protocolLabels} from "./cyberKnightEquipment";
 
 const categories = {
-  Ground:["Ground","Наземни"],
+  Ground:["Ground","Сухопътни"],
   Ranged:["Ranged","Стрелкови"],
   Mobile:["Mobile","Мобилни"],
   "Heavy Systems":["Heavy Systems","Тежки системи"],
@@ -26,7 +26,7 @@ export default function AlienDefenseDetails({defense}) {
   return <section>
     <h4>{t("Military upgrades","Военни подобрения")}</h4>
     {Object.keys(military).length ? <ul>{Object.entries(military).map(([category,{attack,defense:health}]) =>
-      <li key={category}>{t(...categories[category])} · {t("Attack","Атака")} {attack} · {t("Health","Здраве")} {health}</li>
+      <li key={category}>{t(...categories[category])} · {t("Attack","Атака")} {attack} · {t("Health","Живот")} {health}</li>
     )}</ul> : <p>{t("None","Няма")}</p>}
     <h4>{t("Commander protocols","Командирски протоколи")}</h4>
     {Object.keys(protocolTiers).length ? <ul>{Object.entries(protocolTiers).map(([name,tier]) => {

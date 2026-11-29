@@ -1,3 +1,4 @@
+const allianceDefense = require("./allianceDefense");
 const {armyPopulation} = require("../src/shared/unitProfiles");
 const {marchLimit} = require("../src/shared/formations");
 const {playerTypes} = require("../shared/combatEngine");
@@ -31,7 +32,7 @@ function send(db,game,owner,missionId,army,now) {
   return db.transaction(()=>{
     const attack=inbound(db,owner,now).find(row=>row.id===missionId);
     if(!attack||attack.player_id===owner||attack.attacker_id===owner)return {error:"Choose an incoming attack against an ally."};
-    if(attack.joined||attack.support_count>=3)return {error:"No reinforcement slot available."};
+    if(attack.joined||attack.support_count+allianceDefense.reserved(db,attack.player_id)>=allianceDefense.maxSupport)return {error:"No reinforcement slot available."};
     const current=game.syncGame(owner,now);
     if(!current||!army||typeof army!=="object"||Array.isArray(army)||
       !Object.keys(army).length||Object.entries(army).some(([unit,count])=>
@@ -52,17 +53,7 @@ function contingents(db,game,mission,at,attackerGear) {
   return db.prepare(`SELECT r.* FROM player_battle_support r JOIN alliance_members a ON a.user_id=r.owner_id
     JOIN alliance_members d ON d.user_id=? AND d.alliance_id=a.alliance_id
     WHERE r.mission_id=? AND r.arrives_at<=? ORDER BY r.arrives_at,r.id LIMIT 3`).all(mission.defender_id,mission.id,at)
-    .map(row=>{
-      const owner=game.syncGame(row.owner_id,at);
-      const gear=game.equipmentBonuses(row.owner_id);
-      const protocols=game.protocolCombatBonuses(row.owner_id,gear,attackerGear);
-      const alliance=owner.allianceBonuses||{};
-      return {id:row.id,ownerId:row.owner_id,army:JSON.parse(row.army),bonuses:{
-        ...protocols,protocolTrace:protocols,unitUpgrades:owner.unitUpgrades,unitResearch:alliance.units,
-        allAttack:alliance.attack||0,allHealth:protocols.allHealth+(alliance.health||0),
-        unitEffects:gear.unitEffects,enemyDebuffs:gear.enemyDebuffs,
-      }};
-    });
+    .map(row=>({id:row.id,...allianceDefense.humanDefense(game,row.owner_id,JSON.parse(row.army),at,attackerGear)}));
 }
 
 function finish(db,game,missionId,at,forces,result) {

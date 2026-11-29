@@ -116,6 +116,10 @@ test("stored protocol tiers and gear adjust effective rates, and PvP returns des
     Date.now=()=>now;
     try {
       const liveArmy=()=>JSON.parse(game.runtime(id).army);
+      // A random level 1 garrison can be too small to produce a whole deserter.
+      const defense=game.getAlienDefense(1);
+      defense.army={[troop]:50};
+      sql.prepare("UPDATE alien_base_defenses SET snapshot=? WHERE level=1").run(JSON.stringify(defense));
       const simulation=game.simulateAlienBattle(id,1,army(10000),groups(10000,1));
       assert.ok(simulation.result,simulation.error);
       assert.ok(events(simulation.result).every(event=>event.side==="defender"));

@@ -1,3 +1,5 @@
+const invasionBattle = require("./invasionBattle");
+const allianceDefense = require("./allianceDefense");
 const playerBattleSupport = require("./playerBattleSupport");
 const {neuralCommandTiers} = require("../shared/neuralCommand");
 const {recoveryEnabled, initializeRecovery, reserveEmailReset, redeemRecoveryToken} = require("./passwordRecovery");
@@ -91,11 +93,32 @@ function missionRandom(mission) {
   };
 }
 
-function disbandEmptyAlliance(allianceId){
+function archiveInvasionRun(runId){
+  db.prepare(`INSERT OR IGNORE INTO saturday_invasion_reports(id,week_start,defender_id,wave,resolved_at,result)
+    SELECT a.id,r.week_start,a.user_id,a.level,a.resolved_at,a.result
+    FROM saturday_invasion_attacks a JOIN saturday_invasion_runs r ON r.id=a.run_id
+    WHERE a.run_id=? AND a.resolved_at IS NOT NULL AND a.result IS NOT NULL`).run(runId);
+  db.prepare(`INSERT OR IGNORE INTO saturday_invasion_report_viewers(report_id,user_id)
+    SELECT r.id,r.defender_id FROM saturday_invasion_reports r JOIN saturday_invasion_attacks a ON a.id=r.id
+    WHERE a.run_id=?`).run(runId);
+}
+
+function disbandEmptyAlliance(allianceId,game){
   const alliance=db.prepare("SELECT 1 FROM alliances WHERE id=?").get(allianceId);
   if(!alliance||db.prepare("SELECT 1 FROM alliance_members WHERE alliance_id=? LIMIT 1").get(allianceId))return false;
+  const runs=db.prepare("SELECT id FROM saturday_invasion_runs WHERE alliance_id=?").all(allianceId);
+  if(runs.length&&!game)return false;
   db.prepare("DELETE FROM alliance_station_defenders WHERE alliance_id=?").run(allianceId);
   db.prepare("DELETE FROM alliance_space_stations WHERE alliance_id=?").run(allianceId);
+  const returning=db.prepare(`SELECT sender_id,units FROM alliance_reinforcements WHERE alliance_id=? AND returned_at IS NULL
+    AND (delivered_at IS NULL OR stationed=1)`).all(allianceId);
+  for(const {sender_id,units} of returning){
+    const runtime=db.prepare("SELECT army FROM game_runtime WHERE user_id=?").get(sender_id);
+    if(!runtime)throw new Error("Reinforcement has no troop owner");
+    const army=JSON.parse(runtime.army);
+    for(const [unit,count] of Object.entries(JSON.parse(units)))army[unit]=(army[unit]||0)+count;
+    db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(army),sender_id);
+  }
   db.prepare("DELETE FROM alliance_reinforcements WHERE alliance_id=?").run(allianceId);
   db.prepare("DELETE FROM alliance_help_clicks WHERE request_id IN (SELECT id FROM alliance_help WHERE alliance_id=?)").run(allianceId);
   db.prepare("DELETE FROM alliance_help WHERE alliance_id=?").run(allianceId);
@@ -106,6 +129,11 @@ function disbandEmptyAlliance(allianceId){
   db.prepare("DELETE FROM alliance_crystal_bank WHERE alliance_id=?").run(allianceId);
   db.prepare("DELETE FROM alliance_treasury WHERE alliance_id=?").run(allianceId);
   db.prepare("DELETE FROM alliance_research_jobs WHERE alliance_id=?").run(allianceId);
+  for(const run of runs){
+    game.recoverEventHospital("saturday-invasion",run.id);
+    archiveInvasionRun(run.id);
+    db.prepare("DELETE FROM saturday_invasion_attacks WHERE run_id=?").run(run.id);
+  }
   db.prepare("DELETE FROM saturday_invasion_members WHERE run_id IN (SELECT id FROM saturday_invasion_runs WHERE alliance_id=?)").run(allianceId);
   db.prepare("DELETE FROM saturday_invasion_runs WHERE alliance_id=?").run(allianceId);
   return db.prepare("DELETE FROM alliances WHERE id=?").run(allianceId).changes>0;
@@ -283,6 +311,24 @@ function initializeDatabase() {
     db.exec("CREATE TABLE IF NOT EXISTS saturday_invasion_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, week_start INTEGER NOT NULL REFERENCES saturday_invasion_seasons(week_start), alliance_id INTEGER NOT NULL REFERENCES alliances(id), started_by INTEGER NOT NULL REFERENCES users(id), status TEXT NOT NULL DEFAULT 'active', started_at INTEGER NOT NULL, completed_at INTEGER, UNIQUE(week_start,alliance_id))");
     db.exec("CREATE TABLE IF NOT EXISTS saturday_invasion_members (run_id INTEGER NOT NULL REFERENCES saturday_invasion_runs(id), user_id INTEGER NOT NULL REFERENCES users(id), score INTEGER NOT NULL DEFAULT 0, waves INTEGER NOT NULL DEFAULT 0, eliminated INTEGER NOT NULL DEFAULT 0, next_attack_at INTEGER NOT NULL, last_battle TEXT, PRIMARY KEY(run_id,user_id))");
     db.exec("CREATE TABLE IF NOT EXISTS saturday_invasion_attacks (id INTEGER PRIMARY KEY AUTOINCREMENT,run_id INTEGER NOT NULL REFERENCES saturday_invasion_runs(id),user_id INTEGER NOT NULL REFERENCES users(id),level INTEGER NOT NULL,origin_x INTEGER NOT NULL,origin_y INTEGER NOT NULL,launched_at INTEGER NOT NULL,arrives_at INTEGER NOT NULL,resolved_at INTEGER,result TEXT)");
+    const invasionMemberColumns=new Set(db.prepare("PRAGMA table_info(saturday_invasion_members)").all().map(row=>row.name));
+    if(!invasionMemberColumns.has("defeats")){
+      db.exec("ALTER TABLE saturday_invasion_members ADD COLUMN defeats INTEGER DEFAULT 0");
+      db.exec("UPDATE saturday_invasion_members SET defeats=NULL WHERE eliminated=1");
+    }
+    if(!invasionMemberColumns.has("support_only"))db.exec("ALTER TABLE saturday_invasion_members ADD COLUMN support_only INTEGER NOT NULL DEFAULT 0");
+    db.exec(`CREATE TABLE IF NOT EXISTS saturday_invasion_reports (
+      id INTEGER PRIMARY KEY, week_start INTEGER NOT NULL, defender_id INTEGER NOT NULL, wave INTEGER NOT NULL,
+      resolved_at INTEGER NOT NULL, result TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS saturday_invasion_report_viewers (
+      report_id INTEGER NOT NULL REFERENCES saturday_invasion_reports(id), user_id INTEGER NOT NULL,
+      PRIMARY KEY(user_id,report_id)
+    );
+    CREATE TABLE IF NOT EXISTS invasion_hospital_ready (
+      run_id INTEGER NOT NULL, user_id INTEGER NOT NULL, unit TEXT NOT NULL, quantity INTEGER NOT NULL,
+      PRIMARY KEY(run_id,user_id,unit)
+    );`);
     db.exec("CREATE INDEX IF NOT EXISTS saturday_invasion_attacks_due ON saturday_invasion_attacks(resolved_at,arrives_at)");
     db.exec("CREATE INDEX IF NOT EXISTS saturday_invasion_attacks_run ON saturday_invasion_attacks(run_id,user_id,resolved_at)");
     db.exec("CREATE INDEX IF NOT EXISTS saturday_invasion_members_due ON saturday_invasion_members(run_id,eliminated,next_attack_at)");
@@ -393,6 +439,7 @@ function initializeDatabase() {
     playerBattleSupport.migrate(db);
     db.exec("CREATE TABLE IF NOT EXISTS alliance_reinforcements (id INTEGER PRIMARY KEY AUTOINCREMENT, alliance_id INTEGER NOT NULL REFERENCES alliances(id), sender_id INTEGER NOT NULL REFERENCES users(id), recipient_id INTEGER NOT NULL REFERENCES users(id), units TEXT NOT NULL, launched_at INTEGER NOT NULL, arrives_at INTEGER NOT NULL, recall_at INTEGER, returned_at INTEGER)");
     const reinforcementColumns=new Set(db.prepare("PRAGMA table_info(alliance_reinforcements)").all().map(column=>column.name));
+    if(!reinforcementColumns.has("stationed"))db.exec("ALTER TABLE alliance_reinforcements ADD COLUMN stationed INTEGER NOT NULL DEFAULT 0");
     if(!reinforcementColumns.has("delivered_at"))db.exec("ALTER TABLE alliance_reinforcements ADD COLUMN delivered_at INTEGER");
     db.exec("CREATE TABLE IF NOT EXISTS alliance_treasury (alliance_id INTEGER PRIMARY KEY REFERENCES alliances(id), resources TEXT NOT NULL DEFAULT '{}', bonuses TEXT NOT NULL DEFAULT '{}')");
     db.exec(`CREATE TABLE IF NOT EXISTS alliance_research_jobs (
@@ -1368,7 +1415,7 @@ class DatabaseManager {
     return {
       knights:result.knights??null,traceVersion:result.traceVersion,report:result.traceVersion?result.report:[],
       participants:result.participants,combatXp:result.combatXp,xpEarned:result.xpEarned,
-      victory:result.victory,loot:result.loot,alienDefense:result.alienDefense,
+      victory:result.victory,loot:result.loot,alienDefense:result.alienDefense,defendingArmies:result.defendingArmies,
       ...(result.alienDefense?{survivors:result.survivors,defenderSurvivors:result.defenderSurvivors}:{})
     };
   }
@@ -1528,22 +1575,19 @@ class DatabaseManager {
   }
   settleAllianceReinforcements(userId,now=Date.now()){
     if (!this.advancingCampaignTimeline) this.advanceCampaignTimeline(now);
-    const returning=db.prepare("SELECT id,sender_id,units,recall_at FROM alliance_reinforcements WHERE sender_id=? AND recall_at IS NOT NULL AND returned_at IS NULL AND recall_at<=?").all(userId,now);
+    const returning=db.prepare("SELECT id,sender_id,units,recall_at,delivered_at,stationed FROM alliance_reinforcements WHERE sender_id=? AND recall_at IS NOT NULL AND returned_at IS NULL AND recall_at<=?").all(userId,now);
     for(const mission of returning){
-      const progress=this.syncGame(mission.sender_id,mission.recall_at);
-      if(!progress)throw new Error("Reinforcements have no sender progress");
-      for(const [unit,n] of Object.entries(JSON.parse(mission.units)))progress.army[unit]=(Number(progress.army[unit])||0)+n;
-      db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(progress.army),mission.sender_id);
+      if(mission.delivered_at==null||mission.stationed){
+        const progress=this.syncGame(mission.sender_id,mission.recall_at);
+        if(!progress)throw new Error("Reinforcements have no sender progress");
+        for(const [unit,n] of Object.entries(JSON.parse(mission.units)))progress.army[unit]=(Number(progress.army[unit])||0)+n;
+        db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(progress.army),mission.sender_id);
+      }
       db.prepare("UPDATE alliance_reinforcements SET returned_at=? WHERE id=? AND returned_at IS NULL").run(mission.recall_at,mission.id);
     }
-    const arrivals=db.prepare("SELECT id,recipient_id,units,arrives_at FROM alliance_reinforcements WHERE recipient_id=? AND recall_at IS NULL AND returned_at IS NULL AND delivered_at IS NULL AND arrives_at<=?").all(userId,now);
-    for(const mission of arrivals){
-      const progress=this.syncGame(mission.recipient_id,mission.arrives_at);
-      if(!progress)throw new Error("Reinforcements have no recipient progress");
-      for(const [unit,n] of Object.entries(JSON.parse(mission.units)))progress.army[unit]=(Number(progress.army[unit])||0)+n;
-      db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(progress.army),mission.recipient_id);
-      db.prepare("UPDATE alliance_reinforcements SET delivered_at=? WHERE id=? AND delivered_at IS NULL AND returned_at IS NULL").run(mission.arrives_at,mission.id);
-    }
+    // Older deliveries were already credited to the recipient’s home army.
+    db.prepare(`UPDATE alliance_reinforcements SET delivered_at=arrives_at,stationed=1
+      WHERE recipient_id=? AND recall_at IS NULL AND returned_at IS NULL AND delivered_at IS NULL AND arrives_at<=?`).run(userId,now);
   }
   sendAllianceReinforcement(userId,recipientId,units){
     if(!Number.isSafeInteger(recipientId)||recipientId<1||recipientId===userId)return {error:"Choose another alliance member."};
@@ -1551,6 +1595,8 @@ class DatabaseManager {
     return db.transaction(()=>{
       const members=db.prepare("SELECT user_id,alliance_id FROM alliance_members WHERE user_id IN (?,?)").all(userId,recipientId);
       if(members.length!==2||members[0].alliance_id!==members[1].alliance_id)return {error:"Recipient must be in your alliance."};
+      if(allianceDefense.reserved(db,recipientId)+allianceDefense.reservedForAttack(db,recipientId)>=allianceDefense.maxSupport)
+        return {error:"No reinforcement slot available."};
       const progress=this.syncGame(userId);
       if(!progress)return {error:"Player not found."};
       const {playerTypes}=require("../shared/combatEngine");
@@ -1563,17 +1609,17 @@ class DatabaseManager {
       for(const [unit,n] of Object.entries(units))progress.army[unit]-=n;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(progress.army),userId);
       const now=Date.now();
-      const eventParticipant=db.prepare("SELECT 1 FROM saturday_invasion_members m JOIN saturday_invasion_runs r ON r.id=m.run_id WHERE m.user_id=? AND m.eliminated=0 AND r.status='active' AND r.week_start=?").get(recipientId,this.saturdayInvasionWindow(now).startsAt);
+      const eventParticipant=db.prepare("SELECT 1 FROM saturday_invasion_members m JOIN saturday_invasion_runs r ON r.id=m.run_id WHERE m.user_id=? AND m.eliminated=0 AND m.support_only=0 AND r.status='active' AND r.week_start=?").get(recipientId,this.saturdayInvasionWindow(now).startsAt);
       const travelMs=eventParticipant?30000:armyTravelDuration(60000,units,this.protocolBonus(userId,"Rapid Deployment"));
       const result=db.prepare("INSERT INTO alliance_reinforcements(alliance_id,sender_id,recipient_id,units,launched_at,arrives_at) VALUES (?,?,?,?,?,?)").run(members[0].alliance_id,userId,recipientId,JSON.stringify(units),now,now+travelMs);
       this.sideQuests.record(userId,"path","defender");
       return {missionId:Number(result.lastInsertRowid),arrivesAt:now+travelMs};
-    })();
+    }).immediate();
   }
   recallAllianceReinforcement(userId,missionId){
     if(!Number.isSafeInteger(missionId)||missionId<1)return {error:"Invalid reinforcement."};
     return db.transaction(()=>{
-      const mission=db.prepare("SELECT * FROM alliance_reinforcements WHERE id=? AND sender_id=? AND recall_at IS NULL AND returned_at IS NULL").get(missionId,userId);
+      const mission=db.prepare("SELECT * FROM alliance_reinforcements WHERE id=? AND sender_id=? AND recall_at IS NULL AND returned_at IS NULL AND (delivered_at IS NULL OR stationed=1)").get(missionId,userId);
       if(!mission)return {error:"Reinforcement unavailable for recall."};
       const now=Date.now(),travelMs=armyTravelDuration(60000,JSON.parse(mission.units||"{}"),this.protocolBonus(userId,"Rapid Deployment"));
       db.prepare("UPDATE alliance_reinforcements SET recall_at=? WHERE id=?").run(now+travelMs,missionId);
@@ -1780,7 +1826,7 @@ class DatabaseManager {
     }).map(h=>({...h,helped:!!db.prepare("SELECT 1 FROM alliance_help_clicks WHERE request_id=? AND helper_id=?").get(h.id,userId),helperCount:db.prepare("SELECT COUNT(*) AS n FROM alliance_help_clicks WHERE request_id=?").get(h.id).n}));
     const helpHistory=db.prepare("SELECT h.id,h.building_name,h.building_level,h.reduction_ms,h.helped_at,requester.username AS requester,helper.username AS helper FROM alliance_help_history h JOIN users requester ON requester.id=h.requester_id JOIN users helper ON helper.id=h.helper_id WHERE h.alliance_id=? ORDER BY h.helped_at DESC,h.id DESC LIMIT 50").all(membership.id);
     const helpStats=db.prepare("SELECT COUNT(*) AS totalHelps,COALESCE(SUM(reduction_ms),0) AS totalTimeSavedMs FROM alliance_help_history WHERE alliance_id=?").get(membership.id);
-    const reinforcements=db.prepare("SELECT r.id,r.sender_id,r.recipient_id,r.units,r.launched_at,r.arrives_at,r.recall_at,r.returned_at,s.username AS sender,t.username AS recipient FROM alliance_reinforcements r JOIN users s ON s.id=r.sender_id JOIN users t ON t.id=r.recipient_id WHERE r.alliance_id=? AND r.returned_at IS NULL AND (r.sender_id=? OR r.recipient_id=?) ORDER BY r.id DESC LIMIT 100").all(membership.id,userId,userId).map(r=>({...r,units:JSON.parse(r.units)}));
+    const reinforcements=db.prepare("SELECT r.id,r.sender_id,r.recipient_id,r.units,r.launched_at,r.arrives_at,r.recall_at,r.returned_at,s.username AS sender,t.username AS recipient FROM alliance_reinforcements r JOIN users s ON s.id=r.sender_id JOIN users t ON t.id=r.recipient_id WHERE r.alliance_id=? AND r.returned_at IS NULL AND (r.delivered_at IS NULL OR r.stationed=1) AND (r.sender_id=? OR r.recipient_id=?) ORDER BY r.id DESC LIMIT 100").all(membership.id,userId,userId).map(r=>({...r,units:JSON.parse(r.units)}));
     const bank=db.prepare("SELECT green_balance,red_balance FROM alliance_crystal_bank WHERE alliance_id=?").get(membership.id)||{green_balance:0,red_balance:0};
     const crystals={green:Number(db.prepare("SELECT balance FROM player_green_crystals WHERE user_id=?").get(userId)?.balance||0),red:Number(db.prepare("SELECT balance FROM player_red_crystals WHERE user_id=?").get(userId)?.balance||0)};
     return {alliance:membership,allianceMine:this.getAllianceMine(userId),members,applications,requests,helpHistory,helpStats,reinforcements,crystals,crystalBank:{green:Number(bank.green_balance||0),red:Number(bank.red_balance||0)},economy:this.allianceEconomy(userId,membership.id),...this.allianceDirectory(userId)};
@@ -1862,8 +1908,16 @@ class DatabaseManager {
       if(target.role==="Co-Leader"&&actor.role!=="Leader"&&userId!==targetId)return {error:"Only leader can remove co-leader."};
       if(this.getAllianceMineMarch(targetId))this.withdrawAllianceMine(targetId);
       this.syncGame(targetId);
+      const leavingAt=Date.now();
+      const recalls=db.prepare(`SELECT id,sender_id,units FROM alliance_reinforcements
+        WHERE alliance_id=? AND (sender_id=? OR recipient_id=?) AND returned_at IS NULL AND recall_at IS NULL
+          AND (delivered_at IS NULL OR stationed=1)`).all(actor.alliance_id,targetId,targetId);
+      for(const row of recalls){
+        const duration=armyTravelDuration(60000,JSON.parse(row.units),this.protocolBonus(row.sender_id,"Rapid Deployment"));
+        db.prepare("UPDATE alliance_reinforcements SET recall_at=? WHERE id=?").run(leavingAt+duration,row.id);
+      }
       db.prepare("DELETE FROM alliance_members WHERE user_id=?").run(targetId);
-      const disbanded=disbandEmptyAlliance(actor.alliance_id);
+      const disbanded=disbandEmptyAlliance(actor.alliance_id,this);
       return {success:true,disbanded};
     })();
   }
@@ -2334,14 +2388,16 @@ class DatabaseManager {
       const attackerEquipment=data.includeCyberKnight?this.getUserEquipment(mission.attacker_id)?.equippedItems||{}:{};
       const defenderEquipment=this.getUserEquipment(mission.defender_id)?.equippedItems||{};
       const attackerGear=equipmentCombatBonuses(attackerEquipment),defenderGear=equipmentCombatBonuses(defenderEquipment);
-      const attackerProtocols=this.protocolCombatBonuses(mission.attacker_id,attackerGear,defenderGear),defenderProtocols=this.protocolCombatBonuses(mission.defender_id,defenderGear,attackerGear);
+      const stationed=allianceDefense.stationed(db,this,mission.defender_id,at,attackerGear);
+      const support=[...stationed,...playerBattleSupport.contingents(db,this,mission,at,attackerGear).slice(0,allianceDefense.maxSupport-stationed.length)];
+      const attackerProtocols=this.protocolCombatBonuses(mission.attacker_id,attackerGear,allianceDefense.opponentProtocolGear(defenderGear,support));
+      const defenderProtocols=this.protocolCombatBonuses(mission.defender_id,defenderGear,attackerGear);
       const attackerAlliance=data.allianceCombat||attacker.allianceBonuses||{},defenderAlliance=defender.allianceBonuses||{};
       const attackerCombat={...attackerProtocols,protocolTrace:attackerProtocols,unitUpgrades:data.unitUpgrades||attacker.unitUpgrades||{},unitResearch:attackerAlliance.units||{},allAttack:Number(attackerAlliance.attack)||0,allHealth:Number(attackerAlliance.health)||0,unitEffects:attackerGear.unitEffects,enemyDebuffs:attackerGear.enemyDebuffs};
       const defenderCombat={...defenderProtocols,protocolTrace:defenderProtocols,unitResearch:defenderAlliance.units||{},allAttack:Number(defenderAlliance.attack)||0,allHealth:Number(defenderAlliance.health)||0,unitEffects:defenderGear.unitEffects,enemyDebuffs:defenderGear.enemyDebuffs};
-      const support=playerBattleSupport.contingents(db,this,mission,at,attackerGear);
       const result=fight(data.units||{},validDefenders,data.formation,attackerCombat,{
         defenderContingents:support.length?support:undefined,
-        playerDefense:true,trackCasualties:true,trace:true,hospitalSides:[0,1],
+        playerDefense:true,trackCasualties:true,recordEffectiveDamage:true,trace:true,hospitalSides:[0,1],
         defenseGridLevel:defender.structures["Defense Grid"],
         random:missionRandom(mission),
         defenderUnitUpgrades:defender.unitUpgrades||{},
@@ -2355,7 +2411,16 @@ class DatabaseManager {
       result.combatXp = {attacker:xpForKills(result.creditedKills.attacker),defender:xpForKills(result.creditedKills.defender)};
       result.combatXp.attacker=awardHuman(db,mission.attacker_id,result.combatXp.attacker);
       result.combatXp.defender=awardHuman(db,mission.defender_id,result.combatXp.defender);
-      playerBattleSupport.finish(db,this,mission.id,at,support,result);
+      if(support.length)result.defendingArmies=allianceDefense.summarize(this,result,[
+        {ownerId:mission.defender_id,army:validDefenders,bonuses:defenderCombat,equipped:defenderEquipment},...support,
+      ]);
+      playerBattleSupport.finish(db,this,mission.id,at,support.filter(force=>!force.stationedId),result);
+      for(const force of stationed){
+        const survivors=result.contingentSurvivors[force.id],key="support:"+force.id;
+        result.combatXp[key]=awardHuman(db,force.ownerId,xpForKills(result.creditedKills[key]));
+        this.recordHospitalWounds(force.ownerId,"player-support",force.stationedId,allianceDefense.wounds(force.army,survivors,.3),"waiting",null,at);
+        allianceDefense.saveStationed(db,force,survivors,at);
+      }
       result.cyberKnightLevel=data.includeCyberKnight?data.cyberKnightLevel:null;
       result.knights={
         attacker:data.includeCyberKnight?{kind:"cyber",level:data.cyberKnightLevel,equipped:attackerEquipment}:false,
@@ -2632,14 +2697,49 @@ class DatabaseManager {
   }
 
   recoverEventHospital(source,sourceId,now=Date.now()) {
-    const rows=db.prepare("SELECT * FROM hospital_entries WHERE source=? AND source_id=? AND status='event'").all(source,sourceId);
-    for(const row of rows){
-      const current=this.syncGame(row.user_id,now);if(!current)continue;
-      for(const [unit,count] of Object.entries(JSON.parse(row.wounded||"{}")))current.army[unit]=(Number(current.army[unit])||0)+Number(count||0);
-      db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),row.user_id);
-      db.prepare("UPDATE hospital_entries SET status='healed',recovered_at=? WHERE id=? AND status='event'").run(now,row.id);
-    }
-    return rows.length;
+    return db.transaction(()=>{
+      const invasion=source==="saturday-invasion";
+      const rows=db.prepare(`SELECT * FROM hospital_entries WHERE source=? AND source_id=?
+        AND (status='event' OR (? AND status IN ('waiting','healing')))`).all(source,sourceId,Number(invasion));
+      const recovery=new Map();
+      const collect=(id,army)=>{
+        const troops=recovery.get(id)||{};
+        for(const [unit,count] of Object.entries(army))troops[unit]=(troops[unit]||0)+count;
+        recovery.set(id,troops);
+      };
+      for(const row of rows)collect(row.user_id,JSON.parse(row.wounded||"{}"));
+      if(invasion){
+        for(const row of db.prepare("SELECT * FROM invasion_hospital_ready WHERE run_id=? AND quantity>0").all(sourceId))
+          collect(row.user_id,{[row.unit]:row.quantity});
+        db.prepare("DELETE FROM invasion_hospital_ready WHERE run_id=?").run(sourceId);
+      }
+      for(const [id,troops] of recovery){
+        const current=this.syncGame(id,now);
+        if(!current)throw new Error("Event hospital recovery has no troop owner");
+        for(const [unit,count] of Object.entries(troops))current.army[unit]=(current.army[unit]||0)+count;
+        db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),id);
+      }
+      if(invasion){
+        const released=new Set(rows.map(row=>row.id));
+        const queue=db.prepare("SELECT id,wounded,heals_at FROM hospital_entries WHERE user_id=? AND status='healing' ORDER BY heals_at,id");
+        const reschedule=db.prepare("UPDATE hospital_entries SET heals_at=? WHERE id=?");
+        for(const id of recovery.keys()){
+          let removedMs=0;
+          for(const entry of queue.all(id)){
+            if(released.has(entry.id)){
+              const duration=Object.entries(JSON.parse(entry.wounded)).reduce((sum,[unit,count])=>
+                sum+count*Math.max(1000,unitTrainingDuration(unit)*1000),0);
+              removedMs+=Math.max(0,Math.min(duration,entry.heals_at-now));
+            }else if(removedMs&&entry.heals_at>now){
+              reschedule.run(entry.heals_at-removedMs,entry.id);
+            }
+          }
+        }
+      }
+      const close=db.prepare("UPDATE hospital_entries SET status='healed',recovered_at=? WHERE id=?");
+      for(const row of rows)close.run(now,row.id);
+      return rows.length;
+    }).immediate();
   }
 
   getHospital(userId) {
@@ -2663,7 +2763,11 @@ class DatabaseManager {
           end-=count*duration;
         }
         if(!Object.keys(ready).length)continue;
-        if(["player-defense","player-attack","alien-base"].includes(row.source)){
+        if(row.source==="saturday-invasion"){
+          const reserve=db.prepare(`INSERT INTO invasion_hospital_ready(run_id,user_id,unit,quantity) VALUES (?,?,?,?)
+            ON CONFLICT(run_id,user_id,unit) DO UPDATE SET quantity=quantity+excluded.quantity`);
+          for(const [unit,count] of Object.entries(ready))reserve.run(row.source_id,userId,unit,count);
+        }else if(["player-defense","player-attack","alien-base"].includes(row.source)){
           const reserve=db.prepare(`INSERT INTO hospital_mobilization(user_id,unit,quantity) VALUES (?,?,?)
             ON CONFLICT(user_id,unit) DO UPDATE SET quantity=quantity+excluded.quantity`);
           for(const [unit,count] of Object.entries(ready))reserve.run(userId,unit,count);
@@ -2695,8 +2799,10 @@ class DatabaseManager {
   }
 
   healedTroops(userId){
-    return Object.fromEntries(db.prepare("SELECT unit,quantity FROM hospital_mobilization WHERE user_id=? AND quantity>0 ORDER BY unit")
-      .all(userId).map(row=>[row.unit,row.quantity]));
+    return Object.fromEntries(db.prepare(`SELECT unit,SUM(quantity) AS quantity FROM (
+      SELECT unit,quantity FROM hospital_mobilization WHERE user_id=?
+      UNION ALL SELECT unit,quantity FROM invasion_hospital_ready WHERE user_id=?
+    ) WHERE quantity>0 GROUP BY unit ORDER BY unit`).all(userId,userId).map(row=>[row.unit,row.quantity]));
   }
 
   mobilizeHealedTroops(userId,unit,amount,requestId){
@@ -2707,9 +2813,17 @@ class DatabaseManager {
       const current=this.syncGame(userId);
       if(!current)return {error:"Player not found."};
       if(this.hasMobilized(userId,"hospital",requestId))return {army:current.army,ready:this.healedTroops(userId)};
-      const deducted=db.prepare("UPDATE hospital_mobilization SET quantity=quantity-? WHERE user_id=? AND unit=? AND quantity>=?")
-        .run(amount,userId,unit,amount);
-      if(!deducted.changes)return {error:"Not enough healed troops ready to mobilize."};
+      if((this.healedTroops(userId)[unit]||0)<amount)return {error:"Not enough healed troops ready to mobilize."};
+      let remaining=amount;
+      const ready=db.prepare("SELECT run_id,quantity FROM invasion_hospital_ready WHERE user_id=? AND unit=? AND quantity>0 ORDER BY run_id").all(userId,unit);
+      for(const row of ready){
+        if(!remaining)break;
+        const take=Math.min(remaining,row.quantity);
+        db.prepare("UPDATE invasion_hospital_ready SET quantity=quantity-? WHERE run_id=? AND user_id=? AND unit=?")
+          .run(take,row.run_id,userId,unit);
+        remaining-=take;
+      }
+      if(remaining)db.prepare("UPDATE hospital_mobilization SET quantity=quantity-? WHERE user_id=? AND unit=?").run(remaining,userId,unit);
       current.army[unit]=(Number(current.army[unit])||0)+amount;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
       this.sideQuests.record(userId,"heal",null,amount);
@@ -2723,7 +2837,7 @@ class DatabaseManager {
     return db.transaction(()=>{
       const now=Date.now(),current=this.syncGame(userId);if(!current)return {error:"Player not found."};
       const active=db.prepare("SELECT MAX(heals_at) AS heals_at FROM hospital_entries WHERE user_id=? AND status='healing'").get(userId);
-      const rows=db.prepare("SELECT * FROM hospital_entries WHERE user_id=? AND source IN ('player-defense','player-attack','alien-base') AND status='waiting' ORDER BY created_at,id").all(userId);
+      const rows=db.prepare("SELECT * FROM hospital_entries WHERE user_id=? AND source IN ('player-defense','player-attack','alien-base','saturday-invasion') AND status='waiting' ORDER BY created_at,id").all(userId);
       if(!rows.length)return {error:"There are no wounded troops waiting for treatment."};
       const durationMs=rows.reduce((total,row)=>{
         const wounded=JSON.parse(row.wounded||"{}");
@@ -2915,61 +3029,19 @@ class DatabaseManager {
             else db.prepare("UPDATE saturday_invasion_attacks SET resolved_at=?,result=? WHERE id=?").run(at,JSON.stringify({cancelled:true}),attack.id);
             continue;
           }
-          this.settleAllianceReinforcements(attack.user_id,at);
-          const current=this.syncGame(attack.user_id,at);
-          const army=Object.fromEntries(Object.entries(current?.army||{}).filter(([,count])=>Number(count)>0));
-          const armySize=Object.values(army).reduce((sum,count)=>sum+Number(count||0),0);
-          if(!current||!armySize){
-            db.prepare("UPDATE saturday_invasion_members SET eliminated=1 WHERE run_id=? AND user_id=?").run(event.id,attack.user_id);
-            cancelPendingAttacks(event.id,attack.user_id,at);
-            continue;
-          }
-          const level=attack.level,aliens=Object.fromEntries(Object.entries(this.getLegacyAlienArmy(level)).map(([unit,count])=>[unit,Math.ceil(Number(count)*1.5)]));
-          const formations=require("../src/shared/formations"),combat=require("../shared/combatEngine");
-          const defaultRows=formations.defaultFormation();
-          const defense=this.getFormations(attack.user_id),preset=defense.defensePresets?.[String(defense.defenseSlot)]||{};
-          const defenseFormation=Object.entries(army).map(([unit,count])=>({unit,count,row:Number(preset[unit])||Number(defaultRows[unit])||1,column:preset.columns?.[unit]}));
-          const alliance=current.allianceBonuses||{};
-          const equipped=this.getUserEquipment(attack.user_id)?.equippedItems||{};
-          const gear=equipmentCombatBonuses(equipped),protocols=this.protocolCombatBonuses(attack.user_id,gear);
-          const result=combat.fight(aliens,army,null,{
-            ...protocols,protocolTrace:protocols,unitResearch:alliance.units||{},unitUpgrades:current.unitUpgrades,allAttack:Number(alliance.attack)||0,allHealth:protocols.allHealth+(Number(alliance.health)||0),
-            unitEffects:gear.unitEffects,enemyDebuffs:gear.enemyDebuffs
-          },{playerDefense:true,trace:true,defenderFormation: defenseFormation,attackerIsAlien:true,random:missionRandom({id:attack.id,defender_id:attack.user_id,launched_at:attack.launched_at})});
-          const survivors=result.defenderSurvivors||{},wounded={};
-          for(const [unit,count] of Object.entries(army)){const lost=Math.max(0,(Number(count)||0)-(Number(survivors[unit])||0));if(lost>0)wounded[unit]=lost;}
-          const lost=Object.values(wounded).reduce((sum,count)=>sum+Number(count||0),0);
-          if(Object.keys(wounded).length)this.recordHospitalWounds(attack.user_id,"saturday-invasion",event.id,wounded,"event",event.ends_at,at);
-          const enemyCount=Object.values(aliens).reduce((sum,count)=>sum+Number(count||0),0);
-          const enemyRemaining=Object.values(result.survivors||{}).reduce((sum,count)=>sum+Number(count||0),0);
-          const score=Math.max(0,enemyCount-enemyRemaining);
-          db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(survivors),attack.user_id);
-          const remaining=Object.values(survivors).reduce((sum,count)=>sum+Number(count||0),0),eliminated=remaining<=0;
-          const battle={level,rounds:result.rounds,report:result.report,traceVersion:result.traceVersion,
-            knights:{attacker:false,defender:{kind:"cyber",level:this.knightLevelForReport(attack.user_id),equipped}},
-            enemyUnits:enemyCount,alienCasualties:score,troopsLost:lost,troopsWounded:lost,remaining};
-          db.prepare("UPDATE saturday_invasion_members SET score=score+?,waves=waves+1,eliminated=?,last_battle=? WHERE run_id=? AND user_id=?").run(score,eliminated?1:0,JSON.stringify(battle),event.id,attack.user_id);
-          db.prepare("UPDATE saturday_invasion_attacks SET resolved_at=?,result=? WHERE id=?").run(at,JSON.stringify(battle),attack.id);
-          if(eliminated)cancelPendingAttacks(event.id,attack.user_id,at);
+          const random=missionRandom({id:attack.id,defender_id:attack.user_id,launched_at:attack.launched_at});
+          if(invasionBattle.resolve(db,this,event,attack,participant,random))cancelPendingAttacks(event.id,attack.user_id,at);
         }
-        if (arrivalsOnly) continue;
-        const dueMembers=db.prepare("SELECT * FROM saturday_invasion_members WHERE run_id=? AND eliminated=0 AND waves<20 AND next_attack_at<=? ORDER BY user_id").all(event.id,now);
+        const dueMembers=arrivalsOnly||now>=event.ends_at?[]:db.prepare("SELECT * FROM saturday_invasion_members WHERE run_id=? AND eliminated=0 AND support_only=0 AND waves<20 AND next_attack_at<=? ORDER BY user_id").all(event.id,now);
         for(const participant of dueMembers){
           if(db.prepare("SELECT 1 FROM saturday_invasion_attacks WHERE run_id=? AND user_id=? AND resolved_at IS NULL LIMIT 1").get(event.id,participant.user_id))continue;
-          this.settleAllianceReinforcements(participant.user_id);
-          const current=this.syncGame(participant.user_id),army=Object.fromEntries(Object.entries(current?.army||{}).filter(([,count])=>Number(count)>0));
-          if(!Object.keys(army).length){
-            db.prepare("UPDATE saturday_invasion_members SET eliminated=1 WHERE run_id=? AND user_id=?").run(event.id,participant.user_id);
-            cancelPendingAttacks(event.id,participant.user_id,now);
-            continue;
-          }
           const level=participant.waves+1,bases=alienBases.filter(base=>base.level===level);
           const source=bases.length?bases[(Number(participant.user_id)+participant.waves-1)%bases.length]:{x:50,y:50};
           const launchedAt=now,arrivesAt=now+60000;
           db.prepare("INSERT INTO saturday_invasion_attacks(run_id,user_id,level,origin_x,origin_y,launched_at,arrives_at) VALUES (?,?,?,?,?,?,?)").run(event.id,participant.user_id,level,source.x,source.y,launchedAt,arrivesAt);
           db.prepare("UPDATE saturday_invasion_members SET next_attack_at=? WHERE run_id=? AND user_id=?").run(launchedAt+60000,event.id,participant.user_id);
         }
-        const remaining=db.prepare("SELECT COUNT(*) AS n FROM saturday_invasion_members WHERE run_id=? AND eliminated=0 AND waves<20").get(event.id).n;
+        const remaining=db.prepare("SELECT COUNT(*) AS n FROM saturday_invasion_members WHERE run_id=? AND eliminated=0 AND support_only=0 AND waves<20").get(event.id).n;
         const inFlight=db.prepare("SELECT COUNT(*) AS n FROM saturday_invasion_attacks WHERE run_id=? AND resolved_at IS NULL").get(event.id).n;
         if(!remaining&&!inFlight){
           db.prepare("UPDATE saturday_invasion_runs SET status='completed',completed_at=? WHERE id=?").run(now,event.id);
@@ -2994,6 +3066,7 @@ class DatabaseManager {
       if(!run)return {error:"There is no active run to restart."};
       this.recoverEventHospital("saturday-invasion",run.id,now);
       db.prepare("DELETE FROM hospital_entries WHERE source='saturday-invasion' AND source_id=?").run(run.id);
+      archiveInvasionRun(run.id);
       db.prepare("DELETE FROM saturday_invasion_attacks WHERE run_id=?").run(run.id);
       db.prepare("DELETE FROM saturday_invasion_members WHERE run_id=?").run(run.id);
       db.prepare("DELETE FROM saturday_invasion_runs WHERE id=?").run(run.id);
@@ -3086,12 +3159,26 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const alliance=db.prepare("SELECT a.id,a.name,m.role FROM alliance_members m JOIN alliances a ON a.id=m.alliance_id WHERE m.user_id=?").get(userId)||null;
     const myRun=alliance?db.prepare("SELECT id,status FROM saturday_invasion_runs WHERE week_start=? AND alliance_id=?").get(window.startsAt,alliance.id):null;
     const alliances=db.prepare("SELECT a.id,a.name,r.status,COALESCE(SUM(m.score),0) AS score,COUNT(DISTINCT m.user_id) AS participants,SUM(CASE WHEN m.eliminated=1 THEN 1 ELSE 0 END) AS eliminated FROM saturday_invasion_runs r JOIN alliances a ON a.id=r.alliance_id LEFT JOIN saturday_invasion_members m ON m.run_id=r.id WHERE r.week_start=? GROUP BY a.id,r.status ORDER BY score DESC,a.name COLLATE NOCASE").all(window.startsAt).map((row,index)=>({...row,rank:index+1}));
-    const players=db.prepare("SELECT u.id AS userId,u.username,m.score,m.waves,m.eliminated,m.next_attack_at AS nextAttackAt,m.last_battle AS lastBattleJson,r.status AS runStatus,r.alliance_id,a.name AS alliance FROM saturday_invasion_members m JOIN users u ON u.id=m.user_id JOIN saturday_invasion_runs r ON r.id=m.run_id JOIN alliances a ON a.id=r.alliance_id WHERE r.week_start=? ORDER BY m.score DESC,u.username COLLATE NOCASE").all(window.startsAt).map((row,index)=>({...row,lastBattle:row.lastBattleJson?JSON.parse(row.lastBattleJson):null,rank:index+1}));
+    const players=db.prepare("SELECT u.id AS userId,u.username,m.score,m.waves,m.eliminated,m.defeats,m.support_only AS supportOnly,m.next_attack_at AS nextAttackAt,json_remove(m.last_battle,'$.report','$.owners','$.knights') AS lastBattleJson,r.status AS runStatus,r.alliance_id,a.name AS alliance FROM saturday_invasion_members m JOIN users u ON u.id=m.user_id JOIN saturday_invasion_runs r ON r.id=m.run_id JOIN alliances a ON a.id=r.alliance_id WHERE r.week_start=? ORDER BY m.score DESC,u.username COLLATE NOCASE").all(window.startsAt).map((row,index)=>({...row,lastBattle:row.lastBattleJson?JSON.parse(row.lastBattleJson):null,rank:index+1}));
     const mine=alliance?players.find(row=>row.userId===userId&&row.alliance_id===alliance.id)||null:null;
     const season=db.prepare("SELECT settled FROM saturday_invasion_seasons WHERE week_start=?").get(window.startsAt);
     const reward=db.prepare("SELECT rank,amount_each AS amountEach,credited_at AS creditedAt FROM saturday_invasion_reward_ledger WHERE week_start=? AND user_id=?").get(window.startsAt,userId)||null;
-    const myAttacks=myRun?db.prepare("SELECT id,level,launched_at AS launchedAt,arrives_at AS arrivesAt,resolved_at AS resolvedAt,result FROM saturday_invasion_attacks WHERE run_id=? AND user_id=? ORDER BY id DESC LIMIT 20").all(myRun.id,userId).map(attack=>({...attack,result:attack.result?JSON.parse(attack.result):null})):[];
-    return {name:"Alien Invasion",startsAt:window.startsAt,endsAt:window.endsAt,active:isOpen,settled:!!season?.settled,reward,alliance:alliance?{...alliance,run:myRun||null,canStart:isOpen&&["Leader","Co-Leader"].includes(alliance.role)&&!myRun}:null,myResult:mine,myAttacks,alliances,players,rewards:[50000,30000,15000].map((amount,index)=>({rank:index+1,resources:amount})),nextStartsAt:window.startsAt};
+    const myAttacks=myRun?db.prepare("SELECT id,level,launched_at AS launchedAt,arrives_at AS arrivesAt,resolved_at AS resolvedAt,result FROM saturday_invasion_attacks WHERE run_id=? AND user_id=? AND resolved_at IS NULL ORDER BY id DESC LIMIT 20").all(myRun.id,userId).map(attack=>({...attack,result:attack.result?JSON.parse(attack.result):null})):[];
+    return {name:"Alien Invasion",startsAt:window.startsAt,endsAt:window.endsAt,active:isOpen,settled:!!season?.settled,reward,alliance:alliance?{...alliance,run:myRun||null,canStart:isOpen&&["Leader","Co-Leader"].includes(alliance.role)&&!myRun}:null,myResult:mine,myAttacks,alliances,players,rewards:[50000,30000,15000].map((amount,index)=>({rank:index+1,resources:amount})),nextStartsAt:now>=window.endsAt?window.startsAt+7*86400000:window.startsAt};
+  }
+
+  getInvasionReports(userId,before) {
+    const rows=db.prepare(`SELECT id,wave AS level,resolved_at AS resolvedAt,result FROM (
+      SELECT r.id,r.wave,r.resolved_at,r.result
+      FROM saturday_invasion_report_viewers v JOIN saturday_invasion_reports r ON r.id=v.report_id
+      WHERE v.user_id=? AND r.id<?
+      UNION ALL
+      SELECT a.id,a.level,a.resolved_at,a.result FROM saturday_invasion_attacks a
+      WHERE a.user_id=? AND a.id<? AND a.resolved_at IS NOT NULL AND a.result IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM saturday_invasion_reports r WHERE r.id=a.id)
+    ) ORDER BY id DESC LIMIT 21`).all(userId,before,userId,before);
+    return {reports:rows.slice(0,20).map(row=>({...row,result:JSON.parse(row.result)})),
+      nextBefore:rows.length>20?rows[19].id:null};
   }
 
   getMothershipReports(userId) {

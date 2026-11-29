@@ -20,7 +20,7 @@ export default function BattleReportHeader({result}) {
           <strong>{side==="attacker"?t("Attackers","Нападатели"):t("Defenders","Защитници")}</strong>
           {name&&<p>{name} · {t("Level","Ниво")} {player.level}
             {player.alliance&&" · "+player.alliance}{Number.isInteger(coords?.x)&&Number.isInteger(coords?.y)&&" · "+coords.x+":"+coords.y}</p>}
-          <p>{t("XP awarded","Присъден опит")}: {xp[side]==null?t("Not recorded","Няма запис"):Number(xp[side]).toLocaleString(locale)}</p>
+          <p>{t("XP awarded","Получен опит")}: {xp[side]==null?t("Not recorded","Няма данни"):Number(xp[side]).toLocaleString(locale)}</p>
           {Object.entries(player?.protocolTiers||{}).filter(([key,tier])=>protocolLabels[key]&&tier>0).map(([key,tier])=>
             <span className="battle-protocol-tier" key={key}>{protocolLabels[key][language==="bg"?1:0]} · {t("Tier","Степен")} {tier}</span>)}
         </section>;

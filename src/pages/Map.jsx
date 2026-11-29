@@ -56,7 +56,7 @@ const selectArmyWithinPopulation=(available,limit)=>{
 };
 
 const formationTypes = {
-  Ground: ["Ground", "Наземни", 1],
+  Ground: ["Ground", "Сухопътни", 1],
   Ranged: ["Ranger", "Далекобойни", 4],
   Mobile: ["Mobile", "Мобилни", 1],
   "Heavy Systems": ["Heavy System", "Тежки системи", 5],
@@ -1217,7 +1217,7 @@ function Map() {
         </button>}
         <button type="button" onClick={goToMyBase}>{t("My base","Моята база")}</button>
         {orangeEmpireBases.length > 0 && <details>
-          <summary>{t("The Orange Empire", "Оранжевата империя")}</summary>
+          <summary>{t("The Orange Empire", "Orange Empire")}</summary>
           {orangeEmpireBases.map(base => <button type="button" key={base.id} onClick={() => {
             centerMapOn(base.x, base.y);
             setMarchDraft(null);
@@ -1229,7 +1229,7 @@ function Map() {
           {orangeEmpireReports.length > 0 && <h3>{t("Battle results","Резултати от битки")}</h3>}
           {orangeEmpireReports.map(({id,result,arrives_at}) => <div key={id}>
             {new Date(arrives_at).toLocaleString(locale)} · {result.cancelled ? t("Attack cancelled","Нападението е отменено")
-              : result.victory ? t("Orange Empire victory","Победа за Оранжевата империя") : t("Attack repelled","Нападението е отблъснато")}
+              : result.victory ? t("Orange Empire victory","Победа за Orange Empire") : t("Attack repelled","Нападението е отблъснато")}
             <DesertionReport report={result.report} />
           </div>)}
         </details>}
@@ -1237,7 +1237,7 @@ function Map() {
           <strong>{t("Incoming attacks","Входящи нападения")}</strong>
           {allianceAttacks.map(attack=>{
             const ally=castles.find(base=>Number(base.user_id)===attack.player_id);
-            const attacker=attack.faction==="orange"?(attack.commander_id===10?t("Emperor","Император"):t("Orange Empire commander","Командир на Оранжевата империя")+" "+attack.commander_id):attack.attacker;
+            const attacker=attack.faction==="orange"?(attack.commander_id===10?t("Emperor","Император"):t("Orange Empire commander","Командир на Orange Empire")+" "+attack.commander_id):attack.attacker;
             return <div key={attack.faction+attack.id} style={{display:"flex",gap:7,flexWrap:"wrap"}}>
               <button type="button" onClick={()=>centerMapOn(attack.x,attack.y)}>
                 {attacker} → {attack.username} · {attack.x}:{attack.y} · {new Date(attack.arrives_at).toLocaleTimeString(locale)}
@@ -1362,12 +1362,12 @@ function Map() {
           </section>}
           {selectedTarget?.type === "orangeEmpire" && <section>
             <PlayerAvatar player={{...selectedTarget,npc:true}} size={78} />
-            <h3>{t("The Orange Empire", "Оранжевата империя")}</h3>
+            <h3>{t("The Orange Empire", "Orange Empire")}</h3>
             <p>{selectedTarget.emperor ? t("Emperor", "Император") : t("Commander", "Командир") + " " + selectedTarget.id}
               {" · "}{t("Level", "Ниво")} {selectedTarget.level}{" · "}{selectedTarget.x}:{selectedTarget.y}</p>
             <p>{selectedTarget.emperor ? t("Inferno Overlord","Inferno Overlord") : t("Inferno Knight","Inferno Knight")} · {t("Level", "Ниво")} {selectedTarget.knightLevel}</p>
           </section>}
-          {selectedTarget?.type !== "orangeEmpire" && <p style={{color:"#c0d2e3"}}>{selectedTarget?.type==="alien"?t("Alien Stronghold · Level ","Извънземна крепост · Ниво ")+selectedTarget.level:selectedTarget?.type==="mothership"?t("Attack the Alien Command Ship · Global Event","Атакувай Командния кораб на извънземните · Глобално събитие"):selectedTarget?.type==="castle"?t("Player Base","База на играч")+" · "+selectedTarget.username:selectedTarget?.type==="mine"?({gold:t("Gold Mine","Златна мина"),iron:t("Iron Mine","Желязна мина"),water:t("Water Mine","Водна мина"),solar:t("Solar Mine","Соларна мина")}[selectedTarget.resource]||t("Resource Mine","Ресурсна мина")):selectedTarget?.type==="allianceMine"?localLabel("Alliance Mine"):localLabel("Open Sector")} {t("· Coordinates","· Координати")} {selectedTarget?.x}:{selectedTarget?.y}</p>}
+          {selectedTarget?.type !== "orangeEmpire" && <p style={{color:"#c0d2e3"}}>{selectedTarget?.type==="alien"?t("Alien Stronghold · Level ","Извънземна крепост · Ниво ")+selectedTarget.level:selectedTarget?.type==="mothership"?t("Attack the Alien Command Ship · Global Event","Атака срещу командния кораб на извънземните · Глобално събитие"):selectedTarget?.type==="castle"?t("Player Base","База на играч")+" · "+selectedTarget.username:selectedTarget?.type==="mine"?({gold:t("Gold Mine","Златна мина"),iron:t("Iron Mine","Желязна мина"),water:t("Water Mine","Водна мина"),solar:t("Solar Mine","Соларна мина")}[selectedTarget.resource]||t("Resource Mine","Ресурсна мина")):selectedTarget?.type==="allianceMine"?localLabel("Alliance Mine"):localLabel("Open Sector")} {t("· Coordinates","· Координати")} {selectedTarget?.x}:{selectedTarget?.y}</p>}
           {selectedTarget?.type==="field"&&allianceMine?.canPlace&&!marchDraft&&<section>
             <label>{t("Mine resource","Ресурс на мината")}{" "}
               <select value={mineResource} onChange={event=>setMineResource(event.target.value)}>
@@ -1379,7 +1379,7 @@ function Map() {
           </section>}
           {selectedTarget?.type==="allianceMine"&&<section>
             {!selectedAllianceMine ? <p>{t("This mine is depleted.","Мината е изчерпана.")}</p>
-              : !selectedAllianceMine.ally ? <p>{selectedAllianceMine.npc ? t("The Orange Empire alliance mine","Алиансна мина на Оранжевата империя") : t("This mine belongs to another alliance.","Мината принадлежи на друг алианс.")}</p>
+              : !selectedAllianceMine.ally ? <p>{selectedAllianceMine.npc ? t("The Orange Empire alliance mine","Алиансна мина на Orange Empire") : t("This mine belongs to another alliance.","Мината принадлежи на друг алианс.")}</p>
               : <>
                 <p>{localLabel(allianceMine?.active?.resource||"")}</p>
                 {selectedAllianceMine.status==="construction"
@@ -1395,7 +1395,7 @@ function Map() {
           {selectedTarget?.type==="mine"&&<section style={{padding:12,margin:"10px 0",background:"#243449",border:"1px solid #6b8ca5",borderRadius:8}}>
             <strong>{t("Available resource","Наличен ресурс")}: {Number(selectedTarget.amount||0).toLocaleString(locale)} · {t("Gathering slots used","Заети места за добив")}: {myMineCount}/{mineCapacity}</strong>
             {(selectedTarget.claimed_by||selectedTarget.npc_claimed)
-              ? <p>{t("This mine is already being gathered by","Тази мина вече се добива от")} {selectedTarget.npc_claimed?t("The Orange Empire","Оранжевата империя"):selectedTarget.owner||t("another player","друг играч")}.</p>
+              ? <p>{t("This mine is already being gathered by","Тази мина вече се добива от")} {selectedTarget.npc_claimed?t("The Orange Empire","Orange Empire"):selectedTarget.owner||t("another player","друг играч")}.</p>
               : <p>{t("Fixed mine stock: 5,000. Base gathering rate: 1,000 per hour. A replacement mine appears at a random free location when this one is depleted.","Фиксиран запас: 5 000. Начална скорост: 1 000 на час. След изчерпване мината се появява на случайно свободно място.")}</p>}
             {Number(selectedTarget.claimed_by)===Number(sessionStorage.getItem("userId"))&&<button type="button" disabled={mineRecallId===Number(selectedTarget.id)} onClick={()=>recallMineArmy(selectedTarget)}>{mineRecallId===Number(selectedTarget.id)?t("Recalling…","Отзоваване…"):t("Recall army from mine","Отзови армията от мината")}</button>}
             {mineNotice&&<p role="status">{localLabel(mineNotice)}</p>}
@@ -1701,7 +1701,7 @@ function Map() {
           ) : <>
             {m.cyberKnightLevel&&<p>{t("Commander: Cyber Knight Lv","Командир: Cyber Knight ниво")} {m.cyberKnightLevel}</p>}
             {m.result&&<><p>{t("Rounds:","Рундове:")} {m.result.rounds} {t("· Remaining alien defenders:","· Оставащи извънземни защитници:")} {m.result.defendersRemaining}</p>
-              <p>⭐ {t("Experience earned (XP):","Получен опит (XP):")} <strong>{m.result.xpEarned==null?t("Not recorded","Няма запис"):Number(m.result.xpEarned).toLocaleString(locale)}</strong></p>
+              <p>⭐ {t("Experience earned (XP):","Получен опит (XP):")} <strong>{m.result.xpEarned==null?t("Not recorded","Няма данни"):Number(m.result.xpEarned).toLocaleString(locale)}</strong></p>
               {m.result.equipmentReward&&<><p>🎁 {t("Cyber Knight gear received:","Получена екипировка за Cyber Knight:")} <strong>{t("Plasma","Плазмен")+" "+localLabel(m.result.equipmentReward.slot)}</strong> · {localLabel(m.result.equipmentReward.rarity)} · {"★".repeat(Number(m.result.equipmentReward.stars)||1)}</p>{(m.result.equipmentReward.effects||[]).length>0&&<ul>{m.result.equipmentReward.effects.map((effect,index)=><li key={index}>{effect.kind==="unitAttack"?t("Attack of","Атака на")+" "+localLabel(effect.target)+": +":effect.kind==="unitHealth"?t("Health of","Живот на")+" "+localLabel(effect.target)+": +":effect.kind==="enemyUnitAttack"?t("Enemy attack of","Атака на противниковия")+" "+localLabel(effect.target)+": −":effect.kind==="enemyUnitHealth"?t("Enemy health of","Живот на противниковия")+" "+localLabel(effect.target)+": −":effect.kind==="protocolBoost"?t("Combat protocol","Боен протокол")+" "+localLabel(effect.target)+": +":t("Opponent combat protocol","Противников боен протокол")+" "+localLabel(effect.target)+": −"}{Number(effect.value)||0}%</li>)}</ul>}</>}
               {m.result.reward&&<p>🎁 {t("Additional reward:","Допълнителна награда:")} {m.result.reward?.item?.name||(m.result.reward?.type==="crafting"?`${m.result.reward.amount} ${t("Universal Forge points","универсални точки за изковаване")}`:m.result.reward?.type==="resources"?`${m.result.reward.amount} ${t("of each resource","от всеки ресурс")}`:m.result.reward?.type==="army"?`${m.result.reward.amount} ${localLabel(m.result.reward.unit)}`:"—")}</p>}
               {m.result.greenCrystals>0&&<p>💚 {t("Green crystals earned:","Спечелени зелени кристали:")} {Number(m.result.greenCrystals).toLocaleString(locale)}</p>}
@@ -1716,7 +1716,7 @@ function Map() {
                 <BattleKnights knights={m.result.knights} alienUnitNames={m.result.alienDefense.unitNames} />
                 <BattleArmySummary result={m.result} />
                 <BattleReplay result={m.result} />
-              </details>:(m.result.report||[]).map(round=><details key={round.round}><summary>{t("Round","Рунд")} {round.round}</summary>{round.events.map((e,i)=><p key={i} style={{fontSize:12}}>{battleEventText(e,localLabel,t)}</p>)}</details>)}
+              </details>:(m.result.report||[]).map(round=><details key={round.round}><summary>{t("Round","Рунд")} {round.round}</summary>{round.events.map((e,i)=><p key={i} style={{fontSize:12}}>{battleEventText(e,localLabel,t,undefined,locale)}</p>)}</details>)}
             </>}
           </>}
         </details>)}
@@ -1748,7 +1748,7 @@ function Map() {
               {m.result.recalled?<p>{t("The march was recalled before arrival. No battle took place; both armies remained unchanged.","Походът е върнат преди пристигане. Битка не е имало и двете армии са останали непокътнати.")}</p>:<p>{t("Rounds:","Рундове:")} {m.result.rounds} · {t("Attacker survivors:","Оцелели нападатели:")} {Object.values(m.result.survivors||{}).reduce((sum,count)=>sum+count,0).toLocaleString(locale)} · {t("Defender survivors:","Оцелели защитници:")} {Object.values(m.result.defenderSurvivors||{}).reduce((sum,count)=>sum+count,0).toLocaleString(locale)}</p>}
               <p>{m.incoming?t("Resources plundered by attacker:","Ресурси, отнети от нападателя:"):t("Loot carried back:","Плячка, която се връща:")} {Object.entries(m.result.loot||{}).filter(([,amount])=>Number(amount)>0).map(([resource,amount])=>String(amount.toLocaleString(locale))+" "+localLabel(resource)).join(", ")||t("None","Няма")} · {t("Cargo capacity:","Товароносимост:")} {Number(m.result.cargoCapacity||0).toLocaleString(locale)}</p>
               {(m.result.report||[]).map(round=><details key={round.round}><summary>{t("Round","Рунд")} {round.round}</summary>
-                {round.events.map((event,index)=><p key={index} style={{fontSize:12}}>{battleEventText(event,localLabel,t)}</p>)}
+                {round.events.map((event,index)=><p key={index} style={{fontSize:12}}>{battleEventText(event,localLabel,t,undefined,locale)}</p>)}
               </details>)}
             </div>}
           </details>;

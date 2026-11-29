@@ -137,7 +137,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
       {!m.incoming&&!m.result.recalled&&m.result.defenderSurvivors&&army(t("Enemy surviving defenders","Оцелели защитници на противника"),m.result.defenderSurvivors)}
       {m.result.error&&<p>{localLabel(m.result.error)}</p>}
       <BattleArmySummary result={m.result} />
-    <DesertionReport report={m.result.report} />
+    <DesertionReport report={m.result.report} recorded={!!m.result.traceVersion} />
       <div className="battle-report-actions">
         {!m.result.recalled&&!m.result.shielded&&<FullBattleReport result={m.result} />}
         {shareControls("player",m.id)}
@@ -176,12 +176,12 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     <p>{t("Rounds","Рундове")}: {m.result.rounds??"—"} · {t("Remaining alien defenders","Оставащи извънземни защитници")}: {m.result.defendersRemaining??0}</p>
     {equipment&&<><p>🎁 {t("Cyber Knight gear reward","Получена екипировка за Cyber Knight")}: <strong>{gearNames[String(equipment.slot||equipment.type||"").toUpperCase()]||localLabel(equipment.name)}</strong> · {localLabel(equipment.rarity)} · {"★".repeat(Number(equipment.stars)||1)}</p>{(equipment.effects||[]).length>0&&<ul>{equipment.effects.map((effect,index)=><li key={index}>{effectLabel(effect)}</li>)}</ul>}</>}
     {secondary&&<p>🎁 {t("Additional reward","Допълнителна награда")}: {secondary}</p>}
-    <p>⭐ <strong>{t("Experience earned (XP)","Получен опит (XP)")}:</strong> {m.result.xpEarned==null?t("Not recorded","Няма запис"):Number(m.result.xpEarned).toLocaleString(locale)}</p>
+    <p>⭐ <strong>{t("Experience earned (XP)","Получен опит (XP)")}:</strong> {m.result.xpEarned==null?t("Not recorded","Няма данни"):Number(m.result.xpEarned).toLocaleString(locale)}</p>
     {Number(m.result.greenCrystals)>0&&<p>🎁 💚 {t("Green crystals","Зелени кристали")}: {Number(m.result.greenCrystals).toLocaleString(locale)}</p>}
     {Number(m.result.redCrystals)>0&&<p>🎁 🔴 {t("Red crystals","Червени кристали")}: {Number(m.result.redCrystals).toLocaleString(locale)}</p>}
     {m.result.wounded&&Object.keys(m.result.wounded).length>0&&<p>{t("Sent to hospital (30%)","Изпратени в болницата (30%)")}: {list(m.result.wounded)}</p>}
     {m.result.alienDefense&&<BattleArmySummary result={m.result} />}
-    <DesertionReport report={m.result.report} unitNames={m.result.alienDefense?.unitNames} />
+    <DesertionReport report={m.result.report} recorded={!!m.result.traceVersion} unitNames={m.result.alienDefense?.unitNames} />
     <div className="battle-report-actions"><FullBattleReport result={m.result} />{shareControls("alien",m.id)}</div>
     {army(t("Starting army","Начална армия"),m.units)}{army(t("Losses","Загуби"),diff(m.units,m.result.survivors||{}))}{army(t("Survivors","Оцелели"),m.result.survivors||{})}
   </article>;
@@ -243,17 +243,17 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
         <button type="button" onClick={()=>setActiveTab("economy")} style={{...tabButton,background:activeTab==="economy"?"#24629b":"#293443"}}>{t("Economy","Икономика")}</button>
       </div>}
       {data&&activeTab==="military"&&<><div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:12}}>
-        {[["player",t("Player battles","Битки с играчи")],["alien",t("Alien bases","Извънземни бази")],["mothership",t("Command ship","Команден кораб")],["orange",t("Orange Empire","Оранжева империя")]].map(([key,label])=><button key={key} type="button" style={{...tabButton,background:militaryTab===key?"#24629b":"#293443"}} onClick={()=>{setMilitaryTab(key);setPage(1);}}>{label}</button>)}
+        {[["player",t("Player battles","Битки с играчи")],["alien",t("Alien bases","Извънземни бази")],["mothership",t("Command ship","Команден кораб")],["orange",t("Orange Empire","Orange Empire")]].map(([key,label])=><button key={key} type="button" style={{...tabButton,background:militaryTab===key?"#24629b":"#293443"}} onClick={()=>{setMilitaryTab(key);setPage(1);}}>{label}</button>)}
       </div>{militaryTab==="player"&&activeIncoming.length>0&&<><h2>{t("Attacks in progress","Походи към теб")}</h2>{activeIncoming.map(incomingMarch)}</>}</>}
       {data&&visibleReports.length===0&&<p>{t("No reports yet.","Все още няма доклади.")}</p>}
       {data&&activeTab==="military"&&militaryTab==="player"&&visibleReports.map(playerReport)}
       {data&&activeTab==="military"&&militaryTab==="alien"&&visibleReports.map(alienReport)}
       {data&&activeTab==="military"&&militaryTab==="mothership"&&visibleReports.map(mothershipReport)}
       {data&&activeTab==="military"&&militaryTab==="orange"&&visibleReports.map(report=><article key={report.id} style={card}>
-            <h3>{t("The Orange Empire","Оранжевата империя")} · {report.commander_id===10?t("Emperor","Император"):t("Commander","Командир")+" "+report.commander_id} · {coordinateLink(report.x,report.y)}</h3>
-            <p>{new Date(report.arrives_at).toLocaleString(locale)} · {report.result.cancelled?t("Attack cancelled","Нападението е отменено"):report.result.victory?t("Orange Empire victory","Победа за Оранжевата империя"):t("Defense held","Защитата устоя")}</p>
+            <h3>{t("The Orange Empire","Orange Empire")} · {report.commander_id===10?t("Emperor","Император"):t("Commander","Командир")+" "+report.commander_id} · {coordinateLink(report.x,report.y)}</h3>
+            <p>{new Date(report.arrives_at).toLocaleString(locale)} · {report.result.cancelled?t("Attack cancelled","Нападението е отменено"):report.result.victory?t("Orange Empire victory","Победа за Orange Empire"):t("Defense held","Защитата устоя")}</p>
             <BattleArmySummary result={report.result} />
-            <DesertionReport report={report.result.report} />
+            <DesertionReport report={report.result.report} recorded={!!report.result.traceVersion} />
             {!report.result.cancelled&&<FullBattleReport result={report.result} />}
             {report.result.loot&&<p><strong>{t("Resources plundered","Отнети ресурси")}:</strong> {lootSummary(report.result)}</p>}
           </article>)}

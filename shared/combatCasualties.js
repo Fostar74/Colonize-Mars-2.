@@ -1,12 +1,22 @@
 const owner = (side, group) => side===0 ? "attacker" : group?.contingent ? "support:"+group.contingent.id : "defender";
 
-function trackVolleys(shots, hits, casualties) {
-  for (const {side,target,group,appliedDamage} of shots) {
+function trackVolleys(shots, hits, casualties, effectiveDamage, recordedDamage=effectiveDamage) {
+  const contributions = new Map();
+  if (recordedDamage) {
+    for (const shot of shots) {
+      const damage = shot.effectiveDamage;
+      const key = owner(shot.side,shot.group);
+      recordedDamage[key] = (recordedDamage[key]||0)+damage;
+      contributions.set(shot.target,(contributions.get(shot.target)||0)+damage);
+    }
+  }
+  for (const {side,target,group,appliedDamage,effectiveDamage: capped} of shots) {
     const killed = casualties.get(target);
-    if (!killed || !appliedDamage) continue;
+    const damage = effectiveDamage ? capped : appliedDamage;
+    if (!killed || !damage) continue;
     const key = owner(side,group);
     target.killedBy ??= {};
-    target.killedBy[key] = (target.killedBy[key]||0)+killed*appliedDamage/hits.get(target);
+    target.killedBy[key] = (target.killedBy[key]||0)+killed*damage/(effectiveDamage ? contributions.get(target) : hits.get(target));
   }
 }
 

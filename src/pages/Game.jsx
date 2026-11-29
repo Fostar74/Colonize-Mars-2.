@@ -1,7 +1,5 @@
+import InvasionReports from "../shared/InvasionReports";
 import {cargoDepotLimits} from "../shared/unitEconomy";
-import BattleReplay from "../shared/BattleReplay";
-import BattleKnights from "../shared/BattleKnights";
-import {battleEventText} from "../shared/localizedMessages";
 import { createPortal } from "react-dom";
 import { useLanguage } from "../language";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -110,7 +108,7 @@ function MarketPanel() {
   </section>;
   return <div style={{color:"#f5f0e6"}}>
     <p>{t("Create a barter offer. Offered resources are reserved until it is accepted or you cancel it. Both players need a level 3 Cargo Depot.","Създай бартерна оферта. Предложените ресурси се запазват, докато бъде приета или отменена. И двамата играчи трябва да имат Товарно депо ниво 3.")}</p>
-    <p>{t("Transaction capacity","Капацитет на сделка")}: {limits.transaction.toLocaleString(locale)} · {t("Daily transfer limit","Дневен лимит за преводи")}: {limits.daily.toLocaleString(locale)}</p>
+    <p>{t("Transaction capacity","Капацитет на сделка")}: {limits.transaction.toLocaleString(locale)} · {t("Daily transfer limit","Дневен лимит за изпращане на ресурси")}: {limits.daily.toLocaleString(locale)}</p>
     {inputGrid(offered,setOffered,t("You offer","Ти предлагаш"))}
     {inputGrid(requested,setRequested,t("You request in exchange","Искаш в замяна"))}
     <button type="button" disabled={busy||total(offered)<=0||total(requested)<=0||total(offered)>limits.transaction||total(requested)>limits.transaction}
@@ -179,7 +177,7 @@ function HospitalPanel() {
       window.dispatchEvent(new Event("game-progress-updated"));
     }catch(error){setNotice(label(error.message));}finally{setBusy(false);}
   };
-  const waiting=entries.filter(entry=>entry.status==="waiting"&&["player-defense","player-attack","alien-base"].includes(entry.source));
+  const waiting=entries.filter(entry=>entry.status==="waiting"&&["player-defense","player-attack","alien-base","saturday-invasion"].includes(entry.source));
   const active=entries.find(entry=>entry.status==="healing");
   const total=entries.reduce((sum,entry)=>sum+Object.values(entry.wounded||{}).reduce((subtotal,count)=>subtotal+Number(count||0),0),0);
   const fmt=army=>Object.entries(army||{}).filter(([,count])=>Number(count)>0).map(([unit,count])=>Number(count).toLocaleString(locale)+" "+label(unit)).join(" · ")||"0";
@@ -190,7 +188,7 @@ function HospitalPanel() {
     const seconds=total%60;
     return hours+" "+t("h","ч.")+" "+minutes+" "+t("min","мин.")+" "+seconds+" "+t("sec","сек.");
   };
-  const sourceName=source=>source==="orange-empire-defense"?t("Orange Empire defense","Защита срещу Оранжевата империя"):source==="player-defense"?t("Base Defense","Защита на базата"):source==="player-attack"?t("Player Attack","Атака срещу играч"):source==="alien-base"?t("Alien Base Mission","Мисия срещу извънземна база"):source==="mothership"?t("Attack the Alien Command Ship","Атакувай Командния кораб на извънземните"):label("Alien Invasion");
+  const sourceName=source=>source==="orange-empire-defense"?t("Orange Empire defense","Защита срещу Orange Empire"):source==="player-support"?t("Alliance defense","Съюзническа защита"):source==="player-defense"?t("Base Defense","Защита на базата"):source==="player-attack"?t("Player Attack","Атака срещу играч"):source==="alien-base"?t("Alien Base Mission","Мисия срещу извънземна база"):source==="mothership"?t("Attack on the Alien Command Ship","Атака срещу командния кораб на извънземните"):label("Alien Invasion");
   const frame={color:"#38251c",padding:14,borderRadius:12,border:"3px solid #ab7149",background:"linear-gradient(145deg,#f3e4c8 0%,#e7c79d 48%,#d99463 100%)",boxShadow:"inset 0 0 0 2px rgba(255,255,255,.4)"};
   const card={margin:"10px 0",padding:12,background:"rgba(255,248,230,.84)",border:"1px solid #bb8b61",borderRadius:8};
   return <div style={frame}>
@@ -206,9 +204,9 @@ function HospitalPanel() {
       <div>{fmt(active.wounded)}</div>
     </section>}
     {Object.keys(ready).length>0&&<section style={card}>
-      <h3>{t("Healed troops ready to mobilize","Излекувани войници за мобилизация")}</h3>
+      <h3>{t("Healed troops ready to mobilize","Излекувани войници, готови за мобилизация")}</h3>
       {Object.entries(ready).map(([unit,count])=><div key={unit}>
-        <label>{label(unit)} · {count}{" "}
+        <label>{label(unit)} · {Number(count).toLocaleString(locale)}{" "}
           <input aria-label={t("Quantity","Количество")+" "+label(unit)} type="number" min="1" max={count}
             value={amounts[unit]??""} placeholder={String(count)} onChange={e=>setAmounts(old=>({...old,[unit]:e.target.value}))} />
         </label>{" "}
@@ -218,10 +216,10 @@ function HospitalPanel() {
     {entries.map(entry=><article key={entry.id} style={card}>
       <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}>
         <strong>{sourceName(entry.source)}</strong>
-        <span>{entry.status==="event"?t("Auto-recovery after event","Автоматично възстановяване след събитието"):entry.status==="healing"?t("In treatment","В лечение"):t("Waiting for treatment","Чакат лечение")}</span>
+        <span>{entry.status==="event"?t("Auto-recovery after event","Автоматично възстановяване след събитието"):entry.status==="healing"?t("In treatment","На лечение"):t("Waiting for treatment","Очакват лечение")}</span>
       </div>
       <div style={{marginTop:8}}><strong>{t("Wounded units:","Ранени войници:")}</strong> {fmt(entry.wounded)}</div>
-      {entry.status==="waiting"&&["player-defense","player-attack","alien-base"].includes(entry.source)&&<div style={{marginTop:6}}>
+      {entry.status==="waiting"&&["player-defense","player-attack","alien-base","saturday-invasion"].includes(entry.source)&&<div style={{marginTop:6}}>
         <div>{t("Treatment cost: Free","Цена на лечението: Безплатно")}</div>
         <div>{t("Treatment time follows the unit training time.","Времето за лечение съответства на времето за обучение на войниците.")}</div>
       </div>}
@@ -232,7 +230,7 @@ function HospitalPanel() {
     {!!waiting.length&&<button type="button" disabled={busy} onClick={treat} style={{padding:"11px 18px",border:0,borderRadius:7,color:"white",fontWeight:"bold",background:"#26853a",cursor:busy?"wait":"pointer",opacity:busy?.7:1}}>
       {busy?t("Adding to treatment queue…","Добавяне в опашката за лечение…"):active?t("Queue wounded troops","Добави ранените в опашката"):t("Treat wounded troops","Лекувай ранените войници")}
     </button>}
-    <p style={{fontSize:12,marginBottom:0}}>{t("Only 30% of troops lost in alien base and player battles are sent here. Treatment is free and takes the same time as training those units. Event casualties return automatically after the event.","В болницата отиват 30% от загубените войници при битки с извънземни бази и играчи. Лечението е безплатно и отнема същото време като обучението на тези единици. Загубите от събития се възстановяват автоматично след края им.")}</p>
+    <p style={{fontSize:12,marginBottom:0}}>{t("Only 30% of troops lost in alien base and player battles are sent here. Treatment is free and takes the same time as training those units. Alien Invasion sends all casualties to the hospital. Remaining invasion casualties return automatically when your alliance finishes.","В болницата отиват 30% от загубените войници при битки с извънземни бази и играчи. Лечението е безплатно и отнема същото време като обучението на тези единици. Всички ранени от Извънземното нашествие отиват в болницата. Останалите ранени от нашествието се връщат автоматично, когато алиансът приключи участието си.")}</p>
   </div>;
 }
 
@@ -306,6 +304,12 @@ function EventsPanel({onOpenInventory}) {
     }catch(error){setNotice(error.message);}
     finally{setBusy(false);}
   };
+  const formatDuration=ms=>{
+    const seconds=Math.ceil(ms/1000), days=Math.floor(seconds/86400), hours=Math.floor(seconds/3600)%24;
+    const minutes=Math.floor(seconds/60)%60, remaining=seconds%60;
+    return [[days,t("d","д")],[hours,t("h","ч")],[minutes,t("min","мин")],[remaining,t("s","сек")]]
+      .filter(([value],index)=>value||index===3).map(([value,suffix])=>value.toLocaleString(locale)+" "+suffix).join(" ");
+  };
   const date=value=>value?new Date(value).toLocaleString(language==="bg"?"bg-BG":"en-US",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"})+" UTC":"—";
   const crystalLabel={yellow:t("yellow","жълт"),blue:t("blue","син"),orange:t("orange","оранжев"),purple:t("purple","лилав")};
   const runLabyrinthMission=async(room)=>{
@@ -315,7 +319,7 @@ function EventsPanel({onOpenInventory}) {
       const result=await response.json();
       if(!response.ok)throw Error(result.message||"Labyrinth battle failed.");
       setLabyrinth(result.status);
-      setLabyrinthNotice((result.victory?t("VICTORY","ПОБЕДА"):t("DEFEAT","ЗАГУБА"))+" · "+result.monster.name+" · "+(result.victory?"+ "+result.gainedHp+" HP":"0 HP")+(result.crystalReward?" · "+({yellow:"💛",blue:"💙",orange:"🧡",purple:"💜"}[result.crystalReward]||"💎")+" +1 "+t("crystal","кристал"):"")+(result.greenCrystal?" · 💚 "+t("Daily green crystal","Дневен зелен кристал"):"")+(result.medicineFound?" · 🧪 NOVA!":""));
+      setLabyrinthNotice((result.victory?t("VICTORY","ПОБЕДА"):t("DEFEAT","ЗАГУБА"))+" · "+result.monster.name+" · "+(result.victory?"+ "+Number(result.gainedHp).toLocaleString(locale)+" "+t("HP","живот"):"0 "+t("HP","живот"))+(result.crystalReward?" · "+({yellow:"💛",blue:"💙",orange:"🧡",purple:"💜"}[result.crystalReward]||"💎")+" +1 "+t("crystal","кристал"):"")+(result.greenCrystal?" · 💚 "+t("Daily green crystal","Дневен зелен кристал"):"")+(result.medicineFound?" · 🧪 NOVA!":""));
     }catch(error){setLabyrinthNotice(error.message);}
     finally{setLabyrinthBusy(false);}
   };
@@ -334,7 +338,7 @@ function EventsPanel({onOpenInventory}) {
       if(!response.ok||result.error)throw Error(result.message||result.error||"Automatic battle failed.");
       if(result.status)setLabyrinth(result.status);
       setLabyrinthBattle(result.battle||null);
-      setLabyrinthNotice((result.victory?t("VICTORY","ПОБЕДА"):t("DEFEAT","ЗАГУБА"))+" · "+(result.monster?.name||"")+" · "+(result.victory?"+ "+result.gainedHp+" HP":"0 HP")+(result.crystalReward?" · "+({yellow:"💛",blue:"💙",orange:"🧡",purple:"💜"}[result.crystalReward]||"💎")+" +1 "+t("crystal","кристал"):""));
+      setLabyrinthNotice((result.victory?t("VICTORY","ПОБЕДА"):t("DEFEAT","ЗАГУБА"))+" · "+(result.monster?.name||"")+" · "+(result.victory?"+ "+Number(result.gainedHp).toLocaleString(locale)+" "+t("HP","живот"):"0 "+t("HP","живот"))+(result.crystalReward?" · "+({yellow:"💛",blue:"💙",orange:"🧡",purple:"💜"}[result.crystalReward]||"💎")+" +1 "+t("crystal","кристал"):""));
     }catch(error){setLabyrinthNotice(error.message);}
     finally{setLabyrinthBusy(false);}
   };
@@ -363,10 +367,10 @@ function EventsPanel({onOpenInventory}) {
         setLabyrinthImpact(n=>n+1);
         await new Promise(resolve=>setTimeout(resolve,1700));
       }
-      if(result.testReset)setLabyrinthNotice(t("Test battles reset. Earned HP and progress preserved.","Опитите за тест са възстановени. HP и напредъкът са запазени."));
-      if(result.victory)setLabyrinthNotice(t("VICTORY!","ПОБЕДА!")+" +"+result.gainedHp+" HP"+(result.crystalReward?" · "+({yellow:"💛",blue:"💙",orange:"🧡",purple:"💜"}[result.crystalReward]||"💎")+" +1 "+t("crystal","кристал"):""));
+      if(result.testReset)setLabyrinthNotice(t("Test battles reset. Earned HP and progress preserved.","Тестовите опити са възстановени. Бонусът към живота и напредъкът са запазени."));
+      if(result.victory)setLabyrinthNotice(t("VICTORY!","ПОБЕДА!")+" +"+Number(result.gainedHp).toLocaleString(locale)+" "+t("HP","живот")+(result.crystalReward?" · "+({yellow:"💛",blue:"💙",orange:"🧡",purple:"💜"}[result.crystalReward]||"💎")+" +1 "+t("crystal","кристал"):""));
       if(result.defeat)setLabyrinthNotice(t("DEFEAT","ЗАГУБА"));
-      if(result.retreated)setLabyrinthNotice(t("Battle left. Your daily attempt is spent, but you can now replay cleared rooms.","Напусна битката. Дневният опит е изразходван, но вече можеш да повтаряш спечелени стаи."));
+      if(result.retreated)setLabyrinthNotice(t("Battle left. Your daily attempt is spent, but you can now replay cleared rooms.","Напусна битката. Дневният опит е изразходван, но вече можеш да преиграваш вече преминати зали."));
     }catch(error){setLabyrinthNotice(error.message);}
     finally{setLabyrinthBusy(false);}
   };
@@ -377,61 +381,50 @@ function EventsPanel({onOpenInventory}) {
     finally{setLabyrinthBusy(false);}
   };
   if(!data)return <div><p>{label(notice)||t("Loading events…","Зареждане на събитията…")}</p></div>;
-  return <div style={{color:"#eef6ff",padding:12,minWidth:320}}>
+  return <div style={{color:"#eef6ff",padding:12,minWidth:0}}>
     <h2>{label("Alien Invasion")}</h2>
-    <p>{data.active?t("Event is active","Събитието е активно"):data.settled?t("Event results are final","Класирането е окончателно"):t("Scheduled for","Насрочено за")} {date(data.startsAt)} – {date(data.endsAt)}</p>
+    {data.active&&!data.alliance?.run&&<p>{t("Awaiting alliance leader activation","Очаква активиране от лидера")}</p>}
+    {!data.active&&data.settled&&<p>{t("Event results are final","Класирането е окончателно")}</p>}
+    {!data.active&&<p>{t("Next invasion in:","Следващо нашествие след:")} {formatDuration(Math.max(0,data.nextStartsAt-labyrinthTick))} · {date(data.nextStartsAt)}</p>}
+    <p>{date(data.startsAt)} – {date(data.endsAt)}</p>
     <p>{t("Alliance prizes are awarded at the Sunday 00:00 UTC reset after all alliances finish: 1st place 50,000, 2nd 30,000, 3rd 15,000 of EACH resource for every participating member. Prizes are saved in Inventory and can be withdrawn later.","Наградите се раздават при ресета в неделя в 00:00 UTC, след като приключат всички алианси: 1-во място 50 000, 2-ро 30 000, 3-то 15 000 от ВСЕКИ ресурс за всеки участвал член. Наградите се пазят в Инвентара и могат да се изтеглят по-късно.")}</p>
     {data.reward&&<p role="status" style={{fontWeight:700}}>🎁 {t("Reward deposited in Inventory","Наградата е добавена в Инвентара")}: #{data.reward.rank} · {Number(data.reward.amountEach).toLocaleString(locale)} {t("of each resource","от всеки ресурс")}. <button type="button" onClick={onOpenInventory}>{t("Open Inventory","Отвори Инвентара")}</button></p>}
     <p>{t("The first alien wave launches immediately from an alien base and reaches each participating alliance member after one minute. A stronger wave launches every minute. Alliance reinforcements sent to an active participant arrive in 30 seconds. The event ends when all participants are eliminated or wave 20 is completed.","Първата извънземна вълна потегля веднага от извънземна база и достига всеки участващ член на алианса след една минута. По-силна вълна потегля всяка минута. Подкрепленията към участник пристигат за 30 секунди. Събитието приключва, когато всички участници бъдат елиминирани или бъде завършена вълна 20.")}</p>
     {data.alliance&&<div style={{border:"1px solid #789",borderRadius:8,padding:10,marginBottom:12}}>
       <strong>{data.alliance.name}</strong>
-      {data.alliance.run&&<span> · {data.alliance.run.status==="active"?t("Participating","Участва"):t("Run complete","Участието приключи")}</span>}
+      {data.alliance.run&&<span> · {data.alliance.run.status==="active"?t("Invasion in progress","Нашествието е в ход"):t("Alliance participation completed","Алиансът приключи участието си")}</span>}
       {data.alliance.canStart&&<div style={{marginTop:8}}><button type="button" disabled={busy} onClick={start}>{busy?t("Starting…","Стартиране…"):t("Start for my alliance","Стартирай за алианса")}</button></div>}
-      {data.alliance.run&&["Leader","Co-Leader"].includes(data.alliance.role)&&<div style={{marginTop:8}}><button type="button" disabled={busy} onClick={start}>{busy?t("Restarting…","Рестартиране…"):t("Restart from wave 1","Рестартирай от вълна 1")}</button></div>}
+      {data.active&&data.alliance.run&&["Leader","Co-Leader"].includes(data.alliance.role)&&<div style={{marginTop:8}}><button type="button" disabled={busy} onClick={start}>{busy?t("Restarting…","Рестартиране…"):t("Restart from wave 1","Рестартирай от вълна 1")}</button></div>}
       {data.myResult&&<div style={{marginTop:8,padding:10,borderRadius:8,background:"rgba(30,50,70,.7)"}}>
         <p style={{margin:"0 0 6px"}}>{t("Your rank","Твоето място")}: #{data.myResult.rank} · {t("points","точки")}: {Number(data.myResult.score||0).toLocaleString(locale)} · {data.myResult.eliminated?t("Eliminated","Елиминиран"):t("Still defending","Продължаваш защитата")}</p>
-        <p style={{margin:"0 0 6px"}}>{t("Waves survived","Издържани вълни")}: {Number(data.myResult.waves||0)} / 20</p>
+        <p style={{margin:"0 0 6px"}}>{t("Waves resolved","Приключили вълни")}: {Number(data.myResult.waves||0)} / 20</p>
+        {!data.myResult.supportOnly&&<p>{t("Defeats","Поражения")}: {data.myResult.defeats==null?t("Unavailable","Няма данни"):`${data.myResult.defeats}/2`}</p>}
         {data.myResult.lastBattle&&<p style={{margin:"0 0 6px"}}>{t("Last attack","Последна атака")} · {t("Alien base level","Ниво на извънземната база")} {data.myResult.lastBattle.level}: {Number(data.myResult.lastBattle.alienCasualties||0).toLocaleString(locale)} {t("aliens eliminated","извънземни елиминирани")} · {Number(data.myResult.lastBattle.remaining||0).toLocaleString(locale)} {t("troops remaining","войници остават")}</p>}
-        {data.alliance.run?.status==="active"&&!data.myResult.eliminated&&<p style={{margin:0}}>{t("Next wave in","Следваща вълна след")}: {Math.max(0,Math.ceil((Number(data.myResult.nextAttackAt||labyrinthTick)-labyrinthTick)/1000))} {t("seconds","секунди")}</p>}
+        {data.alliance.run?.status==="active"&&!data.myResult.eliminated&&!data.myResult.supportOnly&&data.myResult.waves<20&&<p style={{margin:0}}>{t("Next wave in","Следваща вълна след")}: {Math.max(0,Math.ceil((Number(data.myResult.nextAttackAt||labyrinthTick)-labyrinthTick)/1000))} {t("seconds","секунди")}</p>}
       </div>}
-      {data.myAttacks?.length>0&&<section style={{marginTop:10,padding:10,borderRadius:8,background:"rgba(16,28,40,.76)"}}>
-        <h3 style={{marginTop:0}}>{t("Alien attack log","Дневник на извънземните атаки")}</h3>
-        {data.myAttacks.map(attack=>{
-          const result=attack.result;
-          const remaining=Math.max(0,Math.ceil((Number(attack.arrivesAt)-labyrinthTick)/1000));
-          return <details key={attack.id} style={{marginBottom:8,borderBottom:"1px solid #536c80",paddingBottom:8}}>
-            <summary>{result?.eliminated?t("Attack cancelled: no army","Атаката е отменена: няма армия"):result?t("Battle report","Бойни доклади"):t("Alien attack in transit","Извънземна атака на път")} #{attack.id} · {t("Alien base level","Ниво на извънземната база")} {attack.level}{!result&&` · ${remaining} ${t("seconds remaining","секунди остават")}`}</summary>
-            {result&&<>
-              <p>{Number(result.alienCasualties||0).toLocaleString(locale)} {t("aliens eliminated","извънземни елиминирани")} · {Number(result.troopsLost||0).toLocaleString(locale)} {t("troops wounded","войници ранени")} · {Number(result.remaining||0).toLocaleString(locale)} {t("troops remaining","войници остават")}</p>
-              {result.traceVersion&&<><BattleKnights knights={result.knights} /><BattleReplay result={result} /></>}
-              {!result.traceVersion&&<BattleReplay result={result} />}
-              {!result.traceVersion&&(result.report||[]).map(round=><details key={round.round}><summary>{t("Round","Рунд")} {round.round}</summary>
-                {round.events.map((event,index)=><p key={index} style={{fontSize:12,margin:"4px 0"}}>{battleEventText(event,label,t)}</p>)}
-              </details>)}
-            </>}
-          </details>;
-        })}
-      </section>}
-      {}
+      {data.myAttacks?.filter(attack=>!attack.result).map(attack=><p key={attack.id}>
+        {t("Incoming alien attack","Приближаваща извънземна атака")} · {t("Wave","Вълна")} {attack.level} · {formatDuration(Math.max(0,attack.arrivesAt-labyrinthTick))}
+      </p>)}
       {data.alliance&&!data.alliance.run&&!data.alliance.canStart&&<p>{t("Only an alliance leader or co-leader can start the event, and only during Saturday UTC.","Само лидерът или заместникът на алианса може да стартира събитието в събота по UTC.")}</p>}
     </div>}
+    <InvasionReports api={api} userId={userId} />
     <section style={{margin:"18px 0",padding:16,border:"1px solid #536c80",borderRadius:12,background:"rgba(14,27,44,.75)"}} aria-label={t("Saturday invasion standings","Класиране на съботната инвазия")}>
     <h3>{t("Alliance standings","Класиране на алиансите")}</h3>
     {data.alliances.length?<div style={{overflowX:"auto"}}><table><thead><tr><th>#</th><th>{t("Alliance","Алианс")}</th><th>{t("Points","Точки")}</th><th>{t("Status","Статус")}</th></tr></thead><tbody>{data.alliances.map(row=><tr key={row.id}><td>{row.rank}</td><td>{row.name}</td><td>{Number(row.score||0).toLocaleString(locale)}</td><td>{row.status==="active"?t("Active","Активен"):t("Complete","Приключил")}</td></tr>)}</tbody></table></div>:<p>{t("No alliances have started yet.","Все още няма стартирали алианси.")}</p>}
     <h3>{t("Individual standings","Индивидуално класиране")}</h3>
     {data.players.length?<div style={{overflowX:"auto"}}><table><thead><tr><th>#</th><th>{t("Player","Играч")}</th><th>{t("Alliance","Алианс")}</th><th>{t("Points","Точки")}</th><th>{t("Status","Статус")}</th></tr></thead><tbody>{data.players.slice(0,20).map(row=><tr key={row.userId}><td>{row.rank}</td><td>{row.username}</td><td>{row.alliance}</td><td>{Number(row.score||0).toLocaleString(locale)}</td><td>{row.eliminated?t("Eliminated","Елиминиран"):row.runStatus==="active"?t("Active","Активен"):t("Survived","Оцеля")}</td></tr>)}</tbody></table></div>:<p>{t("No scores yet.","Все още няма точки.")}</p>}
-    <p>{t("Top three alliances receive resources for each participating member:","Първите три алианса получават ресурси за всеки участвал член:")} 1) 50,000 · 2) 30,000 · 3) 15,000 {t("of each resource.","от всеки ресурс.")}</p>
+    <p>{t("Top three alliances receive resources for each participating member:","Първите три алианса получават ресурси за всеки участвал член:")} 1) {(50000).toLocaleString(locale)} · 2) {(30000).toLocaleString(locale)} · 3) {(15000).toLocaleString(locale)} {t("of each resource.","от всеки ресурс.")}</p>
     </section>
     {motherShip&&<div style={{border:"1px solid #789",borderRadius:8,padding:10,marginBottom:12}}>
-      <h2>{t("Attack the Alien Command Ship","Атакувай Командния кораб на извънземните")}</h2>
+      <h2>{t("Attack on the Alien Command Ship","Атака срещу командния кораб на извънземните")}</h2>
       <p>{motherShip.active?t("Event is active","Събитието е активно"):motherShip.settled?t("Results are final","Класирането е окончателно"):t("Scheduled weekly event","Седмично събитие")}: {date(motherShip.startsAt)} – {date(motherShip.endsAt)}</p>
       <p>{t("The flight takes 30 seconds. After the battle, your full army and Cyber Knight return immediately, ready to attack again. Each attack has a damage total in Reports.","Полетът трае 30 секунди. След битката цялата армия и Cyber Knight се връщат веднага и са готови за нова атака. Нанесените щети от всяка атака се виждат в „Доклади“.")}</p>
       <p>{t("Attacks remaining","Оставащи атаки")}: {motherShip.attacksRemaining} · {t("Alien Command Ship health","Живот на командния кораб на извънземните")}: {Number(motherShip.hp||0).toLocaleString(locale)}</p>
       {motherShip.rankings?.length>0&&<div style={{overflowX:"auto"}}><table><thead><tr><th>#</th><th>{t("Player","Играч")}</th><th>{t("Damage","Щети")}</th><th>{t("Attacks","Атаки")}</th></tr></thead><tbody>{motherShip.rankings.slice(0,10).map((row,index)=><tr key={row.user_id}><td>{index+1}</td><td>{row.username}</td><td>{Number(row.damage||0).toLocaleString(locale)}</td><td>{row.attacks}</td></tr>)}</tbody></table></div>}
-      <button type="button" onClick={()=>navigate("/map?campaign=1")}>{t("Open campaigns","Отвори кампаниите")}</button>
+      <button type="button" onClick={()=>navigate("/map?campaign=1")}>{t("Open command ship campaign","Отвори кампанията срещу кораба")}</button>
     </div>}
     <div style={{marginTop:18,padding:20,border:"1px solid #6576b3",borderRadius:14,background:"linear-gradient(120deg,#111729,#39243c)",textAlign:"center"}}>
-      <h2>⚔️ {t("Underground Labyrinth","Подземен Лабиринт")}</h2>
+      <h2>⚔️ {t("Underground Labyrinth","Подземен лабиринт")}</h2>
       <p>{t("30 floors · 10 chambers per floor · Player-controlled combat","30 нива · 10 зали на ниво · Битки, управлявани от играча")}</p>
       <button type="button" onClick={()=>{setLabyrinthOpen(true);setLabyrinthInside(Boolean(labyrinthBattle));}} style={{padding:"15px 32px",fontSize:18,fontWeight:900,background:"#ae6b27",color:"white",borderRadius:10}}>🚪 {labyrinthBattle?t("Continue battle","Продължи битката"):t("ENTER THE LABYRINTH","ВЛЕЗ В ЛАБИРИНТА")}</button>
     </div>
@@ -440,10 +433,10 @@ function EventsPanel({onOpenInventory}) {
           <section style={{position:"relative",border:"1px solid #896da9",borderRadius:14,padding:16,background:"linear-gradient(145deg,#11101b,#282035)",color:"#f5edff",minHeight:"100%"}}>
       <button type="button" onClick={()=>{setLabyrinthOpen(false);setLabyrinthInside(false);}} style={{position:"sticky",top:0,float:"right",zIndex:15,padding:"9px 16px",background:"#a52e41",color:"white",borderRadius:8,fontWeight:900}}>✕ {t("Leave labyrinth","Изход")}</button>
       <h2 style={{color:"#e1bbff"}}>⚔️ {t("The Labyrinth · Cyber Knight","Лабиринтът · Cyber Knight")}</h2>
-      <p>{t("Thirty underground stages, ten battles per stage. Nova’s medicine awaits after chamber 30-10.","30 подземни нива с по 10 битки. Лекарството за Nova те очаква след стая 30-10.")}</p>
+      <p>{t("Thirty underground stages, ten battles per stage. Nova’s medicine awaits after chamber 30-10.","30 подземни нива с по 10 битки. Лекарството за Nova те очаква след зала 30-10.")}</p>
       {!labyrinth?<p>{t("Loading…","Зареждане…")}</p>:!labyrinth.unlocked?<p>{t("Unlocks at Cyber Knight level 7.","Отключва се на ниво 7 на Cyber Knight.")} · {labyrinth.knightLevel}/7</p>:<>
         <div style={{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:10,marginBottom:14}}>
-          <strong>🛡️ {t("Stage","Ниво")} {labyrinth.stage} / 30 · {t("Room","Стая")} {labyrinth.chamber} / 10</strong>
+          <strong>🛡️ {t("Stage","Ниво")} {labyrinth.stage} / 30 · {t("Chamber","Зала")} {labyrinth.chamber} / 10</strong>
           <strong>⚔️ {t("Daily battles","Дневни битки")}: {labyrinth.missionsToday} / {labyrinth.missionsPerDay} · {t("Extra battles","Допълнителни битки")}: {labyrinth.bonusBattles||0}</strong>
           <span>💚 {t("Green crystals","Зелени кристали")}: {labyrinth.crystals?.green||0}</span>
           <span>💛 {labyrinth.crystals?.yellow||0} · 💙 {labyrinth.crystals?.blue||0} · 🧡 {labyrinth.crystals?.orange||0} · 💜 {labyrinth.crystals?.purple||0}</span>
@@ -470,23 +463,23 @@ function EventsPanel({onOpenInventory}) {
             <div style={{textAlign:"center"}}>
               <strong>Cyber Knight</strong>
               <div style={{background:"#162136",border:"1px solid #3bb3e6",borderRadius:8,overflow:"hidden",margin:"8px auto",maxWidth:320,height:20}}><div style={{width:Math.max(0,100*(labyrinthBattle?.knightHp??labyrinth.knight?.maxHp??1)/(labyrinthBattle?.knight?.maxHp||labyrinth.knight?.maxHp||1))+"%",height:"100%",background:"linear-gradient(90deg,#15934b,#53ef91)",transition:"width .5s"}}/></div>
-              <div>{Number(labyrinthBattle?.knightHp??labyrinth.knight?.maxHp??0).toLocaleString(locale)} / {Number(labyrinthBattle?.knight?.maxHp||labyrinth.knight?.maxHp||0).toLocaleString(locale)} HP</div>
+              <div>{Number(labyrinthBattle?.knightHp??labyrinth.knight?.maxHp??0).toLocaleString(locale)} / {Number(labyrinthBattle?.knight?.maxHp||labyrinth.knight?.maxHp||0).toLocaleString(locale)} {t("HP","живот")}</div>
               <img src={labyrinthKnightArt} alt={t("Cyber Knight in plasma armor with blaster","Cyber Knight с плазмена броня и бластер")} style={{width:"min(100%,320px)",height:300,objectFit:"contain",objectPosition:"center",borderRadius:12,maskImage:"linear-gradient(to bottom,#000 70%,transparent 100%)",filter:"drop-shadow(0 0 18px #13b5fc)",animation:labyrinthImpact?"labyrinthHeroStrike .65s ease-out":"none"}} key={"knight"+labyrinthImpact}/>
             </div>
             <div style={{textAlign:"center"}}>
               <strong>{label(labyrinthBattle?.monster?.name||labyrinth.monster?.name)}</strong>
               <div style={{background:"#261322",border:"1px solid #e45c78",borderRadius:8,overflow:"hidden",margin:"8px auto",maxWidth:320,height:20}}><div style={{width:Math.max(0,100*(labyrinthBattle?.monsterHp??labyrinth.monster?.hp??1)/(labyrinthBattle?.monsterMaxHp||labyrinth.monster?.hp||1))+"%",height:"100%",background:"linear-gradient(90deg,#b3203e,#ff6c61)",transition:"width .5s"}}/></div>
-              <div>{Number(labyrinthBattle?.monsterHp??labyrinth.monster?.hp??0).toLocaleString(locale)} / {Number(labyrinthBattle?.monsterMaxHp||labyrinth.monster?.hp||0).toLocaleString(locale)} HP</div>
+              <div>{Number(labyrinthBattle?.monsterHp??labyrinth.monster?.hp??0).toLocaleString(locale)} / {Number(labyrinthBattle?.monsterMaxHp||labyrinth.monster?.hp||0).toLocaleString(locale)} {t("HP","живот")}</div>
               <img src={labyrinthPortrait} onError={event=>{const img=event.currentTarget;if(!img.dataset.labyrinthFallback){img.dataset.labyrinthFallback="1";img.src="/labyrinth-monsters/floor-01.webp";}else{img.onerror=null;img.src=labyrinthMonsterArt;}}} alt={label(labyrinth.monster?.name)||t("Alien monster","Извънземно чудовище")} style={{width:"min(100%,290px)",height:280,objectFit:"contain",filter:"drop-shadow(0 0 25px #fa4769)",animation:labyrinthImpact?"labyrinthMonsterHit .65s ease-out":"none"}} key={"monster"+labyrinth.stage+"-"+labyrinth.chamber+"-"+labyrinthImpact}/>
             </div>
           </div>
           <style>{`@keyframes labyrinthBolt{0%{left:0;opacity:0;transform:scale(.5)}15%{opacity:1}85%{opacity:1}100%{left:95%;opacity:0;transform:scale(1.6)}}@keyframes labyrinthCounter{0%{right:0;opacity:0;transform:scale(.5)}15%{opacity:1}85%{opacity:1}100%{right:95%;opacity:0;transform:scale(1.6)}}@keyframes labyrinthHeroStrike{0%{transform:translateX(0)}35%{transform:translateX(25px) scale(1.05)}100%{transform:translateX(0)}}@keyframes labyrinthMonsterHit{0%{transform:translateX(0);filter:brightness(1)}40%{transform:translateX(12px);filter:brightness(2.5)}70%{transform:translateX(-12px)}100%{transform:translateX(0);filter:brightness(1)}}`}</style>
-          {labyrinthBattle?.log?.length>0&&<p style={{background:"#060c1dcc",padding:10,borderRadius:8,textAlign:"center"}}>{t("Last round","Последен рунд")}: {labyrinthBattle.log[labyrinthBattle.log.length-2]?.action==="regen"?"💚 +"+labyrinthBattle.log[labyrinthBattle.log.length-2].heal+" HP":"⚔️ −"+(labyrinthBattle.log[labyrinthBattle.log.length-2]?.damage??0)} · {t("Monster counterattack","Контраатака на чудовището")}: −{labyrinthBattle.log[labyrinthBattle.log.length-1]?.actor==="monster"?labyrinthBattle.log[labyrinthBattle.log.length-1].damage:0}</p>}
+          {labyrinthBattle?.log?.length>0&&<p style={{background:"#060c1dcc",padding:10,borderRadius:8,textAlign:"center"}}>{t("Last round","Последен рунд")}: {labyrinthBattle.log[labyrinthBattle.log.length-2]?.action==="regen"?"💚 +"+labyrinthBattle.log[labyrinthBattle.log.length-2].heal+" "+t("HP","живот"):"⚔️ −"+(labyrinthBattle.log[labyrinthBattle.log.length-2]?.damage??0)} · {t("Monster counterattack","Контраатака на чудовището")}: −{labyrinthBattle.log[labyrinthBattle.log.length-1]?.actor==="monster"?labyrinthBattle.log[labyrinthBattle.log.length-1].damage:0}</p>}
         </div>
 
         </>}
         {labyrinthInside&&<>
-        <p style={{color:"#cfbde9"}}>{t("Every victory permanently adds 1% of the monster's original HP and one random colored crystal (yellow, blue, orange or purple). All battles start at full health.","Всяка победа добавя постоянно 1% от живота на чудовището и 1 случаен цветен кристал (жълт, син, оранжев или лилав). Всяка битка започва с пълен живот.")}</p>
+        <p style={{color:"#cfbde9"}}>{t("Each victory permanently increases Cyber Knight’s maximum HP by 1% of the monster’s original maximum HP and awards one random colored crystal (yellow, blue, orange or purple). Battles start at full health.","Всяка победа увеличава трайно максималния живот на Cyber Knight с 1% от първоначалния максимален живот на чудовището и дава един случаен цветен кристал (жълт, син, оранжев или лилав). Битките започват с пълен живот.")}</p>
         {labyrinth.medicineFound?<p style={{color:"#f8b7d8",fontWeight:800}}>🧪 {t("You found Nova's medicine!","Откри лекарството за Nova!")}</p>:<>
           {labyrinthBattle?<div style={{display:"flex",gap:12,flexWrap:"wrap",marginBottom:12}}>
             <button type="button" disabled={labyrinthBusy} onClick={()=>labyrinthCombat("strike")} style={{padding:"14px 28px",fontWeight:900,fontSize:18,background:"#b65b18",color:"white",borderRadius:10}}>⚔️ {t("ATTACK","АТАКУВАЙ")} · {t("Round","Рунд")} {labyrinthBattle.round+1}</button>
@@ -496,9 +489,9 @@ function EventsPanel({onOpenInventory}) {
             </>}
 
           </div>:<button type="button" disabled={labyrinthBusy||(labyrinth.missionsToday>=labyrinth.missionsPerDay&&!labyrinth.bonusBattles)} onClick={()=>labyrinthCombat("start")} style={{padding:"12px 24px",fontWeight:800,background:"#7452b1",color:"white",borderRadius:9}}>{t("Enter chamber and face monster","Влез в залата и се изправи срещу чудовището")}</button>}
-          {labyrinthBattle&&<div style={{marginTop:12}}><p style={{color:"#e6cda7"}}>{t("You can leave this battle to replay an easier cleared room. The attempt is not refunded.","Можеш да напуснеш тази битка и да повториш по-лесна спечелена стая. Опитът не се връща.")}</p><button type="button" disabled={labyrinthBusy} onClick={()=>labyrinthCombat("retreat")} style={{padding:"9px 16px",background:"#6d4050",color:"white",borderRadius:8}}>{t("Leave battle","Напусни битката")}</button></div>}
+          {labyrinthBattle&&<div style={{marginTop:12}}><p style={{color:"#e6cda7"}}>{t("You can leave this battle to replay an easier cleared room. The attempt is not refunded.","Можеш да напуснеш тази битка и да повториш по-лесна вече премината зала. Опитът не се връща.")}</p><button type="button" disabled={labyrinthBusy} onClick={()=>labyrinthCombat("retreat")} style={{padding:"9px 16px",background:"#6d4050",color:"white",borderRadius:8}}>{t("Leave battle","Напусни битката")}</button></div>}
           {labyrinth.room>1&&<div style={{marginTop:12}}>
-            <label htmlFor="labyrinth-replay-room">{t("Repeat a cleared room","Повтори спечелена стая")}: </label>
+            <label htmlFor="labyrinth-replay-room">{t("Repeat a cleared room","Преиграй премината зала")}: </label>
             <select id="labyrinth-replay-room" defaultValue={Math.max(1,labyrinth.room-1)} onChange={e=>{e.currentTarget.dataset.room=e.target.value;}} style={{padding:7,background:"#28213b",color:"white"}}>
               {Array.from({length:Math.min(300,labyrinth.room-1)},(_,i)=><option key={i+1} value={i+1}>{Math.ceil((i+1)/10)}-{i%10+1}</option>)}
             </select>
@@ -508,13 +501,13 @@ function EventsPanel({onOpenInventory}) {
         </>}
         <p>💚 {labyrinth.dailyRewardClaimed?t("Today's green crystal collected.","Днешният зелен кристал е получен."):t("Your first battle today awards a green crystal.","Първата битка за деня носи зелен кристал.")}</p>
         {labyrinthNotice&&<p role="status" style={{fontWeight:700,color:"#f2d58f"}}>{label(labyrinthNotice)}</p>}
-        {(labyrinth.combatLog||[]).length>0&&<details><summary>{t("Last battle · turn-by-turn report","Последна битка · доклад по рундове")}</summary><div style={{maxHeight:260,overflowY:"auto"}}>{labyrinth.combatLog.map((entry,i)=><p key={i} style={{margin:"4px 0",fontSize:12}}>{entry.turn}. {entry.actor==="knight"?"Cyber Knight":t("Monster","Чудовище")}: −{entry.damage} · 🛡️ {entry.knightHp} HP · 👾 {entry.monsterHp} HP</p>)}</div></details>}
+        {(labyrinth.combatLog||[]).length>0&&<details><summary>{t("Last battle · turn-by-turn report","Последна битка · доклад по рундове")}</summary><div style={{maxHeight:260,overflowY:"auto"}}>{labyrinth.combatLog.map((entry,i)=><p key={i} style={{margin:"4px 0",fontSize:12}}>{(entry.round??entry.turn)!=null&&<>{t("Round","Рунд")} {entry.round??entry.turn} · </>}{entry.actor==="knight"?"Cyber Knight":t("Monster","Чудовище")}: −{entry.damage} · 🛡️ {Number(entry.knightHp).toLocaleString(locale)} {t("HP","живот")} · 👾 {Number(entry.monsterHp).toLocaleString(locale)} {t("HP","живот")}</p>)}</div></details>}
       </>}
         </>}
 
       <h3>{t("Individual Labyrinth standings","Индивидуално класиране в Лабиринта")}</h3>
-      <p style={{color:"#cfbde9",marginTop:0}}>{t("Solo event: every Cyber Knight competes independently. Rankings are based on the highest room reached, then permanent HP. Alliance points are not counted.","Индивидуално събитие: всеки Cyber Knight се състезава самостоятелно. Класирането е по най-висока достигната стая, след това по постоянен HP. Алианс точки не се събират.")}</p>
-      {(labyrinth?.rankings||[]).length?<div style={{overflowX:"auto"}}><table><thead><tr><th>#</th><th>{t("Player","Играч")}</th><th>{t("Room","Стая")}</th><th>{t("Permanent HP","Постоянен HP")}</th></tr></thead><tbody>{labyrinth.rankings.slice(0,20).map(row=><tr key={row.user_id}><td>{row.rank}</td><td>{row.username}</td><td>{Math.min(30,Math.ceil(row.combat_room/10))}-{(row.combat_room-1)%10+1}</td><td>+{row.combat_hp_bonus}</td></tr>)}</tbody></table></div>:<p>{t("No Cyber Knights yet.","Все още няма Cyber Knight.")}</p>}
+      <p style={{color:"#cfbde9",marginTop:0}}>{t("Solo event: every Cyber Knight competes independently. Rankings are based on the highest room reached, then permanent HP. Alliance points are not counted.","Индивидуално събитие: всеки Cyber Knight се състезава самостоятелно. Класирането е по най-далечна достигната зала, след това по трайно увеличения максимален живот. Алианс точки не се събират.")}</p>
+      {(labyrinth?.rankings||[]).length?<div style={{overflowX:"auto"}}><table><thead><tr><th>#</th><th>{t("Player","Играч")}</th><th>{t("Chamber","Зала")}</th><th>{t("Permanent HP","Постоянен бонус към живота")}</th></tr></thead><tbody>{labyrinth.rankings.slice(0,20).map(row=><tr key={row.user_id}><td>{row.rank}</td><td>{row.username}</td><td>{Math.min(30,Math.ceil(row.combat_room/10))}-{(row.combat_room-1)%10+1}</td><td>+{row.combat_hp_bonus}</td></tr>)}</tbody></table></div>:<p>{t("No Cyber Knights yet.","Все още няма Cyber Knight.")}</p>}
     </section>
 
       </div>
@@ -1086,7 +1079,7 @@ function Game() {
           <button type="button" disabled={String(playerMenu.id)===String(sessionStorage.getItem("userId"))} onClick={()=>{setGiftOpen(v=>!v);setPlayerNotice("");}}>{t("Send resources","Изпрати ресурси")}</button>
           {giftOpen&&<div style={{width:"100%",padding:12,border:"1px solid #5b8297",borderRadius:8}}>
             <strong>{t("Send resources to","Изпрати ресурси на")} {playerMenu.username}</strong>
-            <p>{t("Daily transfer limit","Дневен лимит за преводи")}: {giftLimits.daily.toLocaleString(locale)} · 00:00 UTC</p>
+            <p>{t("Daily transfer limit","Дневен лимит за изпращане на ресурси")}: {giftLimits.daily.toLocaleString(locale)} · 00:00 UTC</p>
             <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(120px,1fr))",gap:8}}>
               {["Gold","Iron","Water","Solar"].map(key=><label key={key}>{t(key,{Gold:"Злато",Iron:"Желязо",Water:"Вода",Solar:"Слънчева енергия"}[key])}<input type="number" min="0" max={giftLimits.transaction} step="1" value={giftAmounts[key]} onChange={e=>setGiftAmounts(old=>({...old,[key]:e.target.value}))} style={{display:"block",width:"100%",boxSizing:"border-box"}}/></label>)}
             </div>
@@ -1127,7 +1120,7 @@ function Game() {
         style={{position:"fixed",bottom:14,right:14,zIndex:900,maxWidth:"min(92vw,520px)",maxHeight:"30vh",overflow:"auto",padding:8,background:"#5d2029",color:"white",border:"1px solid #ff7373"}}>
         {alliedAttacks.map(attack=><div key={attack.faction+attack.id}>
           <button type="button" onClick={()=>{sessionStorage.setItem("mapReportTarget",JSON.stringify({x:attack.x,y:attack.y}));navigate("/map");}}>
-            {(attack.faction==="orange"?t("The Orange Empire","Оранжевата империя"):attack.attacker)+" → "+attack.username}
+            {(attack.faction==="orange"?t("The Orange Empire","Orange Empire"):attack.attacker)+" → "+attack.username}
             {" · "+new Date(attack.arrives_at).toLocaleTimeString(locale)}
           </button>
         </div>)}

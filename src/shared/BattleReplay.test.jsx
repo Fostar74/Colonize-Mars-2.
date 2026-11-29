@@ -27,7 +27,7 @@ test.each([
 
 test.each([
   ["en","Xeno Trooper","Explorer Trooper","Inferno Knight","Military upgrades","Neural Command"],
-  ["bg","Ксеновойник","Войник изследовател","Рицар Инферно","Военни подобрения","Невронно командване"],
+  ["bg","Ксеновойник","Войник изследовател","Inferno Knight","Военни подобрения","Невронно командване"],
 ])("localizes the recorded Alien Base defense independently from the attacking unit in %s",
   (language,alien,human,knight,upgrades,protocol) => {
     localStorage.setItem("colonize-mars-language",language);
