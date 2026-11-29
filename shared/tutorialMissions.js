@@ -14,9 +14,9 @@ const missions = [
   {
     "id": 2,
     "title": "Първи защитници",
-    "description": "Построй Учебен център ниво 1 и обучи общо 10 войници.",
+    "description": "Построй Учебен център ниво 1 и събери поне 10 войници в активната армия.",
     "titleEn": "First Defenders",
-    "descriptionEn": "Build a level 1 Training Center and train a total of 10 troops.",
+    "descriptionEn": "Build a level 1 Training Center and have at least 10 troops in your active army.",
     "reward": 5000,
     "kind": "army",
     "target": 10,
@@ -201,9 +201,9 @@ const missions = [
   {
     "id": 20,
     "title": "Мобилизация",
-    "description": "Обучи поне 25 войници изследователи, 25 плазмени мечоносци и 25 релсови стрелци.",
+    "description": "Събери в активната армия поне 25 войници изследователи, 25 плазмени мечоносци и 25 релсови стрелци.",
     "titleEn": "Mobilization",
-    "descriptionEn": "Train at least 25 Explorer Troopers, 25 Plasma Bladesmen and 25 Railgunners.",
+    "descriptionEn": "Have at least 25 Explorer Troopers, 25 Plasma Bladesmen and 25 Railgunners in your active army.",
     "reward": 12000,
     "kind": "units",
     "target": 25,

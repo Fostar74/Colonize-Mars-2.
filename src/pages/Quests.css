@@ -152,3 +152,6 @@
 .side-quest-claimed .quest-title { color: inherit; margin: 0; }
 .side-quest-locked { padding: 7px 12px; color: #b4c2d3; }
 .side-quest-remaining { font-size: .9em; color: #b4c2d3; }
+
+.quest-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.side-quest-list .quest-box { overflow-wrap: anywhere; }

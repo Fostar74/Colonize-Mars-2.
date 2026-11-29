@@ -1,8 +1,10 @@
+import QuestNavigation from "../shared/QuestNavigation";
+import {sideQuestDestination} from "../shared/questDestination";
 import React, {useEffect,useRef,useState} from "react";
 import {useLanguage} from "../language";
 
 const api=(process.env.REACT_APP_API_URL||(window.location.hostname==="localhost"?"http://localhost:3001":window.location.origin)).replace(/\/$/,"");
-export default function SideQuests({onRewardDisplayed}){
+export default function SideQuests({onRewardDisplayed,onShowMission,player}){
   const {locale,language,t,label}=useLanguage();
   const [missions,setMissions]=useState(null);
   const [notice,setNotice]=useState("");
@@ -46,7 +48,8 @@ export default function SideQuests({onRewardDisplayed}){
     finally{setBusy(false);}
   };
 
-  const currentMission=missions?.find(quest=>quest.status==="active"||quest.status==="complete");
+  const available=missions?.filter(quest=>quest.status==="active"||quest.status==="complete")||[];
+  const currentMission=available[0];
   const readyId=currentMission?.status==="complete"?currentMission.id:null;
   useEffect(()=>{
     if(readyId)onRewardDisplayed?.([readyId]);
@@ -59,23 +62,24 @@ export default function SideQuests({onRewardDisplayed}){
   },[currentMission?.id]);
 
   const condition=quest=>{
-    const {kind,target,detail}=quest;
+    const {kind,detail}=quest;
+    const target=quest.target.toLocaleString(locale);
     const descriptions={
       train:t("Train and manually mobilize "+target+" "+label(detail)+". Only units mobilized from training during this mission count.","Обучи и мобилизирай ръчно "+target+" "+label(detail)+". Зачитат се войските от обучение, мобилизирани по време на тази мисия."),
       mine:t("Before departing for the Red Planet, secure expedition supplies. Every unit brings us closer to the stars. Personally deplete one external mine.","Преди да отпътуваш към Червената планета, осигури запаси за експедицията. Всяка единица ни приближава до звездите. Изчерпай лично една външна мина."),
       alienAttack:t("Attack alien base level "+detail+". Victory is optional.","Атакувай извънземна база ниво "+detail+". Победата е по избор."),
       alienVictory:t("Defeat alien base level "+detail+".","Победи извънземна база ниво "+detail+"."),
       spy:t("Complete an espionage mission against an eligible player.","Завърши шпионска мисия срещу допустим играч."),
-      donate:t("Make 10 alliance resource donations.","Направи 10 дарения на ресурси за алианса."),
+      donate:t("Make "+target+" alliance resource donations.","Направи "+target+" дарения на ресурси за алианса."),
       avatar:t("Change your avatar.","Промени аватара си."),
       mothership:t("Participate in the Alien Command Ship event.","Участвай в събитието „Команден кораб на извънземните“."),
       labyrinthStart:t("Begin a battle in the Underground Labyrinth.","Започни битка в Подземния лабиринт."),
-      equipment:t("Equip six Cyber Knight items of level 12 or higher.","Екипирай шест предмета на Cyber Knight на ниво 12 или по-високо."),
+      equipment:t("Equip "+target+" Cyber Knight items of level "+detail+" or higher.","Екипирай "+target+" предмета на Cyber Knight на ниво "+detail+" или по-високо."),
       path:t("Choose your path with your first eligible dispatch. Send reinforcements to an ally as Defender or launch PvP as Conqueror.","Избери път с първия си допустим поход. Изпрати подкрепления на съюзник като Защитник или атакувай играч като Завоевател."),
-      knight:t("Reach Cyber Knight level 20.","Достигни ниво 20 на Cyber Knight."),
-      labyrinthFloor:t("Clear floor 20 of the Underground Labyrinth.","Премини етаж 20 на Подземния лабиринт."),
-      population:t("Grow a small military base into a powerful army that protects humanity’s future. Reach 100,000 military population in base. Mars awaits.","Превърни малката военна база в мощна армия, която защитава бъдещето на човечеството. Достигни 100 000 военна популация в базата. Марс те очаква."),
-      heal:t("A true commander cares for wounded soldiers. Heal and manually mobilize 10,000 individual troops from the field hospital.","Истинският командир се грижи за ранените войници. Излекувай и мобилизирай ръчно 10 000 отделни войници от полевата болница."),
+      knight:t("Reach Cyber Knight level "+target+".","Достигни ниво "+target+" на Cyber Knight."),
+      labyrinthFloor:t("Clear floor "+target+" of the Underground Labyrinth.","Премини етаж "+target+" на Подземния лабиринт."),
+      population:t("Grow a small military base into a powerful army that protects humanity’s future. Reach "+target+" military population in base. Mars awaits.","Превърни малката военна база в мощна армия, която защитава бъдещето на човечеството. Достигни "+target+" военна популация в базата. Марс те очаква."),
+      heal:t("A true commander cares for wounded soldiers. Heal and manually mobilize "+target+" individual troops from the field hospital.","Истинският командир се грижи за ранените войници. Излекувай и мобилизирай ръчно "+target+" отделни войници от полевата болница."),
     };
     return descriptions[kind];
   };
@@ -110,23 +114,30 @@ export default function SideQuests({onRewardDisplayed}){
           <strong className="quest-title">{quest.title[language]}</strong>
           <span>{t("Reward claimed","Наградата е взета")}</span>
         </li>)}
-        {currentMission&&<li key={currentMission.id} ref={activeCard} className="quest-box side-quest-active" aria-current="step">
-          <h4 className="quest-title">{currentMission.title[language]}</h4>
-          {currentMission.story&&<p>{currentMission.story[language]}</p>}
-          <p><strong>{t("Objective","Цел")}</strong> · {condition(currentMission)}</p>
-          <div className="quest-progress">{currentMission.progress.toLocaleString(locale)} / {currentMission.target.toLocaleString(locale)}</div>
-          <progress aria-label={t("Mission progress","Напредък на мисията")} value={currentMission.progress} max={currentMission.target} />
+        {available.map((quest,index)=><li key={quest.id} ref={index===0?activeCard:null} className="quest-box side-quest-active" aria-current="step">
+          <h4 className="quest-title">{quest.title[language]}</h4>
+          {quest.story&&<p>{quest.story[language]}</p>}
+          <p><strong>{t("Objective","Цел")}</strong> · {condition(quest)}</p>
+          <div className="quest-progress">{quest.progress.toLocaleString(locale)} / {quest.target.toLocaleString(locale)}</div>
+          <progress aria-label={t("Mission progress","Напредък на мисията")} value={quest.progress} max={quest.target} />
           <div className="quest-rewards">
             <strong>{t("Reward","Награда")}</strong>
-            {currentMission.choices
-              ? Object.entries(currentMission.choices).filter(([path])=>!currentMission.path||path===currentMission.path)
+            {quest.choices
+              ? Object.entries(quest.choices).filter(([path])=>!quest.path||path===quest.path)
                   .map(([path,rewards])=><p key={path}>{pathName(path)} · {rewards.map(reward).join(" · ")}</p>)
-              : <p>{currentMission.rewards.map(reward).join(" · ")}</p>}
+              : <p>{quest.rewards.map(reward).join(" · ")}</p>}
           </div>
-          <button type="button" disabled={busy||currentMission.status!=="complete"} onClick={()=>claim(currentMission.id)}>
-            {t("Claim reward","Вземи наградата")}
-          </button>
-        </li>}
+          <div className="quest-actions">
+            {quest.status==="complete" ? <button type="button" disabled={busy} onClick={()=>claim(quest.id)}>
+              {t("Claim reward","Вземи наградата")}
+            </button> : <>
+              <QuestNavigation onClick={()=>onShowMission?.(sideQuestDestination(quest,player))} />
+              {quest.kind==="path"&&!quest.path&&<button type="button" onClick={()=>onShowMission?.(sideQuestDestination({...quest,path:"conqueror"},player))}>
+                {t("Find a PvP target","Намери цел за PvP")}
+              </button>}
+            </>}
+          </div>
+        </li>)}
         {locked.slice(0,visibleLocked).map(quest=><li key={quest.id} className="quest-box side-quest-locked">
           <span aria-hidden="true">🔒</span> {t("Mission","Мисия")} {quest.id} · <span>{t("Locked","Заключена")}</span>
         </li>)}

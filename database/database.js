@@ -3950,11 +3950,19 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const formationState = this.getFormations(userId);
     const missions = tutorialMissions.map((m, index) => {
       const previous = tutorialMissions.slice(0, index);
-      let progress = 0, target = 1;
-      if (m.kind === "mines") { progress = mineNames.filter(n => level(n) >= m.target).length; target = 4; }
+      let progress = 0, target = 1, objectives;
+      if (m.kind === "mines") {
+        objectives=mineNames.map(name=>({name,progress:level(name),target:m.target}));
+        progress=objectives.filter(item=>item.progress>=item.target).length;
+        target=objectives.length;
+      }
       else if (m.kind === "building") { progress = Math.min(level(m.target),m.level); target = m.level; }
-      else if (m.kind === "army") { progress = level("Training Center") >= 1 ? Math.min(10,Object.values(current.army).reduce((a,b)=>a+Number(b||0),0)) : 0; target=10; }
-      else if (m.kind === "units") { progress = Math.min(25,Number(current.army["Explorer Trooper"]||0)) + Math.min(25,Number(current.army["Plasma Bladesman"]||0)) + Math.min(25,Number(current.army["Railgunner"]||0)); target=75; }
+      else if (m.kind === "army") { progress = level("Training Center") >= 1 ? Math.min(m.target,Object.values(current.army).reduce((a,b)=>a+Number(b||0),0)) : 0; target=m.target; }
+      else if (m.kind === "units") {
+        objectives=["Explorer Trooper","Plasma Bladesman","Railgunner"].map(name=>({name,progress:Number(current.army[name]||0),target:m.target}));
+        progress=objectives.reduce((sum,item)=>sum+Math.min(item.target,item.progress),0);
+        target=objectives.length*m.target;
+      }
       else if (m.kind === "formation") {
         const savedFormation = Object.entries(formationState.presets || {}).some(([slot, rows]) =>
           String(formationState.names?.[slot] || "").trim().length >= 3 &&
@@ -3965,8 +3973,12 @@ Rewards are distributed per participating player, not once per alliance. / На�
       else if (m.kind === "simulation") {
         const simulatorBuilt = level("Combat Simulator") >= 1;
         const hasSimulation = !!db.prepare("SELECT 1 FROM battle_simulations WHERE user_id=? LIMIT 1").get(userId);
-        progress = (simulatorBuilt ? 1 : 0) + (hasSimulation ? 1 : 0);
-        target = 2;
+        objectives=[
+          {name:"Combat Simulator",progress:Number(simulatorBuilt),target:1},
+          {name:"Run a battle simulation",progress:Number(hasSimulation),target:1},
+        ];
+        progress=objectives.reduce((sum,item)=>sum+item.progress,0);
+        target=objectives.length;
       }
       else if (m.kind === "trade") { progress=(tradeModuleLevel>=m.level?1:0)+(sentTrade?1:0); target=2; }
       else if (m.kind === "weaponry") { progress=(upgradeLabLevel>=m.level?1:0)+(troopUpgradeDone?1:0); target=2; }
@@ -3975,7 +3987,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       else if (m.kind === "final") { progress = previous.filter(mission => claimed.has(mission.id)).length; target = previous.length; }
       const completed = progress >= target && m.kind !== "future";
       const unlocked = index === 0 || claimed.has(previous[index - 1].id);
-      return {...m,number:index+1,building:m.kind==="building"?m.target:m.kind==="army"?"Training Center":m.kind==="trade"&&tradeModuleLevel<m.level?"Cargo Depot":m.kind==="weaponry"&&upgradeLabLevel<m.level?"Upgrade Lab":null,tradeModuleLevel,tradeSent:sentTrade,upgradeLabLevel,troopUpgradeDone,allocatedProtocols,inAlliance,progress,target,completed,claimed:claimed.has(m.id),unlocked,available:m.kind!=="future"};
+      return {...m,number:index+1,objectives,requiredLevel:m.level,building:m.kind==="building"?m.target:m.kind==="army"?"Training Center":m.kind==="trade"&&tradeModuleLevel<m.level?"Cargo Depot":m.kind==="weaponry"&&upgradeLabLevel<m.level?"Upgrade Lab":null,tradeModuleLevel,tradeSent:sentTrade,upgradeLabLevel,troopUpgradeDone,allocatedProtocols,inAlliance,progress,target,completed,claimed:claimed.has(m.id),unlocked,available:m.kind!=="future"};
     });
     return { missions, resources:current.resources };
   }

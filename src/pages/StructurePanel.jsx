@@ -169,19 +169,22 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
   const questSection = questTarget?.section ?? Object.keys(structureTypes)
     .find(section => structureTypes[section].includes(questTarget?.building));
 
+  const questUnitCategory=Object.keys(unitCategories).find(category=>unitCategories[category].includes(questTarget?.unit));
   useEffect(() => {
     if (!questTarget) return;
+    if(questUnitCategory)setUnitTab(questUnitCategory);
     setActiveTab(questTarget.tab || "structures");
     setExpandedSections(questSection ? { [questSection]: true } : {});
-  }, [questTarget, questSection]);
+  }, [questTarget, questSection, questUnitCategory]);
 
   useEffect(() => {
     if (!questTarget || focusedQuest.current === questTarget || !questDestination.current) return;
     if (activeTab !== (questTarget.tab || "structures")) return;
     if (questSection && !expandedSections[questSection]) return;
-    questDestination.current.scrollIntoView({ block: "start" });
+    if (questUnitCategory && unitTab !== questUnitCategory) return;
+    questDestination.current.scrollIntoView?.({ block: "start" });
     focusedQuest.current = questTarget;
-  }, [questTarget, questSection, activeTab, expandedSections]);
+  }, [questTarget, questSection, activeTab, expandedSections, unitTab, questUnitCategory]);
 
   const buildingImages = { "Gold Synthesizer": goldIcon, "Iron Driller": ironIcon, "Solar Array": solarIcon, "Water Extractor": waterIcon };
   const renderStructures = () => (
@@ -289,7 +292,7 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
   const renderUnits = () => (
     <>
       <h2 style={{ textAlign: "center" }}>{t("Army Units","Военни единици")}</h2>
-      <section style={{padding:12,marginBottom:14,border:"1px solid #478da4",borderRadius:8}}>
+      <section ref={questTarget?.reserve ? questDestination : null} style={{padding:12,marginBottom:14,border:"1px solid #478da4",borderRadius:8}}>
         <strong>{t("Barracks Reserve — trained troops awaiting mobilization","Казармен резерв · обучени войски, чакащи мобилизация")}</strong>
         <p>{t("Completed training goes to reserve, not directly into your active army.","Обучените войски се прибират в резерва до мобилизация.")}</p>
         {Object.entries(game.barracksReserve||{}).filter(([,n])=>Number(n)>0).map(([unit,n])=><div key={unit} style={{display:"flex",gap:12,alignItems:"center",margin:"6px 0"}}>
@@ -306,7 +309,7 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
         ))}
       </div>
       <section style={{padding:10,border:"1px solid #587c91",borderRadius:8,marginBottom:12}}>
-        <strong>{unitTab} {t("training groups:","групи за обучение:")} {(game.trainingQueues?.[unitTab]||[]).length}/5</strong>
+        <strong>{localLabel(unitTab)} {t("training groups:","групи за обучение:")} {(game.trainingQueues?.[unitTab]||[]).length}/5</strong>
         {(game.trainingQueues?.[unitTab]||[]).map((job,index)=><div key={index}>
           {index+1}. {job.quantity} × {localLabel(job.unit)} — {index===0?localLabel("Training"):localLabel("Queued")} · {index===0?formatTime(remaining(job)):t("Starts ","Започва в ")+new Date(job.startsAt).toLocaleTimeString(locale)}
           <button type="button" disabled={!!busy} style={{marginLeft:8}} onClick={()=>{
@@ -328,7 +331,7 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
           const eliteStats = unitTab === "Elite" ? unitCombatStats(unit, game.unitUpgrades?.[unit]) : null;
 
           return (
-            <div key={unit} className="unit-card" style={{filter:unlocked?"none":"grayscale(1)",opacity:unlocked?1:0.62,border:unlocked?"1px solid #40a7b9":"1px solid #777",transition:"filter .25s, opacity .25s, border-color .25s"}}>
+            <div key={unit} ref={questTarget?.unit === unit ? questDestination : null} className="unit-card" style={{filter:unlocked?"none":"grayscale(1)",opacity:unlocked?1:0.62,border:unlocked?"1px solid #40a7b9":"1px solid #777",transition:"filter .25s, opacity .25s, border-color .25s"}}>
               <div aria-hidden="true" style={{fontSize:36,filter:unlocked?"none":"grayscale(1)",marginBottom:4}}>{unitTab==="Ground"?"🪖":unitTab==="Ranged"?"🎯":unitTab==="Mobile"?"🚙":unitTab==="Heavy Systems"?"🤖":"⚔️"}</div>
               <h4>{localLabel(unit)}{unit==="Rover Scout"&&<span style={{display:"inline-block",marginLeft:8,padding:"3px 8px",borderRadius:6,background:"#205c78",color:"#fff",fontSize:12}}>🔎 {t("Espionage unit","Разузнавач · за шпионаж")}</span>}</h4>
               <p style={{margin:"6px 0",fontWeight:700,color:"#aee8ff"}}>👥 {t("Population per unit:","Популация за 1 войник:")} {Number(profileFor(unit)?.population??1)}</p>
@@ -469,7 +472,7 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
         <button onClick={() => setActiveTab("units")}>{t("Units","Войски")}</button>
         <button onClick={onOpenUpgrades}>{t("Upgrades","Подобрения")}</button>
       </div>}
-      <div className="building-tab" ref={questTarget?.tab === "units" ? questDestination : null}>
+      <div className="building-tab" ref={questTarget?.tab === "units" && !questTarget.unit && !questTarget.reserve ? questDestination : null}>
         {activeTab === "structures" && renderStructures()}
         {activeTab === "units" && renderUnits()}
         {activeTab === "upgrades" && renderUpgrades()}

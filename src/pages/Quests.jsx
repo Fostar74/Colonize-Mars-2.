@@ -1,3 +1,5 @@
+import QuestNavigation from "../shared/QuestNavigation";
+import {unitRequirement} from "../shared/unitEconomy";
 import { useLanguage } from "../language";
 import React, { useState, useEffect } from "react";
 import "./Quests.css";
@@ -8,7 +10,7 @@ import ironIcon from "../images/iron.png";
 import waterIcon from "../images/water.png";
 import solarIcon from "../images/solar.png";
 
-const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenUpgrades, onOpenProtocols, onOpenAlliance }) => {
+const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenProtocols, onOpenAlliance, onShowMission }) => {
   const {locale, t , label: localLabel} = useLanguage();
   const [activeTab, setActiveTab] = useState(initialTab);
   const [loginRewards, setLoginRewards] = useState(null);
@@ -16,9 +18,7 @@ const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenUp
   const [loginMessage, setLoginMessage] = useState("");
   const [tutorial, setTutorial] = useState([]);
   const [structures, setStructures] = useState(() => { try { return JSON.parse(sessionStorage.getItem("structures") || "{}"); } catch { return {}; } });
-  const [claimed, setClaimed] = useState(false);
-  const [secondClaimed, setSecondClaimed] = useState(false);
-  const [armyCount, setArmyCount] = useState(0);
+  const [player,setPlayer]=useState({});
   const [claimError, setClaimError] = useState("");
   const [claimBusy, setClaimBusy] = useState(false);
   const base = (process.env.REACT_APP_API_URL || (window.location.hostname === "localhost" ? "http://localhost:3001" : window.location.origin)).replace(/\/$/, "");
@@ -36,9 +36,7 @@ const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenUp
       if (tutorialResponse.ok) { const t=await tutorialResponse.json(); setTutorial(t.missions || []); }
       if (data.gameProgress) {
         setStructures(data.gameProgress.structures || {});
-        setClaimed(!!data.gameProgress.questClaimed);
-        setSecondClaimed(!!data.gameProgress.quest2Claimed);
-        setArmyCount(Object.values(data.gameProgress.army || {}).reduce((a,b)=>a+Number(b||0),0));
+        setPlayer(data.gameProgress);
       }
     } catch (_) {}
   };
@@ -49,50 +47,24 @@ const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenUp
     return () => { clearInterval(timer); window.removeEventListener("game-progress-updated", refresh); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
-  const claim = async () => {
-    setClaimBusy(true); setClaimError("");
-    try {
-      const response = await fetch(base + "/claim-first-quest", { method:"POST", headers:headers(), body:JSON.stringify({userId}) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || "Cannot claim reward");
-      setClaimed(true);
-      sessionStorage.setItem("resources", JSON.stringify(data.resources));
-      window.dispatchEvent(new Event("game-progress-updated"));
-    } catch (e) { setClaimError(e.message); }
-    finally { setClaimBusy(false); }
-  };
-  const claimSecond = async () => {
-    setClaimBusy(true); setClaimError("");
-    try {
-      const response = await fetch(base + "/claim-second-quest", { method:"POST", headers:headers(), body:JSON.stringify({userId}) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || "Cannot claim reward");
-      setSecondClaimed(true);
-      sessionStorage.setItem("resources", JSON.stringify(data.resources));
-      window.dispatchEvent(new Event("game-progress-updated"));
-    } catch (e) { setClaimError(e.message); }
-    finally { setClaimBusy(false); }
-  };
-  const productionBuildings = ["Gold Synthesizer", "Iron Driller", "Water Extractor", "Solar Array"];
-  const completedMines = productionBuildings.filter(name => Number(structures[name]?.level ?? structures[name] ?? 0) >= 3).length;
-
   const handleMainQuest = mission => {
     if (mission.kind === "formation") {
       window.location.hash = "/map?campaign=1&campaignTab=formations";
       return;
     }
     if (mission.kind === "simulation") {
-      onShowBase({ building: "Combat Simulator" });
+      if(Number(structures["Combat Simulator"]||0)<1)onShowBase({building:"Combat Simulator"});
+      else onShowMission?.({panel:"simulator"});
       return;
     }
     if (mission.kind === "trade") {
-      if (Number(mission.tradeModuleLevel || 0) < 3) onShowBase({ building: "Cargo Depot" });
+      if (Number(mission.tradeModuleLevel || 0) < mission.requiredLevel) onShowBase({ building: "Cargo Depot" });
       else window.location.hash = "/map";
       return;
     }
     if (mission.kind === "weaponry") {
-      if (Number(mission.upgradeLabLevel || 0) < 4) onShowBase({ building: "Upgrade Lab" });
-      else onOpenUpgrades?.();
+      if (Number(mission.upgradeLabLevel || 0) < mission.requiredLevel) onShowBase({ building: "Upgrade Lab" });
+      else onShowMission?.({panel:"upgrades"});
       return;
     }
     if (mission.kind === "protocols") {
@@ -107,12 +79,16 @@ const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenUp
       window.location.hash = "/map?recon=1";
       return;
     }
-    if (mission.kind === "mines") onShowBase({ section: "Resources" });
+    if (mission.kind === "mines") onShowBase({section:"Resources",building:mission.objectives?.find(item=>item.progress<item.target)?.name});
     else if (mission.kind === "building") onShowBase({ building: mission.building });
     else if (mission.kind === "army" && Number(structures["Training Center"] || 0) < 1) {
       onShowBase({ building: "Training Center" });
     } else if (mission.kind === "army" || mission.kind === "units") {
-      onShowBase({ tab: "units" });
+      const unit=mission.objectives?.find(item=>item.progress<item.target)?.name;
+      const requirement=unit&&unitRequirement(unit);
+      if(unit&&player.barracksReserve?.[unit]>0)onShowBase({tab:"units",reserve:true});
+      else if(requirement&&Number(structures[requirement.building]||0)<requirement.level)onShowBase({building:requirement.building});
+      else onShowBase({tab:"units",unit,reserve:!unit&&Object.values(player.barracksReserve||{}).some(count=>count>0)});
     }
   };
 
@@ -143,16 +119,16 @@ const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenUp
             !m.unlocked ? t("Locked — complete previous mission","Заключена · завърши предишната мисия") :
             !m.available ? t("Feature under development","В разработка") :
             m.completed ? t("Completed — collect your reward","Завършена · вземи наградата") :
-            m.progress + " / " + m.target}</div>
-          {m.kind==="mines" && m.available && !m.claimed && <div style={{fontSize:13,marginTop:8,lineHeight:1.7}}>
-            {productionBuildings.map(name => {const level=Number(structures[name]?.level ?? structures[name] ?? 0);return <div key={name}>{level>=m.target?"✓ ":"○ "}{localLabel(name)}{t(": Level",": Ниво")} {level} / {m.target}</div>;})}
+            m.progress.toLocaleString(locale) + " / " + m.target.toLocaleString(locale)}</div>
+          {m.objectives && m.available && !m.claimed && <div style={{fontSize:13,marginTop:8,lineHeight:1.7}}>
+            {m.objectives.map(({name,progress,target})=><div key={name}>{progress>=target?"✓ ":"○ "}{localLabel(name)} · {m.kind==="mines"?t("Level","Ниво")+" ":""}{progress.toLocaleString(locale)} / {target.toLocaleString(locale)}</div>)}
           </div>}
           {m.kind==="trade" && m.available && !m.claimed && <div style={{fontSize:13,marginTop:8,lineHeight:1.7}}>
-            <div>{Number(m.tradeModuleLevel||0)>=3?"✓ ":"○ "}{t("Cargo Depot trade module", "Търговски модул на Товарното депо")}{t(": Level",": Ниво")} {Number(m.tradeModuleLevel||0)} / 3</div>
+            <div>{Number(m.tradeModuleLevel||0)>=m.requiredLevel?"✓ ":"○ "}{t("Cargo Depot trade module", "Търговски модул на Товарното депо")}{t(": Level",": Ниво")} {Number(m.tradeModuleLevel||0)} / {m.requiredLevel}</div>
             <div>{m.tradeSent?"✓ ":"○ "}{t("Send one resource trade to another player", "Изпрати една сделка с ресурси към друг играч")}</div>
           </div>}
           {m.kind==="weaponry" && m.available && !m.claimed && <div style={{fontSize:13,marginTop:8,lineHeight:1.7}}>
-            <div>{Number(m.upgradeLabLevel||0)>=4?"✓ ":"○ "}{t("Upgrade Lab", "Лаборатория за подобрения")}{t(": Level",": Ниво")} {Number(m.upgradeLabLevel||0)} / 4</div>
+            <div>{Number(m.upgradeLabLevel||0)>=m.requiredLevel?"✓ ":"○ "}{t("Upgrade Lab", "Лаборатория за подобрения")}{t(": Level",": Ниво")} {Number(m.upgradeLabLevel||0)} / {m.requiredLevel}</div>
             <div>{m.troopUpgradeDone?"✓ ":"○ "}{t("Complete one troop upgrade", "Завърши едно подобрение на войска")}</div>
           </div>}
           {m.kind==="protocols" && m.available && !m.claimed && <div style={{fontSize:13,marginTop:8,lineHeight:1.7}}>
@@ -165,13 +141,13 @@ const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenUp
           {m.claimed ? <button disabled>{t("Reward claimed","Наградата е взета")}</button> :
             !m.unlocked || !m.available ? <button disabled>{m.unlocked?t("Coming soon","Очаквайте скоро"):t("Locked","Заключена")}</button> :
             m.completed ? <button disabled={claimBusy} onClick={()=>claimTutorial(m.id)}>{t("Claim reward","Вземи наградата")}</button> :
-            <button onClick={()=>handleMainQuest(m)}>{t("Show Me","Покажи ми")}</button>}
+            <QuestNavigation onClick={()=>handleMainQuest(m)} />}
         </div>
       ))}
     </div>
   );
 
-  const renderSideQuests = () => <SideQuests onRewardDisplayed={onSideRewardDisplayed} />;
+  const renderSideQuests = () => <SideQuests player={player} onShowMission={onShowMission} onRewardDisplayed={onSideRewardDisplayed} />;
 
   const renderActivityRewards = () => <ActivityWheel />;
 

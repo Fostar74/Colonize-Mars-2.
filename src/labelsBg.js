@@ -1,4 +1,5 @@
 const labelsBg = {
+  "Run a battle simulation": "Проведи бойна симулация",
   "Use a gaming username with 3–24 characters and no @ sign.": "Използвайте игрово име от 3 до 24 знака без @.",
   "This account is not eligible to change its username.": "Този акаунт няма право на промяна на потребителското име.",
   "Confirm the username change first.": "Първо потвърдете промяната на потребителското име.",
