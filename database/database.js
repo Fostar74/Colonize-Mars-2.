@@ -35,7 +35,7 @@ const path = require("path");
 const fs = require("fs");
 const migrateSideQuests = require("./sideQuestSchema");
 const SideQuests = require("./sideQuests");
-const {playerLevelFromXp,hasPvpLevelGap,maxPlayerLevel}=require("../src/shared/playerTargeting");
+const {playerLevelFromXp,nextPlayerLevelXp,hasPvpLevelGap,maxPlayerLevel}=require("../src/shared/playerTargeting");
 
 const dbDir = path.join(__dirname);
 if (!fs.existsSync(dbDir)) {
@@ -379,6 +379,21 @@ function initializeDatabase() {
     ); CREATE INDEX IF NOT EXISTS player_scout_missions_user ON player_scout_missions(user_id,id);`);
     db.exec("CREATE TABLE IF NOT EXISTS alien_recon (user_id INTEGER NOT NULL REFERENCES users(id), level INTEGER NOT NULL, scouted_at INTEGER NOT NULL, PRIMARY KEY(user_id,level))");
     db.exec("CREATE TABLE IF NOT EXISTS player_talents (user_id INTEGER PRIMARY KEY REFERENCES users(id), xp INTEGER NOT NULL DEFAULT 0, talents TEXT NOT NULL DEFAULT '{}')");
+    db.transaction(()=>{
+      db.exec("CREATE TABLE IF NOT EXISTS commander_xp_migrations (version INTEGER PRIMARY KEY)");
+      if(db.prepare("SELECT version FROM commander_xp_migrations WHERE version=1").get())return;
+      db.exec("CREATE TABLE IF NOT EXISTS commander_protocol_rebalance_snapshot (user_id INTEGER PRIMARY KEY, xp INTEGER NOT NULL, talents TEXT NOT NULL)");
+      const snapshot=db.prepare("INSERT INTO commander_protocol_rebalance_snapshot(user_id,xp,talents) VALUES (?,?,?)");
+      const reset=db.prepare("UPDATE player_talents SET talents='{}' WHERE user_id=?");
+      for(const row of db.prepare("SELECT user_id,xp,talents FROM player_talents").all()){
+        const oldLevel=Math.min(40,1+Math.floor(Math.max(0,row.xp)/1000));
+        if(playerLevelFromXp(row.xp)<oldLevel){
+          snapshot.run(row.user_id,row.xp,row.talents);
+          reset.run(row.user_id);
+        }
+      }
+      db.prepare("INSERT INTO commander_xp_migrations(version) VALUES (1)").run();
+    }).immediate();
     db.exec("CREATE TABLE IF NOT EXISTS resource_mines (id INTEGER PRIMARY KEY AUTOINCREMENT, resource TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, amount INTEGER NOT NULL DEFAULT 5000, claimed_by INTEGER REFERENCES users(id), launched_at INTEGER, arrives_at INTEGER, origin_x INTEGER, origin_y INTEGER, gathering_started_at INTEGER, gathering_rate REAL)");
     db.exec("CREATE TABLE IF NOT EXISTS resource_gathering_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), mine_id INTEGER NOT NULL, resource TEXT NOT NULL, amount INTEGER NOT NULL, units TEXT NOT NULL DEFAULT '{}', returned_at INTEGER NOT NULL, reason TEXT NOT NULL, x INTEGER, y INTEGER)");
     db.exec("CREATE INDEX IF NOT EXISTS resource_gathering_reports_user ON resource_gathering_reports(user_id,id)");
@@ -1311,7 +1326,7 @@ class DatabaseManager {
     const level=this.playerLevel(row.xp),talents=JSON.parse(row.talents);
     const earned=Array.from({length:level},(_,i)=>i+1).reduce((sum,n)=>sum+(n%5===0?2:1),0);
     const spent=Object.values(talents).reduce((sum,t)=>sum+([0,1,3,6][Math.max(0,Math.min(3,Number(t)||0))]||0),0);
-    return {level,xp:row.xp,nextLevelXp:level>=maxPlayerLevel?null:level*1000,skillPoints:Math.max(0,earned-spent),talents,catalog:this.talentCatalog()};
+    return {level,xp:row.xp,nextLevelXp:nextPlayerLevelXp(level),skillPoints:Math.max(0,earned-spent),talents,catalog:this.talentCatalog()};
   }
   awardPlayerXp(userId,amount){
     if(!Number.isSafeInteger(amount)||amount<1)return 0;
