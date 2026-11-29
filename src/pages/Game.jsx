@@ -263,7 +263,7 @@ function LabyrinthMap({labyrinth,busy,onMove,onBacktrack,t}){
   </div>;
 }
 
-function EventsPanel({onOpenInventory}) {
+function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
   const {locale,language,t,label}=useLanguage();
   const navigate=useNavigate();
   const [data,setData]=useState(null);
@@ -271,7 +271,7 @@ function EventsPanel({onOpenInventory}) {
   const [labyrinth,setLabyrinth]=useState(null);
   const [labyrinthBattle,setLabyrinthBattle]=useState(null);
   const [labyrinthImpact,setLabyrinthImpact]=useState(0);
-  const [labyrinthOpen,setLabyrinthOpen]=useState(false);
+  const [labyrinthOpen,setLabyrinthOpen]=useState(initialLabyrinth);
   const [labyrinthInside,setLabyrinthInside]=useState(false);
   const [labyrinthBusy,setLabyrinthBusy]=useState(false);
   const [labyrinthNotice,setLabyrinthNotice]=useState("");
@@ -562,6 +562,7 @@ function Game() {
   const [allianceTab,setAllianceTab]=useState("members");
   const [showRankings,setShowRankings]=useState(false);
   const [showEvents,setShowEvents]=useState(false);
+  const [openLabyrinthFromMission,setOpenLabyrinthFromMission]=useState(false);
   const [showTalents,setShowTalents]=useState(false);
   const [showInventory, setShowInventory] = useState(false);
   const [showMarket,setShowMarket]=useState(()=>window.location.hash.includes("market=1"));
@@ -822,6 +823,22 @@ function Game() {
     setShowPopup(true);
   };
 
+  const openMissionDestination=target=>{
+    if(!target)return;
+    setShowQuests(false);
+    if(target.map){navigate(target.map);return;}
+    switch(target.panel){
+      case "alliance": openAlliance(target.tab); break;
+      case "avatar": setOptionsVisible(true);setShowAvatarPicker(true);break;
+      case "equipment": setShowCyberKnight(true);break;
+      case "labyrinth": setOpenLabyrinthFromMission(true);setShowEvents(true);break;
+      case "hospital": setShowHospital(true);break;
+      case "simulator": setShowBattleSimulator(true);break;
+      case "upgrades": setShowUpgradeCenter(true);break;
+      default: openQuestTarget(target);
+    }
+  };
+
   useEffect(() => {
     if (!sessionStorage.getItem("authToken")) { navigate("/",{replace:true}); return; }
     const savedResources = sessionStorage.getItem("resources");
@@ -947,7 +964,7 @@ function Game() {
         }}>{t("Quests","Мисии")}{Boolean(sideQuestUnread)&&<span className="messages-badge"
           aria-label={t("Side quest reward available","Налична награда за странична мисия")}>1</span>}</button>
         <button onClick={() => navigate("/map?campaign=1")}>{t("Campaign","Кампании")}</button>
-        <button onClick={()=>setShowEvents(true)}>{t("Events","Събития")}</button>
+        <button onClick={()=>{setOpenLabyrinthFromMission(false);setShowEvents(true);}}>{t("Events","Събития")}</button>
         <button onClick={()=>setShowMarket(true)}>{t("Market","Пазар")}</button>
         <button className={hospitalWoundedCount>0?"reports-nav-button reports-unread":""} onClick={()=>{
           const userId=sessionStorage.getItem("userId");
@@ -1054,7 +1071,7 @@ function Game() {
       )}
 
       {showTalents&&<div className="popup"><div className="popup-header"><span>{t("COMMANDER PROTOCOLS","ПРОТОКОЛИ НА КОМАНДИРА")}</span><button className="close-button" onClick={()=>setShowTalents(false)}>X</button></div><div className="popup-content"><PlayerTalents/></div></div>}
-      {showEvents&&<div className="popup" style={{zIndex:1004}}><div className="popup-header"><span>{t("EVENTS","СЪБИТИЯ")}</span><button className="close-button" onClick={()=>setShowEvents(false)}>X</button></div><div className="popup-content"><EventsPanel onOpenInventory={()=>{setShowEvents(false);setShowInventory(true);}}/></div></div>}
+      {showEvents&&<div className="popup" style={{zIndex:1004}}><div className="popup-header"><span>{t("EVENTS","СЪБИТИЯ")}</span><button className="close-button" onClick={()=>setShowEvents(false)}>X</button></div><div className="popup-content"><EventsPanel initialLabyrinth={openLabyrinthFromMission} onOpenInventory={()=>{setShowEvents(false);setShowInventory(true);}}/></div></div>}
       {showAlliance&&<div className="popup"><div className="popup-header"><span>{t("ALLIANCE","АЛИАНС")}</span><button className="close-button" onClick={()=>setShowAlliance(false)}>X</button></div><div className="popup-content"><AlliancePanel key={supportTarget?.id || "alliance"} supportTarget={supportTarget} playerAction={playerAction} tab={allianceTab} setTab={setAllianceTab} markMessagesDisplayed={markAllianceMessagesDisplayed}/></div></div>}
       {showRankings&&<div className="popup"><div className="popup-header"><span>{t("RANKINGS","КЛАСИРАНЕ")}</span><button className="close-button" onClick={()=>setShowRankings(false)}>X</button></div><div className="popup-content"><Rankings playerAction={playerAction}/></div></div>}
       {messageRecipient!==null&&<div className="popup" style={{zIndex:1002}}>
@@ -1138,7 +1155,7 @@ function Game() {
             </button>
           </div>
           <div className="popup-content">
-            <Quests onSideRewardDisplayed={acknowledgeSideRewards} initialTab={questTab} onShowBase={openQuestTarget} onOpenUpgrades={() => setShowUpgradeCenter(true)} onOpenProtocols={() => setShowTalents(true)} onOpenAlliance={() => openAlliance()} />
+            <Quests onSideRewardDisplayed={acknowledgeSideRewards} initialTab={questTab} onShowBase={openQuestTarget} onShowMission={openMissionDestination} onOpenProtocols={() => {setShowQuests(false);setShowTalents(true);}} onOpenAlliance={() => {setShowQuests(false);openAlliance();}} />
           </div>
         </div>
       )}

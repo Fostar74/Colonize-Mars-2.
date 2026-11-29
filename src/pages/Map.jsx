@@ -218,7 +218,13 @@ function Map() {
   const mothershipClockOffset=useRef(0);
   const [campaign, setCampaign] = useState({highestDefeated:0,nextLevel:1});
   const { search } = useLocation();
-  const reconShortcut = new URLSearchParams(search).has("recon");
+  const missionSearch = new URLSearchParams(search);
+  const reconShortcut = missionSearch.has("recon");
+  const questAlienLevel = missionSearch.get("questAlien");
+  const questMine = missionSearch.has("questMine");
+  const questShip = missionSearch.has("questShip");
+  const questPlayers = missionSearch.has("questPlayers");
+  const openedMission = useRef(null);
   const playerScoutMarches=(campaign.playerScoutMissions||[]);
   const scoutMarches = (campaign.scoutMissions || []).filter(mission =>
     campaignTab === "active" ? !mission.returned_at : mission.report || mission.returned_at);
@@ -368,6 +374,25 @@ function Map() {
   // Reserve the central sector for the four alliance bases and Lv20.
   // Hide central deposits on the map without deleting active gathering records.
   const mineData = mapMines.filter(mine => Math.hypot(Number(mine.x)-50, Number(mine.y)-50) > 15);
+  useEffect(()=>{
+    if(openedMission.current===search)return;
+    if(!questAlienLevel&&!questMine&&!questShip)return;
+    const own=castles.find(base=>String(base.user_id)===sessionStorage.getItem("userId"))||
+      castles.find(base=>base.username===sessionStorage.getItem("username"));
+    if(!own)return;
+    const nearest=items=>items.reduce((best,item)=>!best||
+      Math.hypot(item.x-own.x,item.y-own.y)<Math.hypot(best.x-own.x,best.y-own.y)?item:best,null);
+    const type=questShip?"mothership":questMine?"mine":"alien";
+    const target=questShip?campaign.mothershipEvent?.coordinates:questMine?
+      nearest(mapMines.filter(mine=>mine.amount>0&&!mine.claimed_by&&Math.hypot(mine.x-50,mine.y-50)>15)):
+      nearest(alienBases.filter(base=>base.level===Number(questAlienLevel)));
+    if(!target)return;
+    openedMission.current=search;
+    setViewCenter({x:target.x,y:target.y});
+    setSelectedTarget({type,...target});
+    setMarchDraft(null);
+  },[search,questAlienLevel,questMine,questShip,castles,mapMines,campaign.mothershipEvent?.coordinates]);
+
 
 
   useEffect(() => {
@@ -477,14 +502,14 @@ function Map() {
           setSelectedTarget({ type: "alien", ...nearest });
           setMarchDraft(null);
         }
-      } else if (!mapPlayerTarget.current && !reportNavigation.current) {
+      } else if (!mapPlayerTarget.current && !reportNavigation.current && !questAlienLevel && !questMine && !questShip) {
         setViewCenter({ x: savedCastle.x, y: savedCastle.y });
       }
     } catch {
       alert(localLabel("Invalid castle data. Please log in again."));
       window.location.href = "/#/";
     }
-  }, [reconShortcut,localLabel]);
+  }, [reconShortcut,localLabel,questAlienLevel,questMine,questShip]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1260,7 +1285,7 @@ function Map() {
         {mapError && <div role="alert">{localLabel(mapError)}</div>}
         <div>{t("Coordinates:","Координати:")} {cursorCoord ? `${cursorCoord.x}:${cursorCoord.y}` : localLabel("Move cursor over map")}</div>
         <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
-          <input type="text" value={playerSearch} onChange={e=>{setPlayerSearch(e.target.value);setMapError("");}} placeholder={t("Player name (at least 3 letters)","Име на играч (поне 3 букви)")} aria-label={t("Search players","Търси играчи")} />
+          <input type="text" autoFocus={questPlayers} value={playerSearch} onChange={e=>{setPlayerSearch(e.target.value);setMapError("");}} placeholder={t("Player name (at least 3 letters)","Име на играч (поне 3 букви)")} aria-label={t("Search players","Търси играчи")} />
           <button type="button" onClick={searchByUsername}>{t("Search","Търси")}</button>
         </div>
         <label style={{display:"flex",alignItems:"center",gap:6,marginTop:5}}>

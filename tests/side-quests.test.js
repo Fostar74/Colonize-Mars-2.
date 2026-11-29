@@ -31,6 +31,19 @@ test("sequential side quests persist, hide future content, and count only eligib
   try{
     const user=game.createUser("owner@example.test","Owner","hash").userId;
     const other=game.createUser("other@example.test","Other","hash").userId;
+    const mines=["Gold Synthesizer","Iron Driller","Water Extractor","Solar Array"];
+    const levels=[3,3,2,3];
+    db.prepare("UPDATE game_progress SET structures=? WHERE user_id=?").run(
+      JSON.stringify(Object.fromEntries(mines.map((name,index)=>[name,levels[index]]))),user);
+    const mining=()=>game.getTutorial(user).missions[0];
+    assert.equal(mining().completed,false);
+    assert.equal(mining().progress,3);
+    assert.equal(mining().target,4);
+    assert.deepEqual(mining().objectives,mines.map((name,index)=>({name,progress:levels[index],target:3})));
+    db.prepare("UPDATE game_progress SET structures=? WHERE user_id=?").run(
+      JSON.stringify(Object.fromEntries(mines.map(name=>[name,3]))),user);
+    assert.equal(mining().completed,true);
+    db.prepare("UPDATE game_progress SET structures='{}' WHERE user_id=?").run(user);
     assert.equal(catalog.length,34);
     assert.ok(catalog.every(q=>q.title.bg&&q.title.en&&(q.kind!=="train"||unitPrice(q.detail))));
     const active=()=>game.sideQuests.state(user).missions.find(q=>q.status==="active"||q.status==="complete");
@@ -92,7 +105,7 @@ test("sequential side quests persist, hide future content, and count only eligib
     const ironBefore=game.getInventory(user).resources.Iron||0;
     assert.equal(game.sideQuests.claim(user,7).missions[6].status,"claimed");
     assert.equal(game.getInventory(user).resources.Iron,ironBefore+5000);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM resource_mines WHERE resource='gold'").get().n,10);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM resource_mines WHERE resource='gold' AND amount>0 AND (x-50)*(x-50)+(y-50)*(y-50)>225").get().n,20);
 
     // An eligible dispatch fixes the path. A subsequent alternative never replaces it.
     game.createAlliance(user,"Defenders");
