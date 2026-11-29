@@ -74,14 +74,15 @@ export function localizedMessageBody(body, kind, language, label) {
   }).join("\n");
 }
 
-export function battleEventText(event,label,t,unitLabel=(side,unit)=>label(unit)) {
+export function battleEventText(event,label,t,unitLabel=(side,unit)=>label(unit),locale="en-US") {
+  const number=value=>Number(value).toLocaleString(locale,{maximumFractionDigits:2});
   if (event.deserted>0) {
     const force = event.contingentId != null ? t("Reinforcement","Подкрепление")+" #"+event.contingentId
       : event.side === "attacker" ? t("Attackers","Нападатели") : t("Defenders","Защитници");
-    return label("Neural Command")+" · "+force+": "+event.deserted+" "+unitLabel(event.side==="defender"?1:0,event.unit)+" "+t("deserted and returned alive","се оттеглиха и се върнаха живи");
+    return label("Neural Command")+" · "+force+": "+number(event.deserted)+" "+unitLabel(event.side==="defender"?1:0,event.unit)+" "+t("deserted and returned alive","се оттеглиха и се върнаха живи");
   }
-  if (event.restored>0) return label("Nano Regeneration")+": "+event.restored+" "+unitLabel(event.sourceSide,event.unit)+" "+t("restored","възстановени");
-  return label(event.attacker)+": "+event.units+" "+unitLabel(event.sourceSide,event.unit)+" → "+unitLabel(event.targetSide,event.target)
-    +" · "+event.damage+" "+t("damage","щети")+(Number.isInteger(event.kills)?" · "+event.kills+" "+t("defeated","убити"):"")
+  if (event.restored>0) return label("Nano Regeneration")+": "+number(event.restored)+" "+unitLabel(event.sourceSide,event.unit)+" "+t("restored","възстановени");
+  return label(event.attacker)+": "+number(event.units)+" "+unitLabel(event.sourceSide,event.unit)+" → "+unitLabel(event.targetSide,event.target)
+    +" · "+number(event.damage)+" "+t("damage","щети")+(Number.isInteger(event.kills)?" · "+number(event.kills)+" "+t("defeated","убити"):"")
     +(event.dodged?" · "+t("Evaded","Избегнат удар")+" "+event.evadedPercent+"%":"");
 }

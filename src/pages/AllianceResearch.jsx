@@ -53,7 +53,7 @@ export default function AllianceResearch({ economy, role, busy, start }) {
             <h4><span aria-hidden="true">{branch === "attack" ? "⚔" : branch === "health" ? "🛡" : "⚙"} </span>{title(entry)}</h4>
             {entry.unit ? ["attack", "health"].map(stat => {
               const statLevel = bonuses[research.combatKey(stat, entry.unit)] || 0;
-              return <p key={stat}>{stat === "attack" ? t("Attack", "Атака") : t("Health", "Здраве")} +{statLevel * research.bonusPerLevel}% · {statLevel}/{research.maxLevel}</p>;
+              return <p key={stat}>{stat === "attack" ? t("Attack", "Атака") : t("Health", "Живот")} +{statLevel * research.bonusPerLevel}% · {statLevel}/{research.maxLevel}</p>;
             }) : <p>+{level * research.bonusPerLevel}% · {t("Level", "Ниво")} {level}/{research.maxLevel}</p>}
             {locked && parent && <p>🔒 {title(parent)} · {t("Level", "Ниво")} {research.prerequisiteLevel}</p>}
             {!complete && <p className="alliance-research-cost"><img src={icons[item.resource]} alt={label(item.resource)} /> {price} · {durationMs / 3600000} {t("h", "ч.")}</p>}

@@ -15,7 +15,7 @@ const dynamicLabels = [
   [/^All your mine gathering slots are occupied \((\d+)\)\.$/, count=>`Всички места за добив са заети (${count}).`],
   [/^PvP attacks require a level difference of less than 6 \(your level: (\d+), target: (\d+)\)\.$/, (own,target)=>`За атака срещу играч разликата трябва да е под 6 нива (твоето ниво: ${own}, цел: ${target}).`],
   [/^Each side of an offer is limited to ([\d,.\s]+) resources\.$/, amount=>`Всяка страна на офертата е ограничена до ${amount.replace(/[,\s]/g," ")} ресурса.`],
-  [/^Daily transfer limit: 50,000 total resources \(UTC\)\. Remaining: (\d+)\.$/, amount=>`Дневен лимит за превод: 50 000 ресурса (UTC). Остават: ${amount}.`],
+  [/^Daily transfer limit: 50,000 total resources \(UTC\)\. Remaining: (\d+)\.$/, amount=>`Дневен лимит за изпращане на ресурси: 50 000 (UTC). Остават: ${Number(amount).toLocaleString("bg-BG")}.`],
 ];
 export function localizedLabel(value,language) {
   if (typeof value!=="string") return value;

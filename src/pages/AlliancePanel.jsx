@@ -63,7 +63,7 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
      canBroadcast={["Leader","Co-Leader"].includes(state.alliance.role)}
      markDisplayed={markMessagesDisplayed} playerAction={playerAction}/>}
    {tab==="members"&&<div>
-    {!!state.reinforcements?.length && <button onClick={()=>setTab("reinforcements")}>{t("Active Support (","Активни подкрепления (")}{state.reinforcements.length})</button>}
+    <button onClick={()=>setTab("reinforcements")}>{t("Reinforcements","Подкрепления")} ({state.reinforcements?.length||0})</button>
     <h3>{t("Alliance Members (","Членове на алианса (")}{(state.members||[]).length})</h3>
     <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",textAlign:"left"}}>
      <thead><tr><th>{t("Player","Играч")}</th><th>{t("Role","Роля")}</th><th>{t("Actions","Действия")}</th></tr></thead>
@@ -166,9 +166,9 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
     </select></label>
     <label> {t("Count","Брой")} <input type="number" min="1" step="1" value={reinforceCount} onChange={e=>setReinforceCount(Number(e.target.value))} style={{width:95}}/></label>
     <button disabled={busy||!reinforceRecipient||!Number.isSafeInteger(reinforceCount)||reinforceCount<1} onClick={()=>action("reinforce",{recipientId:Number(reinforceRecipient),units:{[reinforceUnit]:reinforceCount}})}>{t("Send Reinforcements","Изпрати подкрепления")}</button>
-    <p style={{fontSize:12}}>{t("Travel is approximately one minute each way, modified by Hyperdrive. Defensive battle participation is not yet enabled.","Пътуването е около минута в посока и зависи от хипердвигателя. Участието в отбранителни битки предстои.")}</p>
+    <p style={{fontSize:12}}>{t("A base can receive up to three allied armies, including armies in transit. Stationed troops fight alongside the home army. Reinforcements sent to a player defending invasion waves arrive in 30 seconds.","Една база може да приеме до три съюзнически армии, включително тези на път. Пристигналите войски се бият заедно с домашната армия. Подкрепленията към играч, който отблъсква вълни от нашествието, пристигат за 30 секунди.")}</p>
     {(state.reinforcements||[]).map(m=><div key={m.id} style={{padding:10,border:"1px solid #47758e",margin:"8px 0",borderRadius:6}}>
-      <strong>{playerName({id:m.sender_id,username:m.sender,ally:true})} → {playerName({id:m.recipient_id,username:m.recipient,ally:true})}</strong> · {Object.entries(m.units).map(([u,n])=>n+" "+u).join(", ")}
+      <strong>{playerName({id:m.sender_id,username:m.sender,ally:true})} → {playerName({id:m.recipient_id,username:m.recipient,ally:true})}</strong> · {Object.entries(m.units).map(([u,n])=>Number(n).toLocaleString(locale)+" "+localLabel(u)).join(", ")}
       <p>{m.recall_at?localLabel("Returning"):Date.now()<m.arrives_at?localLabel("Travelling"):localLabel("Stationed")} {t("· Arrival","· Пристигане")} {new Date(m.arrives_at).toLocaleString(locale)}</p>
       {String(m.sender_id)===String(getUserId())&&!m.recall_at&&<button disabled={busy} onClick={()=>action("recall",{missionId:m.id})}>{t("Recall Troops","Отзови войските")}</button>}
     </div>)}

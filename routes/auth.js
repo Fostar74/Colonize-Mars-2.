@@ -500,6 +500,12 @@ router.post("/battle-simulator/simulate",requireSession,(req,res)=>{
   }catch(error){console.error("Battle simulation:",error);res.status(500).json({message:"Battle simulation unavailable."});}
 });
 
+router.get("/events/invasion-reports/:userId",requireSession,(req,res)=>{
+  const before=req.query.before===undefined?Number.MAX_SAFE_INTEGER:Number(req.query.before);
+  if(!Number.isSafeInteger(before)||before<1)return res.status(400).json({message:"Invalid report cursor."});
+  res.set("Cache-Control","no-store").json(db.getInvasionReports(Number(req.params.userId),before));
+});
+
 router.get("/events/:userId",requireSession,(req,res)=>{
   try{const userId=Number(req.params.userId);res.json({saturdayInvasion:db.getSaturdayAllianceInvasion(userId),motherShip:db.getMothershipEvent(userId),labyrinth:db.getLabyrinthStatus(userId)});}
   catch(error){console.error("Events:",error);res.status(500).json({message:"Events unavailable."});}

@@ -1,3 +1,4 @@
+const allianceDefense = require("./allianceDefense");
 const {combatEnabled, eligibleHumanTarget, validAttackArmy} = require("./orangeEmpire");
 const tactics = require("./orangeEmpireTactics");
 const {calculateCargoCapacity,calculateLoot} = require("./pvpLoot");
@@ -11,7 +12,7 @@ const {fight, playerTypes} = require("../shared/combatEngine");
 const {createHash} = require("node:crypto");
 
 const day = 86400000;
-const maxSupport = 3;
+const {maxSupport,humanDefense} = allianceDefense;
 const travelPerTile = 5 * 60000;
 
 function protectionUntil(db, game, userId, now) {
@@ -88,7 +89,7 @@ function sendSupport(db, game, userId, attackId, units, now) {
       return {error:"Choose an incoming attack against an ally."};
     }
     const existing = db.prepare("SELECT sender_id FROM orange_empire_support WHERE attack_id=?").all(attackId);
-    if (existing.length >= maxSupport || existing.some(row => row.sender_id === userId)) return {error:"No reinforcement slot available."};
+    if (allianceDefense.reservedForAttack(db,attack.player_id) + allianceDefense.reserved(db,attack.player_id) >= maxSupport || existing.some(row => row.sender_id === userId)) return {error:"No reinforcement slot available."};
     const current = game.syncGame(userId, now);
     if (!current || !validAttackArmy(units) || Object.entries(units).some(([unit,count])=>count > (current.army[unit] || 0))) {
       return {error:"Choose available troops within the march population limit."};
@@ -109,21 +110,6 @@ function writeArmy(db,id,army) {
 
 function formation(army, rows) {
   return Object.entries(army).filter(([,count])=>count>0).map(([unit,count])=>({unit,count,row:rows[unit] || 1,column:rows.columns?.[unit]}));
-}
-
-function humanDefense(game, id, army, now, npcGear) {
-  const current = game.syncGame(id, now);
-  const equipped = game.getUserEquipment(id)?.equippedItems || {};
-  const gear = equipmentCombatBonuses(equipped);
-  const alliance = current.allianceBonuses || {};
-  const protocols = game.protocolCombatBonuses(id,gear,npcGear);
-  const presets = game.getFormations(id);
-  const rows = {...defaultFormation(true),...presets.defensePresets[presets.defenseSlot]};
-  return {army, formation:formation(army,rows), gear, equipped, bonuses:{
-    ...protocols, protocolTrace:protocols, unitUpgrades:current.unitUpgrades, unitResearch:alliance.units,
-    allAttack:Number(alliance.attack)||0, allHealth:protocols.allHealth+(Number(alliance.health)||0),
-    unitEffects:gear.unitEffects, enemyDebuffs:gear.enemyDebuffs
-  }};
 }
 
 function settleAttack(db, game, attack, now) {
@@ -150,15 +136,17 @@ function settleAttack(db, game, attack, now) {
     const snapshot = JSON.parse(attack.combat);
     const npcGear = equipmentCombatBonuses(snapshot.knight?.equippedItems||{});
     const defender = humanDefense(game,attack.player_id,deployed,now,npcGear);
+    const stationed = attack.station_id ? [] : allianceDefense.stationed(db,game,attack.player_id,now,npcGear);
     const eligibleSupport = attack.station_id ? stationTroops.filter(row=>row!==owner).slice(0,maxSupport) :
-      support.filter(row=>row.arrives_at<=now && sameAlliance(db,row.sender_id,attack.player_id));
+      support.filter(row=>row.arrives_at<=now && sameAlliance(db,row.sender_id,attack.player_id)).slice(0,maxSupport-stationed.length);
     const contingents = eligibleSupport.map(row=>({
       id:row.id ?? row.user_id,
       ...humanDefense(game,row.sender_id ?? row.user_id,JSON.parse(row.army),now,npcGear)
     }));
+    const opposingGear = allianceDefense.opponentProtocolGear(defender.gear,[...stationed,...contingents]);
     const catalog = game.talentCatalog();
     const value = name => Math.max(0,(catalog.find(item=>item.name===name)?.values[(snapshot.protocols?.[name]||0)-1]||0)
-      +(Number(npcGear.protocolBoosts?.[name]?.value)||0)-(Number(defender.gear.enemyProtocolDebuffs?.[name]?.value)||0));
+      +(Number(npcGear.protocolBoosts?.[name]?.value)||0)-(Number(opposingGear.enemyProtocolDebuffs?.[name]?.value)||0));
     const seed = createHash("sha256").update("orange-empire:"+attack.id).digest().readUInt32LE(0);
     let rng = seed;
     result = fight(attackerArmy,deployed,snapshot.formation||formation(attackerArmy,defaultFormation()),{
@@ -167,10 +155,11 @@ function settleAttack(db, game, attack, now) {
       infantryAttack:value("Infantry Command"), infantryHealth:value("Infantry Command"), mobileAttack:value("Mobile Warfare"),
       artilleryAttack:value("Heavy Artillery"), dodge:value("Evasion Protocol"), revive:value("Combat Recovery")
     },{
-      playerDefense:true, trackCasualties:true, trace:true,
+      playerDefense:true, trackCasualties:true, recordEffectiveDamage:true, trace:true,
       defenseGridLevel:attack.station_id?0:current.structures["Defense Grid"], hospitalSides:[1], defenderFormation:defender.formation, defenderBonuses:defender.bonuses,
-      defenderContingents:contingents, random:()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296;}
+      defenderContingents:[...stationed,...contingents], random:()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296;}
     });
+    if(stationed.length||contingents.length)result.defendingArmies=allianceDefense.summarize(game,result,[defender,...stationed,...contingents]);
     const wounds = (id, initial, survivors) => game.recordHospitalWounds(id,"orange-empire-defense",attack.id,
       Object.fromEntries(Object.entries(initial).map(([unit,count])=>[unit,Math.floor((count-(survivors[unit]||0))*0.3)])),
       "waiting",null,now);
@@ -214,6 +203,12 @@ function settleAttack(db, game, attack, now) {
       if (returned) writeArmy(db,id,home);
       setStationArmy.run(JSON.stringify(stationed),attack.station_id,id);
     };
+    for (const force of stationed) {
+      const survivors=result.contingentSurvivors[force.id],key="support:"+force.id;
+      result.combatXp[key]=awardHuman(db,force.ownerId,result.combatXp[key]);
+      wounds(force.ownerId,force.army,survivors);
+      allianceDefense.saveStationed(db,force,survivors,now);
+    }
     if (owner) settleStationArmy(owner.user_id,undefined,result.defenderSurvivors);
     for (const row of eligibleSupport) {
       const id = row.sender_id ?? row.user_id;

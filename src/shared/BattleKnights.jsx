@@ -25,9 +25,9 @@ export default function BattleKnights({knights,alienUnitNames}) {
        (knight.kind==="cyber"&&["enemyUnitAttack","enemyUnitHealth"].includes(effect.kind)))?alienUnitNames:null,language,label);
     const value=Number(effect.value)||0;
     const descriptions={
-      unitAttack:[t("Attack","Атака"),"+"],unitHealth:[t("Health","Здраве"),"+"],
+      unitAttack:[t("Attack","Атака"),"+"],unitHealth:[t("Health","Живот"),"+"],
       enemyUnitAttack:[t("Enemy attack","Атака на противника"),"−"],
-      enemyUnitHealth:[t("Enemy health","Здраве на противника"),"−"],
+      enemyUnitHealth:[t("Enemy health","Живот на противника"),"−"],
       protocolBoost:[t("Protocol","Протокол"),"+","%"],
       enemyProtocol:[t("Opponent protocol","Противников протокол"),"−","%"],
     };
@@ -53,10 +53,10 @@ export default function BattleKnights({knights,alienUnitNames}) {
   </div>;
   return <div className="battle-knights">
     {Object.entries(knights).map(([side,knight]) => knight && <section key={side}>
-      <h4>{side==="attacker"?t("Attacking knight","Нападащ рицар"):t("Defending knight","Защитаващ рицар")} · {knight.kind==="alien-inferno"?t("Inferno Knight","Рицар Инферно"):names[knight.kind]} · {t("Level","Ниво")} {knight.level}</h4>
+      <h4>{side==="attacker"?t("Attacking knight","Нападащ рицар"):t("Defending knight","Защитаващ рицар")} · {knight.kind==="alien-inferno"?t("Inferno Knight","Inferno Knight"):names[knight.kind]} · {t("Level","Ниво")} {knight.level}</h4>
       <div className="battle-knight-layout">
         {column(left,knight)}
-        {knight.kind==="cyber" ? <img src={cyberKnight} alt={names[knight.kind]} /> : knight.kind==="alien-inferno" ? <div /> : <div title={t("Orange Empire commander artwork","Изображение на командир от Оранжевата империя")}>
+        {knight.kind==="cyber" ? <img src={cyberKnight} alt={names[knight.kind]} /> : knight.kind==="alien-inferno" ? <div /> : <div title={t("Orange Empire commander artwork","Изображение на командир от Orange Empire")}>
           <PlayerAvatar player={{npc:true,commanderId:knight.commanderId,emperor:knight.kind==="emperor"}} size={100} />
         </div>}
         {column(right,knight)}

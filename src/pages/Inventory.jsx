@@ -17,7 +17,7 @@ const marketItems=[
   {id:"landing_pack",label:marketProducts.landing_pack.label,bulgarianLabel:marketProducts.landing_pack.bg,
     description:"Adds 50 Mars Landing Tokens per pack to your account.",bulgarianDescription:"Добавя 50 жетона за кацане на Марс за всеки активиран пакет.",icon:marketItemIcon},
   {id:"attack",label:"Army Attack +10% (1h)",description:"Increases army attack for one hour.",bulgarianLabel:"Атака на армията +10% (1 ч.)",bulgarianDescription:"Увеличава атаката на армията за един час.",icon:marketItemIcon},
-  {id:"health",label:"Army Health +10% (1h)",description:"Increases army health for one hour.",bulgarianLabel:"Здраве на армията +10% (1 ч.)",bulgarianDescription:"Увеличава здравето на армията за един час.",icon:marketItemIcon},
+  {id:"health",label:"Army Health +10% (1h)",description:"Increases army health for one hour.",bulgarianLabel:"Живот на армията +10% (1 ч.)",bulgarianDescription:"Увеличава живота на армията за един час.",icon:marketItemIcon},
   {id:"protection",label:"Plasma Shield (24h)",description:"Surrounds your base with a protective plasma bubble for 24 hours.",bulgarianLabel:"Плазмен щит (24 ч.)",bulgarianDescription:"Обгръща базата ти със защитен плазмен балон за 24 часа.",icon:marketItemIcon},
   ...Object.entries(marketProducts).filter(([,item])=>item.effect).map(([id,item])=>({
     id,label:item.label,bulgarianLabel:item.bg,icon:marketItemIcon,single:true,
