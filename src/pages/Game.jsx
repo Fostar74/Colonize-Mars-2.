@@ -963,16 +963,16 @@ function Game() {
       <div className="bottom-bar">
         <button onClick={() => setShowCyberKnight(true)}>{t("Cyber Knight","Cyber Knight")}</button>
         <button onClick={()=>setShowTalents(true)}>{t("Commander Protocols","Протоколи на командира")}</button>
-        <button className={sideQuestUnread?"messages-nav-button messages-unread":""} onClick={()=>{
+        <button className={sideQuestUnread||mainRewards.length>0?"messages-nav-button messages-unread":""} onClick={()=>{
           if(sideQuestUnread)acknowledgeSideRewards([sideReward]);
           setQuestTab(sideQuestUnread?"side":"main");
           setShowQuests(true);
         }}>{t("Quests","Мисии")}{Boolean(sideQuestUnread)&&<span className="messages-badge"
-          aria-label={t("Side quest reward available","Налична награда за странична мисия")}>1</span>}</button>
+          aria-label={t("Side quest reward available","Налична награда за странична мисия")}>1</span>}{mainRewards.length>0&&<span className="messages-badge"
+          aria-label={t("Main quest reward available","Налична награда за основна мисия")}>{mainRewards.length}</span>}</button>
         <button onClick={() => navigate("/map?campaign=1")}>{t("Campaign","Кампании")}</button>
-        <button className={mainRewards.length?"messages-nav-button messages-unread":""} onClick={()=>{setOpenLabyrinthFromMission(false);setShowEvents(true);}}>
-          {t("Events","Събития")}{mainRewards.length>0&&<span className="messages-badge"
-            aria-label={t("Main quest reward available","Налична награда за основна мисия")}>{mainRewards.length}</span>}
+        <button onClick={()=>{setOpenLabyrinthFromMission(false);setShowEvents(true);}}>
+          {t("Events","Събития")}
         </button>
         <button onClick={()=>setShowMarket(true)}>{t("Market","Пазар")}</button>
         <button className={hospitalWoundedCount>0?"reports-nav-button reports-unread":""} onClick={()=>{
@@ -1080,9 +1080,7 @@ function Game() {
       )}
 
       {showTalents&&<div className="popup"><div className="popup-header"><span>{t("COMMANDER PROTOCOLS","ПРОТОКОЛИ НА КОМАНДИРА")}</span><button className="close-button" onClick={()=>setShowTalents(false)}>X</button></div><div className="popup-content"><PlayerTalents/></div></div>}
-      {showEvents&&<div className="popup" style={{zIndex:1004}}><div className="popup-header"><span>{t("EVENTS","СЪБИТИЯ")}</span><button className="close-button" onClick={()=>setShowEvents(false)}>X</button></div><div className="popup-content">{mainRewards.length>0&&<button type="button" className="messages-nav-button messages-unread" onClick={()=>{
-        setShowEvents(false);setQuestTab("main");setShowQuests(true);
-      }}>{t("View main quest rewards","Виж наградите за основните мисии")}</button>}<EventsPanel initialLabyrinth={openLabyrinthFromMission} onOpenInventory={()=>{setShowEvents(false);setShowInventory(true);}}/></div></div>}
+      {showEvents&&<div className="popup" style={{zIndex:1004}}><div className="popup-header"><span>{t("EVENTS","СЪБИТИЯ")}</span><button className="close-button" onClick={()=>setShowEvents(false)}>X</button></div><div className="popup-content"><EventsPanel initialLabyrinth={openLabyrinthFromMission} onOpenInventory={()=>{setShowEvents(false);setShowInventory(true);}}/></div></div>}
       {showAlliance&&<div className="popup"><div className="popup-header"><span>{t("ALLIANCE","АЛИАНС")}</span><button className="close-button" onClick={()=>setShowAlliance(false)}>X</button></div><div className="popup-content"><AlliancePanel key={supportTarget?.id || "alliance"} supportTarget={supportTarget} playerAction={playerAction} tab={allianceTab} setTab={setAllianceTab} markMessagesDisplayed={markAllianceMessagesDisplayed}/></div></div>}
       {showRankings&&<div className="popup"><div className="popup-header"><span>{t("RANKINGS","КЛАСИРАНЕ")}</span><button className="close-button" onClick={()=>setShowRankings(false)}>X</button></div><div className="popup-content"><Rankings playerAction={playerAction}/></div></div>}
       {messageRecipient!==null&&<div className="popup" style={{zIndex:1002}}>
