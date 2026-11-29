@@ -1,3 +1,4 @@
+import InvasionStartButton, {canLeadInvasion} from "../shared/InvasionStartButton";
 import ChangeUsername from "../shared/ChangeUsername";
 import InvasionReports from "../shared/InvasionReports";
 import {cargoDepotLimits} from "../shared/unitEconomy";
@@ -292,15 +293,13 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
     if(battleResponse.ok){const battleResult=await battleResponse.json();setLabyrinthBattle(battleResult.battle||null);}
   };
   useEffect(()=>{refresh().catch(error=>setNotice(error.message));const timer=setInterval(()=>refresh().catch(()=>{}),10000);const tick=setInterval(()=>setLabyrinthTick(Date.now()),1000);return()=>{clearInterval(timer);clearInterval(tick);};},[]);
-  const start=async()=>{
-    const restarting=Boolean(data?.alliance?.run);
+  const restart=async()=>{
     setBusy(true);setNotice("");
     try{
-      const endpoint=restarting?"/events/saturday-invasion/restart":"/events/saturday-invasion/start";
-      const response=await fetch(api+endpoint,{method:"POST",headers,body:JSON.stringify({userId:Number(userId)})});
+      const response=await fetch(api+"/events/saturday-invasion/restart",{method:"POST",headers,body:JSON.stringify({userId:Number(userId)})});
       const result=await response.json();
-      if(!response.ok)throw Error(result.message||"Could not start the event.");
-      setNotice(restarting?t("Event restarted from wave 1. Troops wounded in the previous run have been returned.","Събитието е рестартирано от вълна 1. Войниците, ранени в предишното участие, са върнати."):t("Event started for your alliance.","Събитието е стартирано за алианса."));
+      if(!response.ok)throw Error(result.message||"The event could not be restarted.");
+      setNotice(t("Event restarted from wave 1. Troops wounded in the previous run have been returned.","Събитието е рестартирано от вълна 1. Войниците, ранени в предишното участие, са върнати."));
       await refresh();
     }catch(error){setNotice(error.message);}
     finally{setBusy(false);}
@@ -394,8 +393,8 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
     {data.alliance&&<div style={{border:"1px solid #789",borderRadius:8,padding:10,marginBottom:12}}>
       <strong>{data.alliance.name}</strong>
       {data.alliance.run&&<span> · {data.alliance.run.status==="active"?t("Invasion in progress","Нашествието е в ход"):t("Alliance participation completed","Алиансът приключи участието си")}</span>}
-      {data.alliance.canStart&&<div style={{marginTop:8}}><button type="button" disabled={busy} onClick={start}>{busy?t("Starting…","Стартиране…"):t("Start for my alliance","Стартирай за алианса")}</button></div>}
-      {data.active&&data.alliance.run&&["Leader","Co-Leader"].includes(data.alliance.role)&&<div style={{marginTop:8}}><button type="button" disabled={busy} onClick={start}>{busy?t("Restarting…","Рестартиране…"):t("Restart from wave 1","Рестартирай от вълна 1")}</button></div>}
+      <InvasionStartButton api={api} userId={userId} headers={headers} role={data.alliance.role} status={data} onRefresh={refresh}/>
+      {data.active&&data.alliance.run&&canLeadInvasion(data.alliance.role)&&<div style={{marginTop:8}}><button type="button" disabled={busy} onClick={restart}>{busy?t("Restarting…","Рестартиране…"):t("Restart from wave 1","Рестартирай от вълна 1")}</button></div>}
       {data.myResult&&<div style={{marginTop:8,padding:10,borderRadius:8,background:"rgba(30,50,70,.7)"}}>
         <p style={{margin:"0 0 6px"}}>{t("Your rank","Твоето място")}: #{data.myResult.rank} · {t("points","точки")}: {Number(data.myResult.score||0).toLocaleString(locale)} · {data.myResult.eliminated?t("Eliminated","Елиминиран"):t("Still defending","Продължаваш защитата")}</p>
         <p style={{margin:"0 0 6px"}}>{t("Waves resolved","Приключили вълни")}: {Number(data.myResult.waves||0)} / 20</p>
@@ -406,7 +405,7 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
       {data.myAttacks?.filter(attack=>!attack.result).map(attack=><p key={attack.id}>
         {t("Incoming alien attack","Приближаваща извънземна атака")} · {t("Wave","Вълна")} {attack.level} · {formatDuration(Math.max(0,attack.arrivesAt-labyrinthTick))}
       </p>)}
-      {data.alliance&&!data.alliance.run&&!data.alliance.canStart&&<p>{t("Only an alliance leader or co-leader can start the event, and only during Saturday UTC.","Само лидерът или заместникът на алианса може да стартира събитието в събота по UTC.")}</p>}
+      {data.alliance&&!data.alliance.run&&!canLeadInvasion(data.alliance.role)&&<p>{t("Only an alliance leader or co-leader can start the event, and only during Saturday UTC.","Само лидерът или заместникът на алианса може да стартира събитието в събота по UTC.")}</p>}
     </div>}
     <InvasionReports api={api} userId={userId} />
     <section style={{margin:"18px 0",padding:16,border:"1px solid #536c80",borderRadius:12,background:"rgba(14,27,44,.75)"}} aria-label={t("Saturday invasion standings","Класиране на съботната инвазия")}>
