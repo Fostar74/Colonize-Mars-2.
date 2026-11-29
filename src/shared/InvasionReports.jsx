@@ -1,12 +1,13 @@
-import React,{useState} from "react";
+import React,{useEffect,useState} from "react";
 import {useLanguage} from "../language";
+import {CampaignFormation} from "./CampaignArmy";
 import BattleReplay from "./BattleReplay";
 import BattleKnights from "./BattleKnights";
 import DesertionReport from "./DesertionReport";
 import {protocolLabels} from "./cyberKnightEquipment";
 import {battleEventText} from "./localizedMessages";
 
-const total=army=>Object.values(army).reduce((sum,count)=>sum+count,0);
+const total=army=>Object.values(army||{}).reduce((sum,count)=>sum+count,0);
 
 export function InvasionWaveReport({result}) {
   const {t,label,locale,language}=useLanguage();
@@ -21,11 +22,13 @@ export function InvasionWaveReport({result}) {
       {round.events?.map((event,index)=><p key={index}>{battleEventText(event,label,t,undefined,locale)}</p>)}
     </details>)}
   </>;
-  const list=army=>Object.entries(army).filter(([,count])=>count>0)
+  const list=army=>Object.entries(army||{}).filter(([,count])=>count>0)
     .map(([unit,count])=>label(unit)+" × "+number(count)).join(", ")||"0";
   return <>
     <p>{t("Defended base","Защитавана база")} · {result.base.name} ({result.base.x}:{result.base.y})</p>
     <p>{result.victory?t("Victory","Победа"):t("Defeat","Поражение")} · {t("Defeats","Поражения")}: {result.defeats}/2</p>
+    {result.level!=null&&<p>{t("Attacking alien base level","Ниво на атакуващата извънземна база")} · {result.level}</p>}
+    {result.attackingArmy&&<p>{t("Attacking army","Нападаща армия")} · {list(result.attackingArmy)}</p>}
     <p>{t("Attacking aliens","Нападащи извънземни")} · {number(result.enemyUnits)} · {t("Eliminated aliens","Елиминирани извънземни")} · {number(result.alienCasualties)}</p>
     <div style={{overflowX:"auto"}}><table>
       <thead><tr>{[[ "Player","Играч"],["Effective damage","Ефективни щети"],["Kill credit","Отчетени елиминации"],["Points","Точки"],["Casualties","Загуби"]]
@@ -35,6 +38,8 @@ export function InvasionWaveReport({result}) {
         <td>{number(owner.points)}</td><td>{number(owner.armies.reduce((sum,army)=>sum+total(army.wounded)+total(army.regenerated),0))}</td>
       </tr>)}</tbody>
     </table></div>
+    <p>{t("Each eliminated alien is one point. Kill credit is shared by effective damage, after regeneration and overkill are accounted for.","Всеки елиминиран извънземен носи една точка. Елиминациите се разпределят по ефективните щети след отчитане на възстановяването и излишните щети.")}</p>
+    <DefenseGridSummary result={result}/>
     <p>{t("Alliance points earned","Получени точки за алианса")} · {number(result.alliancePoints)}</p>
     <p>{t("Troops transferred to the hospital","Войници, изпратени в болницата")} · {number(result.troopsWounded)}</p>
     {result.owners.map(owner=><details key={owner.userId}>
@@ -42,12 +47,20 @@ export function InvasionWaveReport({result}) {
       {owner.armies.map((army,index)=><section key={index}>
         <h4>{army.contingentId==null?t("Home army","Домашна армия"):t("Reinforcements","Подкрепления")}</h4>
         <p>{t("Initial army","Начална армия")} · {list(army.initial)}</p>
+        {army.effectiveDamage!=null&&<p>{t("Effective damage","Ефективни щети")} · {number(army.effectiveDamage)} · {t("Points","Точки")} {number(army.points)} · {list(army.creditedKills)}</p>}
+        {army.casualties&&<p>{t("Casualties","Загуби")} · {list(army.casualties)}</p>}
+        <details><summary>{t("Formation","Формация")}</summary><CampaignFormation formation={army.formation}/></details>
         <p>{t("Hospital casualties","Ранени, изпратени в болницата")} · {list(army.wounded)}</p>
         <p>{t("Regenerated","Възстановени в боя")} · {list(army.regenerated)}</p>
         <p>{t("Survivors","Оцелели")} · {list(army.survivors)}</p>
       </section>)}
       <p>{t("Protocol levels","Нива на протоколите")} · {Object.entries(owner.protocolTiers||{})
         .filter(([,tier])=>tier>0).map(([key,tier])=>(protocolLabels[key]?.[language==="bg"?1:0]||label(key))+" "+tier).join(" · ")||"0"}</p>
+      {owner.bonuses&&<details><summary>{t("Applied military and alliance bonuses","Приложени военни и алиансни бонуси")}</summary>
+        <p>{t("Alliance-wide attack and health bonuses","Алиансни бонуси към атака и живот")} · {number(owner.bonuses.allAttack||0)}% / {number(owner.bonuses.allHealth||0)}%</p>
+        {Object.entries(owner.bonuses.unitUpgrades||{}).filter(([,levels])=>levels.attack||levels.defense).map(([unit,levels])=><p key={unit}>{label(unit)} · {t("Attack level","Ниво атака")} {levels.attack||0} · {t("Defense level","Ниво защита")} {levels.defense||0}</p>)}
+        {Object.entries(owner.bonuses.unitResearch||{}).filter(([,values])=>values.attack||values.health).map(([unit,values])=><p key={unit}>{label(unit)} · {t("Research attack / health","Атака / живот от изследвания")} +{number(values.attack||0)}% / +{number(values.health||0)}%</p>)}
+      </details>}
       <BattleKnights knights={{defender:owner.knight}} />
     </details>)}
     <DesertionReport report={result.report} recorded={!!result.traceVersion} />
@@ -55,7 +68,29 @@ export function InvasionWaveReport({result}) {
   </>;
 }
 
-export default function InvasionReports({api,userId}) {
+function DefenseGridSummary({result}) {
+  const {t,label,locale}=useLanguage();
+  const number=value=>Number(value).toLocaleString(locale,{maximumFractionDigits:2});
+  const rounds=result.report?.filter(round=>round.grid)||[];
+  const shots=rounds.flatMap(round=>round.events.filter(action=>action.kind==="grid-shot"));
+  const grid=result.defenseGrid|| (rounds.length?{
+    level:rounds[0].grid.level,initialHealth:rounds[0].grid.startHealth,finalHealth:rounds.at(-1).grid.endHealth,
+    shots:shots.length,effectiveDamage:shots.every(shot=>shot.effectiveDamage!=null)?shots.reduce((sum,shot)=>sum+shot.effectiveDamage,0):null,
+    directKills:shots.reduce((sum,shot)=>sum+(shot.targetLoss??shot.kills??0),0),
+  }:null);
+  if(!grid)return <p>{label("Defense Grid")} · {t("No grid recorded","Няма записана отбранителна мрежа")}</p>;
+  return <section>
+    <h4>{label("Defense Grid")} · {t("Level","Ниво")} {grid.level}</h4>
+    <p>{t("Starting health","Начален живот")} {number(grid.initialHealth)} · {t("Remaining health","Оставащ живот")} {number(grid.finalHealth)}
+    {" · "}{t("Damage received","Получени щети")} {number(grid.initialHealth-grid.finalHealth)}{grid.finalHealth===0&&" · "+t("Destroyed","Разрушена")}</p>
+    <p>{t("Turret shots","Изстрели на кулите")} {number(grid.shots)} · {t("Effective damage","Ефективни щети")} {grid.effectiveDamage==null?"—":number(grid.effectiveDamage)}
+    {" · "}{t("Direct turret casualties","Преки загуби от кулите")} {number(grid.directKills)}</p>
+    <p>{t("Points credited to the turrets","Точки, отчетени за кулите")} · {grid.points==null?t("Unavailable","Няма данни"):number(grid.points)}</p>
+    <p>{t("Turret kill credit is included in the defending player's points.","Елиминациите от кулите се отчитат към точките на защитаващия се играч.")}</p>
+  </section>;
+}
+
+export default function InvasionReports({api,userId,inline=false}) {
   const {t,locale}=useLanguage();
   const [reports,setReports]=useState([]);
   const [next,setNext]=useState(null);
@@ -75,8 +110,11 @@ export default function InvasionReports({api,userId}) {
       setState("error");
     }
   }
-  return <details onToggle={event=>{if(event.currentTarget.open&&state==="idle")load();}}>
-    <summary>{t("Invasion battle reports","Бойни доклади от нашествието")}</summary>
+  useEffect(()=>{
+    if(inline&&state==="idle")void load();
+  });
+  const content=<>
+
     {state==="error"&&<p role="alert">{t("Reports unavailable","Докладите са недостъпни")}</p>}
     {state==="ready"&&!reports.length&&<p>{t("No reports yet","Все още няма доклади")}</p>}
     {reports.map(({id,result,resolvedAt,level})=><details key={id} onToggle={event=>{
@@ -91,5 +129,8 @@ export default function InvasionReports({api,userId}) {
       <button type="button" onClick={()=>load()}>{t("Refresh reports","Обнови докладите")}</button>
       {next&&<button type="button" onClick={()=>load(next)}>{t("Older reports","По-стари доклади")}</button>}
     </>}
+  </>;
+  return inline?<section>{content}</section>:<details onToggle={event=>{if(event.currentTarget.open&&state==="idle")load();}}>
+    <summary>{t("Invasion battle reports","Бойни доклади от нашествието")}</summary>{content}
   </details>;
 }

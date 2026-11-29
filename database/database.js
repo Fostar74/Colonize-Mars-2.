@@ -166,6 +166,9 @@ function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS login_sessions_expiry ON login_sessions(expires_at);`);
     if (recoveryEnabled()) initializeRecovery(db);
     db.exec("CREATE TABLE IF NOT EXISTS player_activity (user_id INTEGER PRIMARY KEY REFERENCES users(id), last_seen_at INTEGER NOT NULL)");
+    if(!db.prepare("PRAGMA table_info(player_activity)").all().some(column=>column.name==="last_login_at"))
+      db.exec("ALTER TABLE player_activity ADD COLUMN last_login_at INTEGER");
+
     db.exec("CREATE TABLE IF NOT EXISTS beginner_protection_forfeits (user_id INTEGER PRIMARY KEY REFERENCES users(id), forfeited_at INTEGER NOT NULL)");
     db.exec("CREATE TABLE IF NOT EXISTS player_profiles (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, avatar_id TEXT NOT NULL DEFAULT 'pilot-m')");
 
@@ -1273,9 +1276,13 @@ class DatabaseManager {
     ].map(([name,values,description])=>({name,values,description}));
   }
   playerLevel(xp){return playerLevelFromXp(xp);}
-  markPlayerActive(userId){
+  markPlayerActive(userId,isLogin=false){
     if(!Number.isSafeInteger(Number(userId))||Number(userId)<1)return;
-    db.prepare("INSERT INTO player_activity(user_id,last_seen_at) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET last_seen_at=MAX(last_seen_at,excluded.last_seen_at)").run(Number(userId),Date.now());
+    const now=Date.now();
+    db.prepare(`INSERT INTO player_activity(user_id,last_seen_at,last_login_at) VALUES (?,?,?)
+      ON CONFLICT(user_id) DO UPDATE SET last_seen_at=MAX(last_seen_at,excluded.last_seen_at),
+      last_login_at=CASE WHEN excluded.last_login_at IS NULL THEN last_login_at
+        ELSE MAX(COALESCE(last_login_at,0),excluded.last_login_at) END`).run(Number(userId),now,isLogin?now:null);
   }
   lastPlayerActivity(userId){
     const row=db.prepare("SELECT a.last_seen_at,CAST(strftime('%s',u.created_at) AS INTEGER)*1000 AS registered FROM users u LEFT JOIN player_activity a ON a.user_id=u.id WHERE u.id=?").get(userId);
@@ -1626,13 +1633,14 @@ class DatabaseManager {
       if(!invite)return {error:"Invitation is no longer available."};
       if(accept){
         if(db.prepare("SELECT 1 FROM alliance_members WHERE user_id=?").get(userId))return {error:"Leave your current alliance first."};
+        if(!this.allianceHasRoom(allianceId))return {error:"This alliance is at capacity."};
         this.syncGame(userId);
         db.prepare("INSERT INTO alliance_members(user_id,alliance_id,role) VALUES (?,?,'Member')").run(userId,allianceId);
         db.prepare("DELETE FROM alliance_applications WHERE user_id=?").run(userId);
       }
       db.prepare("DELETE FROM alliance_invitations WHERE user_id=? AND (alliance_id=? OR ?)").run(userId,allianceId,Number(accept));
       return {message:accept?"Invitation accepted.":"Invitation declined."};
-    })();
+    }).immediate();
   }
   allianceDirectory(userId){
     const alliances=db.prepare("SELECT a.id,a.name,u.username AS leader,(SELECT COUNT(*) FROM alliance_members m WHERE m.alliance_id=a.id) AS memberCount FROM alliances a JOIN users u ON u.id=a.leader_id ORDER BY memberCount DESC,a.name COLLATE NOCASE").all();
@@ -1953,6 +1961,11 @@ class DatabaseManager {
     db.prepare("UPDATE alliances SET description=? WHERE id=?").run(clean,membership.alliance_id);
     return {description:clean};
   }
+  allianceHasRoom(allianceId) {
+    const count=db.prepare("SELECT COUNT(*) FROM alliance_members WHERE alliance_id=?").pluck().get(allianceId);
+    return count<research.allianceCapacity(this.researchState(allianceId).bonuses);
+  }
+
   allianceState(userId){
     this.settleAllianceReinforcements(userId);
     const membership=db.prepare("SELECT a.id,a.name,a.description,a.leader_id,m.role FROM alliance_members m JOIN alliances a ON a.id=m.alliance_id WHERE m.user_id=?").get(userId);
@@ -1961,6 +1974,17 @@ class DatabaseManager {
       return {alliance:null,requests:[],invitations,...this.allianceDirectory(userId)};
     }
     const members=db.prepare("SELECT u.id,u.username,m.role,p.avatar_id AS avatarId,avatar.version AS avatarVersion FROM alliance_members m JOIN users u ON u.id=m.user_id LEFT JOIN player_profiles p ON p.user_id=u.id LEFT JOIN player_avatar_images avatar ON avatar.user_id=u.id WHERE m.alliance_id=? ORDER BY CASE WHEN m.role='Leader' THEN 0 WHEN m.role='Co-Leader' THEN 1 ELSE 2 END,u.username").all(membership.id);
+    if(membership.role==="Leader"){
+      const activity=db.prepare(`SELECT a.user_id,a.last_seen_at,a.last_login_at FROM player_activity a
+        JOIN alliance_members m ON m.user_id=a.user_id WHERE m.alliance_id=?`).all(membership.id);
+      const records=new Map(activity.map(row=>[row.user_id,row]));
+      const now=Date.now();
+      for(const member of members){
+        const record=records.get(member.id);
+        member.activity={lastSeenAt:record?.last_seen_at??null,lastLoginAt:record?.last_login_at??null,
+          online:record?now-record.last_seen_at<5*60000:null};
+      }
+    }
     const applications=db.prepare("SELECT u.id,u.username,a.applied_at FROM alliance_applications a JOIN users u ON u.id=a.user_id WHERE a.alliance_id=? ORDER BY a.applied_at").all(membership.id);
     const requests=db.prepare("SELECT h.id,h.requester_id,h.building_name,h.building_level,h.requested_at,h.job_key,h.job_ends_at,u.username FROM alliance_help h JOIN users u ON u.id=h.requester_id WHERE h.alliance_id=? ORDER BY h.id DESC LIMIT 30").all(membership.id).filter(h=>{
       const job=this.allianceHelpJob(h.requester_id,h);
@@ -1971,7 +1995,8 @@ class DatabaseManager {
     const reinforcements=db.prepare("SELECT r.id,r.sender_id,r.recipient_id,r.units,r.launched_at,r.arrives_at,r.recall_at,r.returned_at,s.username AS sender,t.username AS recipient FROM alliance_reinforcements r JOIN users s ON s.id=r.sender_id JOIN users t ON t.id=r.recipient_id WHERE r.alliance_id=? AND r.returned_at IS NULL AND (r.delivered_at IS NULL OR r.stationed=1) AND (r.sender_id=? OR r.recipient_id=?) ORDER BY r.id DESC LIMIT 100").all(membership.id,userId,userId).map(r=>({...r,units:JSON.parse(r.units)}));
     const bank=db.prepare("SELECT green_balance,red_balance FROM alliance_crystal_bank WHERE alliance_id=?").get(membership.id)||{green_balance:0,red_balance:0};
     const crystals={green:Number(db.prepare("SELECT balance FROM player_green_crystals WHERE user_id=?").get(userId)?.balance||0),red:Number(db.prepare("SELECT balance FROM player_red_crystals WHERE user_id=?").get(userId)?.balance||0)};
-    return {alliance:membership,allianceMine:this.getAllianceMine(userId),members,applications,requests,helpHistory,helpStats,reinforcements,crystals,crystalBank:{green:Number(bank.green_balance||0),red:Number(bank.red_balance||0)},economy:this.allianceEconomy(userId,membership.id),...this.allianceDirectory(userId)};
+    const economy=this.allianceEconomy(userId,membership.id);
+    return {alliance:{...membership,capacity:research.allianceCapacity(economy.bonuses)},allianceMine:this.getAllianceMine(userId),members,applications,requests,helpHistory,helpStats,reinforcements,crystals,crystalBank:{green:Number(bank.green_balance||0),red:Number(bank.red_balance||0)},economy,...this.allianceDirectory(userId)};
   }
   createAlliance(userId,name){
     if(typeof name!=="string"||name.trim().length<3||name.trim().length>32)return {error:"Alliance name must be 3–32 characters."};
@@ -1991,6 +2016,7 @@ class DatabaseManager {
       if(db.prepare("SELECT 1 FROM alliance_members WHERE user_id=?").get(userId))return {error:"Already in an alliance."};
       const a=db.prepare("SELECT id FROM alliances WHERE name=? COLLATE NOCASE").get(name.trim());
       if(!a)return {error:"Alliance not found."};
+      if(!this.allianceHasRoom(a.id))return {error:"This alliance is at capacity."};
       const memberCount=db.prepare("SELECT COUNT(*) AS n FROM alliance_members WHERE alliance_id=?").get(a.id).n;
       if(memberCount===0){
         db.prepare("INSERT INTO alliance_members(user_id,alliance_id,role) VALUES (?,?,'Leader')").run(userId,a.id);
@@ -2001,7 +2027,7 @@ class DatabaseManager {
       }
       db.prepare("INSERT OR IGNORE INTO alliance_applications(user_id,alliance_id,applied_at) VALUES (?,?,?)").run(userId,a.id,Date.now());
       return {applied:true,message:"Application sent. Wait for alliance leadership to accept."};
-    })();
+    }).immediate();
   }
   allianceApplication(userId,applicantId,accept){
     return db.transaction(()=>{
@@ -2011,13 +2037,14 @@ class DatabaseManager {
       if(!application)return {error:"Application not found."};
       if(accept){
         if(db.prepare("SELECT 1 FROM alliance_members WHERE user_id=?").get(applicantId))return {error:"Applicant is already in an alliance."};
+        if(!this.allianceHasRoom(officer.alliance_id))return {error:"This alliance is at capacity."};
         this.syncGame(applicantId);
         db.prepare("INSERT INTO alliance_members(user_id,alliance_id,role) VALUES (?,?,'Member')").run(applicantId,officer.alliance_id);
         db.prepare("DELETE FROM alliance_applications WHERE user_id=?").run(applicantId);
         db.prepare("DELETE FROM alliance_invitations WHERE user_id=?").run(applicantId);
       }else db.prepare("DELETE FROM alliance_applications WHERE user_id=? AND alliance_id=?").run(applicantId,officer.alliance_id);
       return this.allianceState(userId);
-    })();
+    }).immediate();
   }
   allianceRole(userId,targetId,role){
     const allowed=["Member","Co-Leader","Treasurer","Diplomat","General","Strategist"];
@@ -3190,7 +3217,7 @@ class DatabaseManager {
           if(db.prepare("SELECT 1 FROM saturday_invasion_attacks WHERE run_id=? AND user_id=? AND resolved_at IS NULL LIMIT 1").get(event.id,participant.user_id))continue;
           const level=participant.waves+1,bases=alienBases.filter(base=>base.level===level);
           const source=bases.length?bases[(Number(participant.user_id)+participant.waves-1)%bases.length]:{x:50,y:50};
-          const launchedAt=now,arrivesAt=now+60000;
+          const launchedAt=now,arrivesAt=now+120000;
           db.prepare("INSERT INTO saturday_invasion_attacks(run_id,user_id,level,origin_x,origin_y,launched_at,arrives_at) VALUES (?,?,?,?,?,?,?)").run(event.id,participant.user_id,level,source.x,source.y,launchedAt,arrivesAt);
           db.prepare("UPDATE saturday_invasion_members SET next_attack_at=? WHERE run_id=? AND user_id=?").run(launchedAt+60000,event.id,participant.user_id);
         }
@@ -3250,7 +3277,7 @@ class DatabaseManager {
       ranking.slice(0,3).forEach((rank,index)=>{
         const prize=prizes[index];
         if(!prize||!rank.score)return;
-        const participants=db.prepare("SELECT user_id FROM saturday_invasion_members m JOIN saturday_invasion_runs r ON r.id=m.run_id WHERE r.week_start=? AND r.alliance_id=?").all(weekStart,rank.alliance_id);
+        const participants=db.prepare("SELECT user_id FROM saturday_invasion_members m JOIN saturday_invasion_runs r ON r.id=m.run_id WHERE r.week_start=? AND r.alliance_id=? AND m.score>0").all(weekStart,rank.alliance_id);
         for(const {user_id} of participants){
           // Persistent idempotency ledger: one prize per player per weekly event.
           // At the Sunday 00:00 UTC reset the prize is deposited into Inventory,
@@ -3281,7 +3308,8 @@ class DatabaseManager {
         const award=db.prepare("SELECT amount_each,rank FROM saturday_invasion_reward_ledger WHERE week_start=? AND user_id=?").get(weekStart,player.user_id);
         const prizeText=award
           ? `${Number(award.amount_each).toLocaleString("en-US")} Gold + ${Number(award.amount_each).toLocaleString("en-US")} Iron + ${Number(award.amount_each).toLocaleString("en-US")} Water + ${Number(award.amount_each).toLocaleString("en-US")} Solar / По ${Number(award.amount_each).toLocaleString("bg-BG")} злато, желязо, вода и слънчева енергия. Added to Inventory / Добавени в Инвентара.`
-          : "No resource prize (alliance outside top 3). / Няма ресурсна награда (алиансът е извън топ 3).";
+          : player.score===0?"No resource prize (zero points). / Няма ресурсна награда (нула точки).":
+            "No resource prize (alliance outside top 3). / Няма ресурсна награда (алиансът е извън топ 3).";
         const body=`ALIEN INVASION · FINAL RESULTS / ОКОНЧАТЕЛНО КЛАСИРАНЕ
 Event / Събитие: ${eventDate} (UTC)
 
@@ -3326,6 +3354,25 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const myRun=test?test.run:alliance?db.prepare("SELECT id,status FROM saturday_invasion_runs WHERE week_start=? AND alliance_id=?").get(window.startsAt,alliance.id):null;
     const alliances=db.prepare("SELECT a.id,a.name,r.status,COALESCE(SUM(m.score),0) AS score,COUNT(DISTINCT m.user_id) AS participants,SUM(CASE WHEN m.eliminated=1 THEN 1 ELSE 0 END) AS eliminated FROM saturday_invasion_runs r JOIN alliances a ON a.id=r.alliance_id LEFT JOIN saturday_invasion_members m ON m.run_id=r.id WHERE r.week_start=? GROUP BY a.id,r.status ORDER BY score DESC,a.name COLLATE NOCASE").all(displaySeason).map((row,index)=>({...row,rank:index+1}));
     const players=db.prepare("SELECT u.id AS userId,u.username,m.score,m.waves,m.eliminated,m.defeats,m.support_only AS supportOnly,m.next_attack_at AS nextAttackAt,json_remove(m.last_battle,'$.report','$.owners','$.knights') AS lastBattleJson,r.status AS runStatus,r.alliance_id,a.name AS alliance FROM saturday_invasion_members m JOIN users u ON u.id=m.user_id JOIN saturday_invasion_runs r ON r.id=m.run_id JOIN alliances a ON a.id=r.alliance_id WHERE r.week_start=? ORDER BY m.score DESC,u.username COLLATE NOCASE").all(displaySeason).map((row,index)=>({...row,lastBattle:row.lastBattleJson?JSON.parse(row.lastBattleJson):null,rank:index+1}));
+    if(myRun){
+      const points=db.prepare(`SELECT CAST(json_extract(owner.value,'$.userId') AS INTEGER) AS userId,
+        report.wave,SUM(CAST(json_extract(owner.value,'$.points') AS INTEGER)) AS points
+        FROM saturday_invasion_attacks attack JOIN saturday_invasion_reports report ON report.id=attack.id
+        JOIN json_each(report.result,'$.owners') owner WHERE attack.run_id=?
+        GROUP BY userId,report.wave ORDER BY report.wave`).all(myRun.id);
+      const incoming=db.prepare(`SELECT user_id AS userId,level,arrives_at AS arrivesAt FROM saturday_invasion_attacks
+        WHERE run_id=? AND resolved_at IS NULL`).all(myRun.id);
+      const attackByUser=new Map(incoming.map(attack=>[attack.userId,attack]));
+      const pointsByUser=new Map();
+      for(const row of points){
+        if(!pointsByUser.has(row.userId))pointsByUser.set(row.userId,[]);
+        pointsByUser.get(row.userId).push({wave:row.wave,points:row.points});
+      }
+      for(const player of players.filter(row=>row.alliance_id===alliance.id)){
+        player.incomingAttack=attackByUser.get(player.userId)||null;
+        player.wavePoints=pointsByUser.get(player.userId)||[];
+      }
+    }
     const mine=alliance?players.find(row=>row.userId===userId&&row.alliance_id===alliance.id)||null:null;
     const season=db.prepare("SELECT settled FROM saturday_invasion_seasons WHERE week_start=?").get(window.startsAt);
     const reward=db.prepare("SELECT rank,amount_each AS amountEach,credited_at AS creditedAt FROM saturday_invasion_reward_ledger WHERE week_start=? AND user_id=?").get(window.startsAt,userId)||null;

@@ -139,7 +139,7 @@ test("stored protocol tiers and gear adjust effective rates, and PvP returns des
       game.createAlliance(id,"Saturday Command");
       const invasion=game.startSaturdayAllianceInvasion(id);
       assert.ok(invasion.runId,invasion.error);
-      game.advanceCampaignTimeline(saturday+60000);
+      game.advanceCampaignTimeline(saturday+120000);
       const wave=JSON.parse(sql.prepare("SELECT result FROM saturday_invasion_attacks WHERE run_id=? AND resolved_at IS NOT NULL LIMIT 1").get(invasion.runId).result);
       const deserters=events(wave).filter(event=>event.side==="attacker").reduce((sum,event)=>sum+event.deserted,0);
       assert.ok(deserters>0);

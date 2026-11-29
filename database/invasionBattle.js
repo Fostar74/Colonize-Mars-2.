@@ -18,7 +18,7 @@ function resolve(db,game,event,attack,participant,random) {
   const aliens=Object.fromEntries(Object.entries(game.getLegacyAlienArmy(level))
     .map(([unit,count])=>[unit,Math.ceil(count*1.5)]));
   const result=fight(aliens,home,null,owner.bonuses,{
-    playerDefense:true,attackerIsAlien:true,trackEffectiveDamage:true,trace:true,random,
+    playerDefense:true,attackerIsAlien:true,trackEffectiveDamage:true,trackGridContribution:true,trace:true,random,
     defenseGridLevel:current?.structures["Defense Grid"],
     defenderFormation:owner.formation,defenderContingents:support,
   });
@@ -47,9 +47,11 @@ function resolve(db,game,event,attack,participant,random) {
     const snapshot=game.battleParticipant(force.ownerId);
     const knight={kind:"cyber",level:game.knightLevelForReport(force.ownerId),equipped:force.equipped};
     if(!owners.has(force.ownerId))owners.set(force.ownerId,{userId:force.ownerId,name:snapshot?.name,knight,
-      protocolTiers:snapshot?.protocolTiers,protocols:force.bonuses.protocolTrace,armies:[],effectiveDamage:0,points:0});
+      protocolTiers:snapshot?.protocolTiers,protocols:force.bonuses.protocolTrace,bonuses:force.bonuses,armies:[],effectiveDamage:0,points:0});
     const entry=owners.get(force.ownerId);
-    entry.armies.push({contingentId:force.id,initial:force.army,formation:force.formation,wounded,regenerated,survivors});
+    const casualties=Object.fromEntries(Object.keys(force.army).map(unit=>[unit,(wounded[unit]||0)+(regenerated[unit]||0)]));
+    entry.armies.push({contingentId:force.id,initial:force.army,formation:force.formation,casualties,wounded,regenerated,survivors,
+      effectiveDamage:result.effectiveDamage[key]||0,creditedKills:result.creditedKills[key]||{},points});
     entry.effectiveDamage+=result.effectiveDamage[key]||0;
     entry.points+=points;
   }
@@ -58,11 +60,20 @@ function resolve(db,game,event,attack,participant,random) {
   const alienCasualties=enemyUnits-total(result.survivors);
   if(alliancePoints!==alienCasualties)throw new Error("Invasion casualty attribution does not reconcile");
   const troopsWounded=[...owners.values()].reduce((n,entry)=>n+entry.armies.reduce((sum,army)=>sum+total(army.wounded),0),0);
+  const gridRounds=result.report.filter(round=>round.grid);
+  const gridShots=gridRounds.flatMap(round=>round.events.filter(action=>action.kind==="grid-shot"));
+  const defenseGrid=gridRounds.length?{
+    level:gridRounds[0].grid.level,initialHealth:gridRounds[0].grid.startHealth,
+    finalHealth:gridRounds.at(-1).grid.endHealth,
+    shots:gridShots.length,effectiveDamage:gridShots.reduce((sum,action)=>sum+(action.effectiveDamage||0),0),
+    points:total(result.gridCredit),
+    directKills:gridShots.reduce((sum,action)=>sum+(action.targetLoss||0),0),
+  }:null;
   const battle={
     level,wave:participant.waves+1,at,defeats,victory,base:{name:owners.get(attack.user_id).name,x:current?.castle.x,y:current?.castle.y},
     rounds:result.rounds,report:result.report,traceVersion:result.traceVersion,
     knights:{attacker:false,defender:owners.get(attack.user_id).knight},
-    owners:[...owners.values()],enemyUnits,alienCasualties,alliancePoints,troopsWounded,troopsLost:troopsWounded,
+    owners:[...owners.values()],attackingArmy:aliens,defenseGrid,enemyUnits,alienCasualties,alliancePoints,troopsWounded,troopsLost:troopsWounded,
     remaining:total(result.defenderSurvivors)+Object.values(result.contingentSurvivors).reduce((sum,army)=>sum+total(army),0),
   };
   const text=JSON.stringify(battle);

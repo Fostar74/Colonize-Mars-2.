@@ -66,7 +66,7 @@ test("invasion resolves two defeats, three combined contingents, treatment and p
     const latest=id=>JSON.parse(state(id).last_battle);
     const arrivals=()=>game.resolveSaturdayAllianceInvasions(now);
 
-    now+=60000;arrivals();
+    now+=120000;arrivals();
     assert.equal(state(home).defeats,1);
     assert.equal(state(home).eliminated,0);
     assert.equal(army(home),0);
@@ -79,7 +79,7 @@ test("invasion resolves two defeats, three combined contingents, treatment and p
 
     const ordinary=game.recordHospitalWounds(home,"player-defense",123,{[unit]:5});
     // Arrive exactly with the second wave.
-    now+=30000;
+    now+=90000;
     const s1=game.sendAllianceReinforcement(b,home,{[unit]:40});
     const s2=game.sendAllianceReinforcement(c,home,{[unit]:40});
     sql.prepare("UPDATE game_runtime SET unit_upgrades=? WHERE user_id=?")
@@ -121,7 +121,7 @@ test("invasion resolves two defeats, three combined contingents, treatment and p
     assert.equal(game.getInvasionReports(b,Number.MAX_SAFE_INTEGER).reports.some(row=>row.result.base?.name==="Home"),true);
     assert.equal(game.getInvasionReports(outsider,Number.MAX_SAFE_INTEGER).reports.length,0);
 
-    now+=60000;arrivals();
+    now+=120000;arrivals();
     const three=latest(home);
     assert.equal(three.owners.length,4);
     assert.equal(three.report[0].start[1].length,3);
@@ -133,7 +133,7 @@ test("invasion resolves two defeats, three combined contingents, treatment and p
     const eliminatedSupport=game.sendAllianceReinforcement(a,home,{[unit]:2000});
     assert.ok(eliminatedSupport.missionId,eliminatedSupport.error);
     const initialOtherScore=state(a).score;
-    now+=60000;arrivals();
+    now+=120000;arrivals();
     assert.ok(state(a).score>initialOtherScore);
     assert.deepEqual(latest(home).owners.map(owner=>owner.userId),[home,a]);
     assert.equal(state(a).eliminated,1);
@@ -180,10 +180,18 @@ test("invasion resolves two defeats, three combined contingents, treatment and p
     assert.equal(sql.prepare("SELECT count(*) AS n FROM saturday_invasion_reports").get().n,count);
     assert.equal(sql.prepare("SELECT SUM(score) AS score FROM saturday_invasion_members WHERE run_id=?").get(run).score,reportPoints);
 
+    const tactical=game.getSaturdayAllianceInvasion(home);
+    assert.equal(tactical.players.reduce((score,row)=>score+row.score,0),tactical.alliances[0].score);
+    for(const row of tactical.players){
+      assert.equal(row.wavePoints.reduce((score,wave)=>score+wave.points,0),row.score);
+    }
+    const zero=create("ZeroReward");
+    sql.prepare("INSERT INTO saturday_invasion_members(run_id,user_id,next_attack_at,support_only) VALUES (?,?,?,1)").run(run,zero,now);
     now=start+12*3600000;
     arrivals();
     assert.equal(game.getSaturdayAllianceInvasion(home).settled,true);
     assert.equal(game.getSaturdayAllianceInvasion(home).reward.amountEach,50000);
+    assert.equal(game.getSaturdayAllianceInvasion(zero).reward,null);
     assert.equal(sql.prepare("SELECT count(*) AS n FROM saturday_invasion_reward_ledger").get().n,5);
     arrivals();
     assert.equal(sql.prepare("SELECT count(*) AS n FROM saturday_invasion_reward_ledger").get().n,5);
@@ -193,7 +201,7 @@ test("invasion resolves two defeats, three combined contingents, treatment and p
     const next=game.startSaturdayAllianceInvasion(home);
     assert.ok(next.success,next.error);
     assert.equal(game.getSaturdayAllianceInvasion(home).myResult.defeats,0);
-    for(let wave=1;wave<=20;wave++){now+=60000;arrivals();}
+    for(let wave=1;wave<=20;wave++){now+=120000;arrivals();}
     assert.equal(game.getSaturdayAllianceInvasion(home).myResult.waves,20);
     assert.equal(game.getSaturdayAllianceInvasion(home).alliance.run.status,"completed");
     assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM saturday_invasion_attacks WHERE run_id=? AND user_id=?").get(next.runId,home).n,20);

@@ -16,6 +16,19 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
   const {locale, t , label: localLabel} = useLanguage();
   const navigate=useNavigate();
  const playerName=player=>playerAction ? playerAction(player) : player.username;
+ const [activityOrder,setActivityOrder]=useState("default");
+ const members=state=>[...(state.members||[])].sort((first,second)=>activityOrder==="default"?0:
+   activityOrder==="recent"?(second.activity?.lastSeenAt??-1)-(first.activity?.lastSeenAt??-1):
+     (first.activity?.lastSeenAt??Infinity)-(second.activity?.lastSeenAt??Infinity)||0);
+ const utc=value=>new Date(value).toLocaleString(locale,{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"})+" UTC";
+ const elapsed=value=>{
+   const minutes=Math.max(0,Math.floor((Date.now()-value)/60000));
+   if(minutes===0)return t("Just now","Току-що");
+   const relative=new Intl.RelativeTimeFormat(locale);
+   if(minutes>=1440)return relative.format(-Math.floor(minutes/1440),"day");
+   if(minutes>=60)return relative.format(-Math.floor(minutes/60),"hour");
+   return relative.format(-minutes,"minute");
+ };
  const [reinforceRecipient,setReinforceRecipient]=useState(supportTarget?.id || "");
  const [loadError,setLoadError]=useState(""),[state,setState]=useState(null),[name,setName]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[description,setDescription]=useState("");
  const [exchangeFrom,setExchangeFrom]=useState("Gold"),[exchangeTo,setExchangeTo]=useState("Iron"),[exchangeAmount,setExchangeAmount]=useState("100");
@@ -42,7 +55,7 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
    finally{setBusy(false);}
  };
  const donateCrystals=async()=>{setBusy(true);setMessage("");try{const r=await fetch(api+"/alien-stations/donate",{method:"POST",headers:headers(),body:JSON.stringify({userId:getUserId(),kind:crystalKind,amount:Number(crystalAmount)})});const d=await r.json();if(!r.ok)throw Error(d.message||"Donation failed");setCrystalAmount("");setMessage(t("Crystals donated to the alliance.","Кристалите са дарени на алианса."));await refresh();}catch(e){setMessage(e.message);}finally{setBusy(false);}};
- return <div style={{color:"#eef6ff",padding:15,minWidth:300}}>
+ return <div style={{color:"#eef6ff",padding:15,minWidth:0}}>
   <h2>{t("Alliance Command","Командване на алианса")}</h2>
   {message&&<p role="status">{localLabel(message)}</p>}
   {loadError&&<div role="alert" style={{padding:12,background:"#49332d",borderRadius:8}}>{localLabel(loadError)} <button onClick={refresh}>{t("Retry","Опитай пак")}</button></div>}
@@ -62,6 +75,7 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
    <p style={{marginTop:20}}>{t("To join an existing alliance, open","За да се присъединиш, отвори")} <strong>{t("Rankings → Alliances","Класиране → Алианси")}</strong> {t("and click Apply to Join beside its name. No typing or search required.","и натисни бутона за кандидатстване до името му.")}</p>
   </div>:<div>
    <h3>🛡 {state.alliance.name}</h3>
+   <p>{t("Members / capacity","Членове / капацитет")} <strong>{(state.members||[]).length}/{state.alliance.capacity??10}</strong></p>
    {(canLeadInvasion(state.alliance.role)||state.alliance.name.toUpperCase()==="NOVA LEGION")&&<section aria-label={localLabel("Alien Invasion")}>
      <strong>{localLabel("Alien Invasion")}</strong>
      <InvasionStartButton api={api} userId={getUserId()} headers={headers()} role={state.alliance.role} showAttempts={state.alliance.name.toUpperCase()==="NOVA LEGION"}/>
@@ -87,11 +101,21 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
    {tab==="members"&&<div>
     <button onClick={()=>setTab("reinforcements")}>{t("Reinforcements","Подкрепления")} ({state.reinforcements?.length||0})</button>
     <h3>{t("Alliance Members (","Членове на алианса (")}{(state.members||[]).length})</h3>
+    {state.alliance.role==="Leader"&&<label>{t("Sort members","Подреди членовете")} <select value={activityOrder} onChange={event=>setActivityOrder(event.target.value)}>
+      <option value="default">{t("By role","По роля")}</option><option value="recent">{t("Most recently active","Последно активни")}</option><option value="oldest">{t("Least recently active","Най-отдавна активни")}</option>
+    </select> · {t("Online means authenticated activity in the last 5 minutes.","„На линия“ означава активност с вход през последните 5 минути.")}</label>}
     <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",textAlign:"left"}}>
-     <thead><tr><th>{t("Player","Играч")}</th><th>{t("Role","Роля")}</th><th>{t("Actions","Действия")}</th></tr></thead>
-     <tbody>{(state.members||[]).map(m=><tr key={m.id} style={{borderTop:"1px solid #416177"}}>
+     <thead><tr><th>{t("Player","Играч")}</th><th>{t("Role","Роля")}</th>{state.alliance.role==="Leader"&&<th>{t("Activity","Активност")}</th>}<th>{t("Actions","Действия")}</th></tr></thead>
+     <tbody>{members(state).map(m=><tr key={m.id} style={{borderTop:"1px solid #416177"}}>
       <td style={{padding:8}}><PlayerAvatar player={m} size={30} /> {playerName({...m,ally:true})}{String(m.id)===String(getUserId())?localLabel(" (You)"):""}</td>
       <td>{localLabel(m.role)}</td>
+      {state.alliance.role==="Leader"&&<td style={{padding:"6px",minWidth:"8rem"}}>
+        {m.activity?.lastSeenAt==null?t("No recorded activity","Няма записана активност"):<>
+          <strong>{m.activity.online?t("Online","На линия"):t("Offline","Извън линия")}</strong><br/>
+          {utc(m.activity.lastSeenAt)}<br/>{elapsed(m.activity.lastSeenAt)}
+        </>}
+        {m.activity?.lastLoginAt!=null&&<small style={{display:"block"}}>{t("Last login","Последен вход")} · {utc(m.activity.lastLoginAt)}</small>}
+      </td>}
       <td style={{padding:8}}>
        {state.alliance.role==="Leader"&&m.role!=="Leader"&&<><select aria-label={t("Role for ","Роля на ")+m.username} value={m.role} onChange={e=>action("role",{targetId:m.id,role:e.target.value})} disabled={busy}>
         {["Member","Co-Leader","Treasurer","Diplomat","General","Strategist"].map(role=><option key={role} value={role}>{localLabel(role)}</option>)}

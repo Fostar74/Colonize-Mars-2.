@@ -1,0 +1,60 @@
+const assert=require("node:assert/strict");
+const {test}=require("node:test");
+const {mkdtempSync,rmSync}=require("node:fs");
+const {tmpdir}=require("node:os");
+const {join}=require("node:path");
+const SQLite=require("better-sqlite3");
+const research=require("../src/shared/allianceResearch");
+
+test("only the leader receives persisted activity; all join paths respect completed expansion",()=>{
+  const folder=mkdtempSync(join(tmpdir(),"alliance-activity-capacity-"));
+  process.env.DATABASE_PATH=join(folder,"game.sqlite");
+  const game=new(require("../database/database"))();
+  const sql=new SQLite(process.env.DATABASE_PATH);
+  const clock=Date.now;
+  let now=clock();
+  Date.now=()=>now;
+  try{
+    const make=index=>game.createUser(`member${index}@example.test`,`Member ${index}`,"fixture").userId;
+    const leader=make(1),deputy=make(2),applicant=make(11),invitee=make(12);
+    assert.equal(game.createAlliance(leader,"Capacity Fleet").error,undefined);
+    const id=game.allianceState(leader).alliance.id;
+    sql.prepare("INSERT INTO alliance_members(user_id,alliance_id,role) VALUES (?,?,'Co-Leader')").run(deputy,id);
+    for(let index=3;index<=9;index++)sql.prepare("INSERT INTO alliance_members(user_id,alliance_id) VALUES (?,?)").run(make(index),id);
+    const tenth=make(10);
+    assert.ok(game.joinAlliance(applicant,"Capacity Fleet").applied);
+    assert.ok(game.joinAlliance(tenth,"Capacity Fleet").applied);
+    assert.equal(game.allianceApplication(leader,tenth,true).members.length,10);
+    assert.equal(game.allianceState(leader).alliance.capacity,10);
+    assert.match(game.joinAlliance(invitee,"Capacity Fleet").error,/at capacity/);
+    assert.match(game.allianceApplication(leader,applicant,true).error,/at capacity/);
+    sql.prepare("INSERT INTO alliance_invitations(user_id,alliance_id) VALUES (?,?)").run(invitee,id);
+    assert.match(game.respondToAllianceInvite(invitee,id,true).error,/at capacity/);
+    assert.equal(game.allianceState(leader).members.find(row=>row.id===deputy).activity.lastSeenAt,null);
+    game.markPlayerActive(deputy,true);
+    const lastLoginAt=now;
+    now+=5000;
+    game.markPlayerActive(deputy);
+    assert.deepEqual(game.allianceState(leader).members.find(row=>row.id===deputy).activity,{lastSeenAt:now,lastLoginAt,online:true});
+    assert.ok(game.allianceState(deputy).members.every(row=>!Object.hasOwn(row,"activity")));
+    now+=300001;
+    assert.equal(game.allianceState(leader).members.find(row=>row.id===deputy).activity.online,false);
+    assert.equal(research.allianceCapacity({expansion:10}),20);
+    assert.deepEqual(research.nextResearch(research.catalog.expansion,9),{price:10000,durationMs:36000000});
+    sql.prepare("UPDATE alliance_treasury SET resources=? WHERE alliance_id=?").run('{"Iron":15000}',id);
+    const job=game.upgradeAllianceBonus(leader,"expansion");
+    assert.equal(job.economy.researchJob.endsAt,now+3600000);
+    assert.equal(job.economy.treasury.Iron,14000);
+    assert.match(game.respondToAllianceInvite(invitee,id,true).error,/at capacity/);
+    now=job.economy.researchJob.endsAt;
+    assert.equal(game.allianceState(leader).alliance.capacity,11);
+    assert.equal(game.respondToAllianceInvite(invitee,id,true).message,"Invitation accepted.");
+    assert.match(game.allianceApplication(leader,applicant,true).error,/at capacity/);
+    assert.equal(game.allianceState(leader).members.length,11);
+  }finally{
+    Date.now=clock;
+    sql.close();
+    game.close();
+    rmSync(folder,{recursive:true,force:true});
+  }
+});
