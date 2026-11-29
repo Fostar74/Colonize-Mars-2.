@@ -1,4 +1,6 @@
 const labelsBg = {
+  "Confirm the recall of all gathering armies first.": "Първо потвърди връщането на всички армии от добива.",
+  "Only the alliance leader or co-leader can recall all gathering armies.": "Само лидерът или заместник-лидерът може да върне всички армии от добива.",
   "Run a battle simulation": "Проведи бойна симулация",
   "Use a gaming username with 3–24 characters and no @ sign.": "Използвайте игрово име от 3 до 24 знака без @.",
   "This account is not eligible to change its username.": "Този акаунт няма право на промяна на потребителското име.",

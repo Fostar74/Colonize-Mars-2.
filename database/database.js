@@ -3992,6 +3992,12 @@ Rewards are distributed per participating player, not once per alliance. / На�
     return { missions, resources:current.resources };
   }
 
+  claimableTutorialRewards(userId) {
+    const tutorial=this.getTutorial(userId);
+    return tutorial?.missions.filter(mission=>mission.unlocked&&mission.available&&mission.completed&&!mission.claimed)
+      .map(mission=>mission.id) || [];
+  }
+
   claimTutorialMission(userId, missionId) {
     return db.transaction(() => {
       const tutorial = this.getTutorial(userId);
@@ -4261,7 +4267,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
 
   getAllianceMine(userId, includeMap=false) {
     this.settleAllianceMines();
-    const member = db.prepare(`SELECT a.id,a.leader_id FROM alliance_members m
+    const member = db.prepare(`SELECT a.id,a.leader_id,m.role FROM alliance_members m
       JOIN alliances a ON a.id=m.alliance_id WHERE m.user_id=?`).get(userId);
     const mine = member && db.prepare("SELECT * FROM alliance_mines WHERE alliance_id=? AND status<>'closed'").get(member.id);
     const contributions = member ? db.prepare(`SELECT u.id,u.username,SUM(m.work)/${hour}.0 AS points
@@ -4281,6 +4287,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       active: mine ? {...mine, constructionPoints:mine.work/hour, arrivedPopulation,incomingBuilders,measuredAt:now} : null,
       isMember: Boolean(member),
       canPlace: !!member && member.leader_id===userId && !mine,
+      canRecallAll: mine?.status==="gathering" && ["Leader","Co-Leader"].includes(member?.role),
       march,
       contributions,
       constructionGoal: constructionTarget/hour,
@@ -4368,8 +4375,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
         .run(JSON.stringify(current.resources),march.user_id);
       db.prepare(`INSERT INTO resource_gathering_reports(user_id,mine_id,resource,amount,units,returned_at,reason,x,y,source)
         VALUES (?,?,?,?,?,?,?,?,?,'alliance')`).run(march.user_id,mine.id,mine.resource,march.gathered,march.units,now,reason,mine.x,mine.y);
-      db.prepare("INSERT INTO player_notifications(recipient_id,kind,alliance_name,created_at) VALUES (?,'gathering_return',?,?)")
-        .run(march.user_id,mine.resource+" · "+march.gathered,now);
+      db.prepare("INSERT INTO player_notifications(recipient_id,kind,alliance_name,created_at) VALUES (?,?,?,?)")
+        .run(march.user_id,reason==="alliance_recall"?"alliance_mine_recalled":"gathering_return",mine.resource+" · "+march.gathered,now);
     }
   }
 
@@ -4424,6 +4431,24 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const mine = db.prepare("SELECT * FROM alliance_mines WHERE id=?").get(march.mine_id);
       this.returnAllianceMineMarch(mine,march,"recalled",now);
       return {success:true};
+    }).immediate();
+  }
+
+  recallAllAllianceMineArmies(userId,mineId,confirmed) {
+    if(confirmed!==true)return {error:"Confirm the recall of all gathering armies first.",status:400};
+    if(!Number.isSafeInteger(mineId)||mineId<1)return {error:"Choose an alliance mine.",status:400};
+    return db.transaction(()=>{
+      const member=db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
+      if(!["Leader","Co-Leader"].includes(member?.role))
+        return {error:"Only the alliance leader or co-leader can recall all gathering armies.",status:403};
+      const mine=db.prepare("SELECT * FROM alliance_mines WHERE id=? AND alliance_id=?").get(mineId,member.alliance_id);
+      if(!mine)return {error:"This alliance mine is unavailable for that mission.",status:404};
+      const now=Date.now();
+      this.settleAllianceMines(now);
+      const marches=db.prepare(`SELECT * FROM alliance_mine_marches WHERE mine_id=? AND mode='gathering'
+        AND returned_at IS NULL AND arrives_at<=? AND COALESCE(gathering_started_at,arrives_at)<=? ORDER BY id`).all(mine.id,now,now);
+      for(const march of marches)this.returnAllianceMineMarch(mine,march,"alliance_recall",now);
+      return {success:true,recalled:marches.length};
     }).immediate();
   }
 
