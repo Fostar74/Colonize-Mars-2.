@@ -1,3 +1,5 @@
+import BattleArmySummary from "./BattleArmySummary";
+import AlienDefenseDetails from "./AlienDefenseDetails";
 import BattleReportHeader from "./BattleReportHeader";
 import React, {useState} from "react";
 import {useLanguage} from "../language";
@@ -25,6 +27,6 @@ export default function SharedBattleReport({messageId,api}) {
     <summary>{t("Full report","Пълен доклад")}</summary>
     {state?.loading&&<p role="status">{t("Loading report…","Зареждане на доклада…")}</p>}
     {state?.error&&<p role="alert">{t("Report unavailable.","Докладът не е наличен.")}</p>}
-    {state?.result&&<><BattleReportHeader result={state.result} /><BattleKnights knights={state.result.knights} /><BattleReplay result={state.result} /></>}
+    {state?.result&&<><BattleReportHeader result={state.result} /><AlienDefenseDetails defense={state.result.alienDefense} /><BattleKnights knights={state.result.knights} alienUnitNames={state.result.alienDefense?.unitNames} />{state.result.alienDefense&&<BattleArmySummary result={state.result} />}<BattleReplay result={state.result} /></>}
   </details>;
 }

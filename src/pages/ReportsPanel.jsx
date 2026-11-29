@@ -1,3 +1,4 @@
+import AlienDefenseDetails from "../shared/AlienDefenseDetails";
 import BattleArmySummary from "../shared/BattleArmySummary";
 import BattleReportHeader from "../shared/BattleReportHeader";
 import BattleReplay from "../shared/BattleReplay";
@@ -19,7 +20,7 @@ function FullBattleReport({result}) {
   const [open,setOpen]=useState(false);
   return <details onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>{t("Full report","Пълен доклад")}</summary>
-    {open&&<><BattleReportHeader result={result} /><BattleKnights knights={result.knights} /><BattleReplay result={result.replay||result} /></>}
+    {open&&<><BattleReportHeader result={result} /><AlienDefenseDetails defense={result.alienDefense} /><BattleKnights knights={result.knights} alienUnitNames={result.alienDefense?.unitNames} /><BattleReplay result={result.replay||result} /></>}
   </details>;
 }
 
@@ -179,7 +180,8 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     {Number(m.result.greenCrystals)>0&&<p>🎁 💚 {t("Green crystals","Зелени кристали")}: {Number(m.result.greenCrystals).toLocaleString(locale)}</p>}
     {Number(m.result.redCrystals)>0&&<p>🎁 🔴 {t("Red crystals","Червени кристали")}: {Number(m.result.redCrystals).toLocaleString(locale)}</p>}
     {m.result.wounded&&Object.keys(m.result.wounded).length>0&&<p>{t("Sent to hospital (30%)","Изпратени в болницата (30%)")}: {list(m.result.wounded)}</p>}
-    <DesertionReport report={m.result.report} />
+    {m.result.alienDefense&&<BattleArmySummary result={m.result} />}
+    <DesertionReport report={m.result.report} unitNames={m.result.alienDefense?.unitNames} />
     <div className="battle-report-actions"><FullBattleReport result={m.result} />{shareControls("alien",m.id)}</div>
     {army(t("Starting army","Начална армия"),m.units)}{army(t("Losses","Загуби"),diff(m.units,m.result.survivors||{}))}{army(t("Survivors","Оцелели"),m.result.survivors||{})}
   </article>;

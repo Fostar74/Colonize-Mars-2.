@@ -1,3 +1,4 @@
+import AlienDefenseDetails from "./AlienDefenseDetails";
 import React from "react";
 import {fireEvent,render,screen} from "@testing-library/react";
 import {LanguageProvider} from "../language";
@@ -23,3 +24,39 @@ test.each([
   fireEvent.click(screen.getByRole("button",{name:analysis}));
   expect(screen.getByRole("list")).toBeTruthy();
 });
+
+test.each([
+  ["en","Xeno Trooper","Explorer Trooper","Inferno Knight","Military upgrades","Neural Command"],
+  ["bg","Ксеновойник","Войник изследовател","Рицар Инферно","Военни подобрения","Невронно командване"],
+])("localizes the recorded Alien Base defense independently from the attacking unit in %s",
+  (language,alien,human,knight,upgrades,protocol) => {
+    localStorage.setItem("colonize-mars-language",language);
+    const unit="Explorer Trooper";
+    const group={id:0,unit,row:1,column:0,count:100};
+    const defense={
+      unitNames:{[unit]:["Xeno Trooper","Ксеновойник"]},
+      military:{Ground:{attack:11,defense:11}},
+      protocolTiers:{"Battle Command":3},
+      effectiveProtocols:{desertion:6},
+    };
+    const equipment={WEAPON:{slot:"WEAPON",rarity:"Epic",level:20,stars:4,effects:[{kind:"enemyUnitAttack",target:unit,value:10}]}};
+    const round={
+      round:1,start:[[group],[group]],losses:[{},{}],protocols:[[],[]],
+      events:[{sourceGroup:0,targetGroup:0,sourceSide:1,targetSide:0,unit,target:unit,units:100,appliedDamage:300,targetLoss:0}],
+    };
+    const {container}=render(<LanguageProvider>
+      <AlienDefenseDetails defense={defense} />
+      <BattleReplay result={{traceVersion:1,report:[round],alienDefense:defense}} />
+      <BattleKnights knights={{defender:{kind:"alien-inferno",level:20,equipped:equipment}}} alienUnitNames={defense.unitNames} />
+    </LanguageProvider>);
+    const boards=container.querySelectorAll(".battle-replay-grid");
+    expect(boards[0].textContent).toContain(human);
+    expect(boards[1].textContent).toContain(alien);
+    expect(screen.getByText(upgrades)).toBeTruthy();
+    expect(screen.getByText(new RegExp(protocol))).toBeTruthy();
+    expect(screen.getByText(new RegExp(knight))).toBeTruthy();
+    expect(container.querySelector(".battle-knight-slot.rarity-epic").textContent).toContain("★★★★");
+    fireEvent.click(container.querySelector(".battle-replay button"));
+    expect(container.querySelector(".battle-replay ol").textContent).toContain(alien);
+  }
+);

@@ -1,0 +1,166 @@
+const assert = require("node:assert/strict");
+const {test} = require("node:test");
+const {mkdtempSync,rmSync} = require("node:fs");
+const {tmpdir} = require("node:os");
+const {join} = require("node:path");
+const {levels,unitNames,generateDefense,defenseFormation} = require("../database/alienBaseCombat");
+const {profileFor,unitCombatStats,unitUpgradeMaxLevel} = require("../src/shared/unitProfiles");
+const {equipmentCombatBonuses,valueForEffect} = require("../src/shared/cyberKnightEquipment");
+const {fight,alienTypes} = require("../shared/combatEngine");
+
+test("all twenty bases generate inclusive garrisons and legal formation cells", () => {
+  assert.equal(Object.keys(levels).length,20);
+  for (const [key,config] of Object.entries(levels)) {
+    const level = Number(key);
+    for (const roll of [(min,max)=>min,(min,max)=>max-1]) {
+      const {army,knight} = generateDefense(level,roll);
+      const expected = Object.fromEntries(Object.entries(config.ranges).map(([unit,[min,max]]) => [unit,roll(min,max+1)]));
+      if (level===20) expected["Alien Overlord"] = 1;
+      assert.deepEqual(army,expected);
+      assert.ok(!["AI General","Gene Warrior","Nobleman"].some(unit=>unit in army));
+      const formation = defenseFormation(army);
+      const cells = new Set();
+      for (const {unit,row,column,count} of formation) {
+        assert.equal(count,army[unit]);
+        const range = profileFor(unit)?.range ?? alienTypes[unit].range;
+        assert.ok(row>=1 && row<=4 && row<=range);
+        if (range===1) assert.equal(row,1);
+        assert.ok(Number.isInteger(column) && column>=0 && column<7);
+        const cell = row+":"+column;
+        assert.ok(!cells.has(cell));
+        cells.add(cell);
+      }
+      if (level<15) assert.equal(knight,false);
+      else {
+        assert.equal(knight.kind,"alien-inferno");
+        assert.equal(knight.level,level);
+        assert.deepEqual(Object.keys(knight.equipped).sort(),["ARMOR","BOOTS","GLOVES","HELMET","SHIELD","WEAPON"]);
+        for (const [slot,item] of Object.entries(knight.equipped)) {
+          assert.equal(item.rarity,level===20?"Epic":"Rare");
+          assert.equal(item.level,level);
+          assert.equal(item.stars,level===20?4:3);
+          assert.equal(new Set(item.effects.map(effect=>effect.target)).size,item.stars);
+          for (const effect of item.effects) assert.equal(effect.value,valueForEffect(slot,effect.target,level));
+        }
+      }
+    }
+  }
+  assert.deepEqual(unitNames["Explorer Trooper"],["Xeno Trooper","Ксеновойник"]);
+  assert.deepEqual(unitNames.Railgunner,["Spore Archer","Споров стрелец"]);
+  assert.deepEqual(unitNames["Hoverbike Rider"],["Plasma Stalker","Плазмен преследвач"]);
+  assert.deepEqual(unitNames["Alien Overlord"],["Alien Overlord","Извънземен владетел"]);
+  assert.equal(Object.keys(unitNames).length,16);
+  assert.deepEqual(levels[9].military,{});
+  assert.deepEqual(levels[20].military.Ground,{attack:11,defense:11});
+  assert.deepEqual(levels[20].unitUpgrades.Railgunner,{attack:10,defense:11});
+  assert.equal(unitUpgradeMaxLevel("Explorer Trooper","attack"),10);
+});
+
+test("canonical weapons and shields affect the correct side using flat per-unit amounts", () => {
+  const unit = "Explorer Trooper";
+  const player = {[unit]:10}, alien = {[unit]:20};
+  const gear = (attack,health) => equipmentCombatBonuses({
+    WEAPON:{effects:[{kind:"enemyUnitAttack",target:unit,value:attack}]},
+    SHIELD:{effects:[{kind:"enemyUnitHealth",target:unit,value:health}]},
+  });
+  const result = fight(player,alien,null,gear(20,20),{
+    alienBaseDefense:true,defenderFormation:defenseFormation(alien),defenderBonuses:gear(10,10),
+    trace:true,maxRounds:1,random:()=>0,
+  });
+  const hits = result.report[0].events.filter(event=>event.targetGroup!=null);
+  assert.deepEqual(hits.map(({sourceSide,baseDamage,kills})=>[sourceSide,baseDamage,kills]),[
+    [0,10*(80-10),14], [1,20*(80-20),10],
+  ]);
+});
+
+test("NPC attack and defense use level 11 while an identical attacking unit uses its own levels", () => {
+  const unit = "Explorer Trooper";
+  const player = {[unit]:10}, alien = {[unit]:30};
+  const upgrades = levels[20].unitUpgrades[unit];
+  const result = fight(player,alien,null,{},{
+    alienBaseDefense:true,defenderFormation:defenseFormation(alien),defenderBonuses:{unitUpgrades:{[unit]:upgrades}},
+    trace:true,maxRounds:1,random:()=>0,
+  });
+  const stats = unitCombatStats(unit,upgrades);
+  const events = result.report[0].events.filter(event=>event.targetGroup!=null);
+  assert.equal(events[0].baseDamage,800);
+  assert.equal(events[0].kills,Math.floor(800/stats.health));
+  assert.equal(events[1].baseDamage,30*stats.attack.infantry);
+  assert.ok(stats.attack.infantry>unitCombatStats(unit,{attack:10}).attack.infantry);
+  assert.ok(stats.health>unitCombatStats(unit,{defense:10}).health);
+});
+
+test("Alien Base snapshots are stable across campaign reads, reconnaissance and permanent reports", () => {
+  const work=mkdtempSync(join(tmpdir(),"alien-base-combat-"));
+  process.env.DATABASE_PATH=join(work,"game.sqlite");
+  const game=new(require("../database/database"))();
+  const sql=new(require("better-sqlite3"))(process.env.DATABASE_PATH);
+  try {
+    const user=game.createUser("alien-test@example.test","AlienTest","fixture").userId;
+    const reader=game.createUser("alien-reader@example.test","AlienReader","fixture").userId;
+    game.runtime(user);
+    const before=game.getAlienCampaign(user);
+    assert.deepEqual(game.getAlienCampaign(user).garrisons,before.garrisons);
+    assert.equal(sql.prepare("SELECT count(*) AS n FROM alien_base_defenses").get().n,20);
+    const now=Date.now();
+    const scout=sql.prepare("INSERT INTO scout_missions(user_id,level,quantity,origin,target,launched_at,arrives_at,returns_at) VALUES (?,20,1,'{}','{}',?,?,?)")
+      .run(user,now-5,now-1,now+60000);
+    game.settleScoutMissions(user,now,{});
+    const reconnaissance=game.getAlienCampaign(user).scoutMissions.find(m=>m.id===scout.lastInsertRowid);
+    assert.deepEqual(reconnaissance.report,before.garrisons[20]);
+    assert.deepEqual(reconnaissance.unitNames,unitNames);
+
+    const defense=game.getAlienDefense(20);
+    const gear=equipmentCombatBonuses(defense.knight.equipped);
+    const battle=game.fightAlienBase(user,20,{"Explorer Trooper":1000},null,{});
+    const protocols=battle.alienDefense.effectiveProtocols;
+    assert.equal(protocols.desertion,6+(gear.protocolBoosts["Battle Command"]?.value||0));
+    assert.equal(protocols.rangedAttack,60+(gear.protocolBoosts["Precision Fire"]?.value||0));
+    assert.equal(protocols.revive,15);
+    assert.equal(protocols.dodge,15);
+    assert.deepEqual(battle.report[0].protocols[1][0].values,protocols);
+    assert.ok(battle.report[0].events.some(event=>event.side==="attacker"&&event.deserted>0));
+    const counter=game.fightAlienBase(user,20,{"Explorer Trooper":1000},null,{
+      GLOVES:{effects:[{kind:"enemyProtocol",target:"Battle Command",value:2}]},
+    });
+    assert.equal(counter.alienDefense.effectiveProtocols.desertion,protocols.desertion-2);
+
+    sql.prepare("INSERT INTO alien_campaign(user_id,highest_defeated) VALUES (?,19)").run(user);
+    const setArmy=sql.prepare("UPDATE game_runtime SET army=? WHERE user_id=?");
+    const setDefense=sql.prepare("UPDATE alien_base_defenses SET snapshot=? WHERE level=?");
+    const report=sql.prepare("SELECT result FROM alien_missions WHERE id=?");
+    for (const level of [9,20]) {
+      const fixture=game.getAlienDefense(level);
+      // Force a victory with isolated data to exercise the production reward path.
+      fixture.army=level===20?{"Alien Overlord":1}:{"Explorer Trooper":1};
+      setDefense.run(JSON.stringify(fixture),level);
+      setArmy.run('{"Railgunner":50000}',user);
+      const march=game.attackAlienBase(user,level,{Railgunner:50000},[{unit:"Railgunner",count:50000,row:1}],true);
+      assert.ok(march.missionId,march.error);
+      const raw=report.get(march.missionId).result, stored=JSON.parse(raw);
+      assert.equal(stored.victory,true);
+      assert.deepEqual(stored.knights.defender,fixture.knight);
+      assert.deepEqual(stored.alienDefense.unitNames,unitNames);
+      assert.equal(stored.xpEarned,level*1000);
+      assert.equal(stored.equipmentReward.level,1);
+      assert.equal(stored.equipmentReward.rarity,"Common");
+      assert.equal(stored.equipmentReward.stars,level===20?5:3);
+      assert.equal(level===20?stored.redCrystals:stored.greenCrystals,1);
+      setDefense.run(JSON.stringify(generateDefense(level)),level);
+      assert.ok(game.shareBattleReport(user,"alien",march.missionId,"private","AlienReader").success);
+      const message=game.listMessages(reader,"private").messages[0];
+      const shared=game.getSharedBattleReport(reader,message.id);
+      assert.deepEqual(shared.alienDefense,stored.alienDefense);
+      assert.deepEqual(shared.knights,stored.knights);
+      assert.equal(report.get(march.missionId).result,raw);
+    }
+    const old=JSON.stringify({victory:false,knights:{defender:false},defenderSurvivors:{"Alien Infantry":10}});
+    const historical=sql.prepare("INSERT INTO alien_missions(user_id,level,army,launched_at,arrives_at,resolved_at,result) VALUES (?,1,'{}',0,0,0,?)").run(user,old);
+    game.getAlienCampaign(user);
+    assert.equal(report.get(historical.lastInsertRowid).result,old);
+  } finally {
+    sql.close();
+    game.close();
+    rmSync(work,{recursive:true,force:true});
+  }
+});

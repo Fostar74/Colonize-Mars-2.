@@ -4,6 +4,7 @@ const {applyDesertion}=require("./neuralCommand");
 const {trackVolleys,creditedKills}=require("./combatCasualties");
 const {categories,specialUnitCombatBonuses,defenseGridLevels}=require("../src/shared/unitEconomy");
 const {profileFor,unitCombatStats}=require("../src/shared/unitProfiles");
+const {units:alienBaseUnits,overlord}=require("../src/shared/alienBaseCombatConfig");
 const playerTypes=Object.fromEntries(Object.entries(categories).flatMap(([category,names])=>names.map((name,index)=>[name,{category:category==="Ground"||category==="Elite"?"infantry":category==="Ranged"?"ranged":category==="Mobile"?"mobile":"artillery",hp:category==="Ground"?90+index*30:category==="Ranged"?65+index*10:category==="Mobile"?180+index*80:category==="Elite"?350+index*100:120+index*50,attack:category==="Ground"?20+index*7:category==="Ranged"?35+index*12:category==="Mobile"?50+index*18:category==="Elite"?90+index*25:55+index*20,range:category==="Ground"?1:category==="Elite"?2:category==="Mobile"?1:category==="Ranged"?4:5}])));
 for(const name of Object.keys(playerTypes)){
   if(!profileFor(name))continue;
@@ -21,6 +22,10 @@ const alienTypes={
 "Praetorian Guard":{category:"infantry",hp:420,attack:105,range:1},
 "Alien Overlord":{category:"infantry",hp:2500,attack:400,range:2}
 };
+const alienBaseTypes=Object.fromEntries(Object.values(alienBaseUnits).map(([unit])=>[unit,playerTypes[unit]]));
+alienBaseTypes[overlord.unit]=alienTypes[overlord.unit];
+
+const maxDodgePercent=15, maxRevivePercent=15;
 const phase={artillery:0,ranged:1,mobile:2,infantry:3};
 const phaseOf = group => group.unit==="Mech Walker" ? phase.ranged : phase[group.category];
 
@@ -52,11 +57,12 @@ function createGroups(army,types,formation){
 function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
   const random=options.random || Math.random;
   const defenderIsPlayer=options.playerDefense===true;
+  const alienBaseDefense=options.alienBaseDefense===true;
   const attackerIsAlien=options.attackerIsAlien===true;
   const playerSide=attackerIsAlien?1:0;
   const sides=[
     createGroups(attackerArmy,attackerIsAlien?alienTypes:playerTypes,formation),
-    createGroups(defenderArmy,defenderIsPlayer?playerTypes:alienTypes,defenderIsPlayer?options.defenderFormation:null)
+    createGroups(defenderArmy,alienBaseDefense?alienBaseTypes:defenderIsPlayer?playerTypes:alienTypes,defenderIsPlayer||alienBaseDefense?options.defenderFormation:null)
   ];
   for(const contingent of options.defenderContingents||[]){
     sides[1].push(...createGroups(contingent.army,playerTypes,contingent.formation)
@@ -79,18 +85,18 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
       row.add(column);
     }
   }
-  const playerBonusesForSide=side=>side===playerSide?bonuses:(defenderIsPlayer&&side===1?options.defenderBonuses||null:null);
-  const bonusesForGroup=(side,group)=>group.contingent?.bonuses||playerBonusesForSide(side);
+  const bonusesForSide=side=>side===playerSide?bonuses:((defenderIsPlayer||alienBaseDefense)&&side===1?options.defenderBonuses||null:null);
+  const bonusesForGroup=(side,group)=>group.contingent?.bonuses||bonusesForSide(side);
   // Each side's deployed special units provide their bonuses for the entire battle.
   const specialBonuses = [
     specialUnitCombatBonuses(attackerIsAlien ? null : attackerArmy),
     specialUnitCombatBonuses(defenderIsPlayer ? defenderArmy : null)
   ];
-  // Apply unit-specific upgrades and equipment to player units, and enemy debuffs to the opposing side.
+  // Apply each owner’s upgrades and equipment, including opposing equipment debuffs.
   for(let side=0;side<2;side++)for(const group of sides[side]){
     const ownerBonuses=bonusesForGroup(side,group)||{};
     const enemyBonuses=side===playerSide?(options.defenderBonuses||{}):bonuses;
-    const upgrades=group.contingent?ownerBonuses.unitUpgrades?.[group.unit]:side===playerSide?bonuses.unitUpgrades?.[group.unit]:(options.defenderUnitUpgrades||options.defenderBonuses?.unitUpgrades||bonuses.unitUpgrades)?.[group.unit];
+    const upgrades=group.contingent?ownerBonuses.unitUpgrades?.[group.unit]:side===playerSide?bonuses.unitUpgrades?.[group.unit]:alienBaseDefense?ownerBonuses.unitUpgrades?.[group.unit]:(options.defenderUnitUpgrades||options.defenderBonuses?.unitUpgrades||bonuses.unitUpgrades)?.[group.unit];
     if(profileFor(group.unit)){const stats=unitCombatStats(group.unit,upgrades||{});group.hp=stats.health;group.attackVs=stats.attack;group.wallAttack=stats.wallAttack;}
     const categoryBonus=group.category==="ranged"?ownerBonuses.rangedAttack:group.category==="infantry"?ownerBonuses.infantryAttack:group.category==="mobile"?ownerBonuses.mobileAttack:group.category==="artillery"?ownerBonuses.artilleryAttack:0;
     const research=ownerBonuses.unitResearch?.[group.unit]||options.defenderUnitResearch?.[group.unit];
@@ -138,9 +144,9 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
       round.protocols=traceEffects();
       round.losses=[{},{}];
     }
-    applyDesertion(sides,(side,group)=>group.contingent ? group.contingent.bonuses : playerBonusesForSide(side),round.events);
+    applyDesertion(sides,(side,group)=>group.contingent ? group.contingent.bonuses : bonusesForSide(side),round.events);
     for(const group of sides[0])group.roundStartCount=group.count;
-    for(const group of sides[1])if(group.contingent)group.roundStartCount=group.count;
+    for(const group of sides[1])if(group.contingent||alienBaseDefense)group.roundStartCount=group.count;
     const pick = targets => {
       if(!targets.length)return null;
       const targetIndex=Math.floor(random()*targets.length);
@@ -153,7 +159,7 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
       const fireAtTroops = (side,group,count,choice,turret=false) => {
         const {target,targetIndex,eligibleTargets}=choice;
         const damage=turret?gridStats.attack:count*(group.attackVs?.[target.category]??group.attack*effectiveness[group.category][target.category]);
-        const dodgeMax=Math.max(0,Math.min(15,Number(bonusesForGroup(1-side,target)?.dodge)||0));
+        const dodgeMax=Math.max(0,Math.min(maxDodgePercent,Number(bonusesForGroup(1-side,target)?.dodge)||0));
         const minimum=Math.max(0,dodgeMax-5);
         const evadedPercent=dodgeMax>0?minimum+Math.floor(random()*(dodgeMax-minimum+1)):0;
         const appliedDamage=damage*(1-evadedPercent/100);
@@ -230,7 +236,7 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
     // at the original deployed group size. Fractions accumulate per group.
     for(let side=0;side<2;side++){
       for(const group of sides[side]){
-        const reviveRate=Math.max(0,Math.min(0.15,(Number(bonusesForGroup(side,group)?.revive)||0)/100));
+        const reviveRate=Math.max(0,Math.min(maxRevivePercent/100,(Number(bonusesForGroup(side,group)?.revive)||0)/100));
         if(!reviveRate)continue;
         const eligible=group.original-(group.deserted||0);
         const missing=eligible-group.count;
@@ -270,4 +276,4 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
     ...(options.defenderContingents?{contingentSurvivors}:{}),
   };
 }
-module.exports={fight,playerTypes,alienTypes};
+module.exports={fight,playerTypes,alienTypes,maxDodgePercent,maxRevivePercent};

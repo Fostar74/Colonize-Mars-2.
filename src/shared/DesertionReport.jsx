@@ -1,9 +1,10 @@
+import {alienUnitLabel} from "./alienDisplay";
 import React from "react";
 import {useLanguage} from "../language";
 import {battleEventText} from "./localizedMessages";
 
-export default function DesertionReport({report}) {
-  const {label, t} = useLanguage();
+export default function DesertionReport({report,unitNames}) {
+  const {label, t, language} = useLanguage();
   const rounds = (report || []).flatMap(({round,events}) => {
     const desertions = events.filter(event => event.deserted > 0);
     return desertions.length ? [{round,desertions}] : [];
@@ -14,7 +15,7 @@ export default function DesertionReport({report}) {
     {rounds.map(({round,desertions}) => <div key={round}>
       <strong>{t("Round","Рунд")} {round}</strong>
       <ul>{desertions.map(event => <li key={event.side+":"+event.contingentId+":"+event.unit}>
-        {battleEventText(event,label,t)}
+        {battleEventText(event,label,t,(side,unit)=>alienUnitLabel(unit,side===1?unitNames:null,language,label))}
       </li>)}</ul>
     </div>)}
   </details>;

@@ -20,6 +20,7 @@ const {unitUpgradeMaxLevel,armyPopulation,unitCombatStats} = require("../src/sha
 const research = require("../src/shared/allianceResearch");
 const craftingCosts = require("../src/shared/craftingCosts");
 const alienBases = require("../src/shared/alienBases");
+const alienBaseCombat = require("./alienBaseCombat");
 const {rarityByStars,rarityBonusPercent,rarityUnlockLevel,starsForAlienMission,rollEquipmentBonuses,normalizeEquipmentItem,equipmentCombatBonuses} = require("../src/shared/cyberKnightEquipment");
 const spaceStations = require("../src/shared/spaceStations");
 const {units: formationUnits, marchLimit, defaultFormation, normalizeFormation} = require("../src/shared/formations");
@@ -54,6 +55,16 @@ const db = new Database(dbPath);
 db.pragma("busy_timeout = 5000");
 db.pragma("foreign_keys = ON");
 db.pragma("journal_mode = WAL");
+
+function equippedProtocolValue(base,name,own,opponent) {
+  const added=Number(own.protocolBoosts?.[name]?.value)||0;
+  const removed=Number(opponent.enemyProtocolDebuffs?.[name]?.value)||0;
+  return Math.max(0,Math.min(100,base+added-removed));
+}
+
+function combatProtocolBonuses(value) {
+  return {rangedAttack:value("Precision Fire"),allHealth:value("Reinforced Armor"),infantryAttack:value("Infantry Command"),infantryHealth:value("Infantry Command"),desertion:value("Battle Command"),dodge:value("Evasion Protocol"),revive:value("Combat Recovery"),mobileAttack:value("Mobile Warfare"),artilleryAttack:value("Heavy Artillery")};
+}
 
 function writeTradeNotification(tradeId,senderId,recipientId,senderName,resources,sentAt){
   const keys=["Gold","Iron","Water","Solar"];
@@ -199,6 +210,9 @@ function initializeDatabase() {
     db.exec("CREATE TABLE IF NOT EXISTS daily_login_claims (user_id INTEGER NOT NULL REFERENCES users(id), day INTEGER NOT NULL CHECK(day BETWEEN 1 AND 30), claimed_date TEXT NOT NULL, claimed_at DATETIME DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id, day), UNIQUE(user_id, claimed_date))");
     db.exec("CREATE TABLE IF NOT EXISTS inventory_reserves (user_id INTEGER PRIMARY KEY REFERENCES users(id), resources TEXT NOT NULL, army TEXT NOT NULL, items TEXT NOT NULL DEFAULT '{}')");
     if (!db.prepare("PRAGMA table_info(inventory_reserves)").all().some(column => column.name === "items")) db.exec("ALTER TABLE inventory_reserves ADD COLUMN items TEXT NOT NULL DEFAULT '{}'");
+    db.exec(`CREATE TABLE IF NOT EXISTS alien_base_defenses (
+      level INTEGER PRIMARY KEY CHECK(level BETWEEN 1 AND 20), snapshot TEXT NOT NULL
+    )`);
     db.exec("CREATE TABLE IF NOT EXISTS alien_missions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), level INTEGER NOT NULL, army TEXT NOT NULL, launched_at INTEGER NOT NULL, arrives_at INTEGER NOT NULL, resolved_at INTEGER, result TEXT)");
     db.exec(`CREATE TABLE IF NOT EXISTS battle_simulations (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1118,12 +1132,10 @@ class DatabaseManager {
   }
   equipmentBonuses(userId){return equipmentCombatBonuses(this.getUserEquipment(userId)?.equippedItems||{});}
   protocolBonusWithEquipment(userId,name,own={},opponent={}){
-    const added=Number(own.protocolBoosts?.[name]?.value)||0,removed=Number(opponent.enemyProtocolDebuffs?.[name]?.value)||0;
-    return Math.max(0,Math.min(100,this.protocolBonus(userId,name)+added-removed));
+    return equippedProtocolValue(this.protocolBonus(userId,name),name,own,opponent);
   }
   protocolCombatBonuses(userId,own={},opponent={}){
-    const value=name=>this.protocolBonusWithEquipment(userId,name,own,opponent);
-    return {rangedAttack:value("Precision Fire"),allHealth:value("Reinforced Armor"),infantryAttack:value("Infantry Command"),infantryHealth:value("Infantry Command"),desertion:value("Battle Command"),dodge:value("Evasion Protocol"),revive:value("Combat Recovery"),mobileAttack:value("Mobile Warfare"),artilleryAttack:value("Heavy Artillery")};
+    return combatProtocolBonuses(name=>this.protocolBonusWithEquipment(userId,name,own,opponent));
   }
   talentCatalog(){
     return [
@@ -1291,7 +1303,7 @@ class DatabaseManager {
       const recipient=scope==="private"?this.findUserByUsername(String(recipientName||"").trim()):null;
       if(scope==="private"&&(!recipient||recipient.id===userId))return {error:"Select an existing player."};
       let body="", attachment=null;
-      const formatArmy=army=>Object.entries(army||{}).filter(([,n])=>Number(n)>0).map(([name,n])=>name+": "+Number(n).toLocaleString()).join(", ")||"0";
+      const formatArmy=(army,names)=>Object.entries(army||{}).filter(([,n])=>Number(n)>0).map(([name,n])=>(names?.[name]?.join(" / ")||name)+": "+Number(n).toLocaleString()).join(", ")||"0";
       if(reportType==="player"){
         const row=db.prepare("SELECT * FROM player_missions WHERE id=? AND resolved_at IS NOT NULL AND (attacker_id=? OR defender_id=?)").get(reportId,userId,userId);
         if(!row)return {error:"Battle report not found."};
@@ -1316,7 +1328,7 @@ class DatabaseManager {
           +"\n"+(result.victory?"Victory / Победа":"Defeat / Поражение")+" · Rounds / Рундове: "+(result.rounds??0)
           +"\nAttackers / Нападатели: "+formatArmy(data.units)
           +"\nAttacker survivors / Оцелели нападатели: "+formatArmy(result.survivors)
-          +"\nDefender survivors / Оцелели защитници: "+formatArmy(result.defenderSurvivors);
+          +"\nDefender survivors / Оцелели защитници: "+formatArmy(result.defenderSurvivors,result.alienDefense?.unitNames);
       }else{
         const row=db.prepare("SELECT * FROM player_scout_missions WHERE id=? AND user_id=? AND report IS NOT NULL").get(reportId,userId);
         if(!row)return {error:"Espionage report not found."};
@@ -1356,7 +1368,8 @@ class DatabaseManager {
     return {
       knights:result.knights??null,traceVersion:result.traceVersion,report:result.traceVersion?result.report:[],
       participants:result.participants,combatXp:result.combatXp,xpEarned:result.xpEarned,
-      victory:result.victory,loot:result.loot
+      victory:result.victory,loot:result.loot,alienDefense:result.alienDefense,
+      ...(result.alienDefense?{survivors:result.survivors,defenderSurvivors:result.defenderSurvivors}:{})
     };
   }
 
@@ -1956,6 +1969,59 @@ class DatabaseManager {
   }
 
   getAlienArmy(level) {
+    return this.getAlienDefense(level)?.army ?? null;
+  }
+
+  getAlienDefense(level) {
+    if (!Number.isInteger(level) || !alienBaseCombat.levels[level]) return null;
+    const select=db.prepare("SELECT snapshot FROM alien_base_defenses WHERE level=?");
+    let row=select.get(level);
+    if (!row) {
+      db.prepare("INSERT OR IGNORE INTO alien_base_defenses(level,snapshot) VALUES (?,?)")
+        .run(level,JSON.stringify(alienBaseCombat.generateDefense(level)));
+      row=select.get(level);
+    }
+    return JSON.parse(row.snapshot);
+  }
+
+  alienDefenseDetails(level,knight,attackerGear={}) {
+    const {military,unitUpgrades,protocolTiers}=alienBaseCombat.levels[level];
+    const gear=equipmentCombatBonuses(knight?.equipped);
+    const catalog=new Map(this.talentCatalog().map(({name,values})=>[name,values]));
+    const effectiveProtocols=knight ? combatProtocolBonuses(name=>
+      equippedProtocolValue(catalog.get(name)?.[(protocolTiers[name]||0)-1]||0,name,gear,attackerGear)
+    ) : {};
+    if(knight){
+      const {maxDodgePercent,maxRevivePercent}=require("../shared/combatEngine");
+      effectiveProtocols.dodge=Math.min(maxDodgePercent,effectiveProtocols.dodge);
+      effectiveProtocols.revive=Math.min(maxRevivePercent,effectiveProtocols.revive);
+    }
+    return {gear,unitUpgrades,snapshot:{unitNames:alienBaseCombat.unitNames,military,protocolTiers,effectiveProtocols,knight}};
+  }
+
+  fightAlienBase(userId,level,army,formation,equipped,{allHealth=0,...military}={}) {
+    const defense=this.getAlienDefense(level);
+    const gear=equipmentCombatBonuses(equipped);
+    const alien=this.alienDefenseDetails(level,defense.knight,gear);
+    const protocols=this.protocolCombatBonuses(userId,gear,alien.gear);
+    const defenderProtocols=alien.snapshot.effectiveProtocols;
+    const {fight}=require("../shared/combatEngine");
+    const result=fight(army,defense.army,formation,{
+      ...military,...protocols,protocolTrace:protocols,allHealth:protocols.allHealth+allHealth,
+      unitEffects:gear.unitEffects,enemyDebuffs:gear.enemyDebuffs,
+    },{
+      trace:true,alienBaseDefense:true,defenderFormation:alienBaseCombat.defenseFormation(defense.army),
+      defenderBonuses:{
+        ...defenderProtocols,protocolTrace:defenderProtocols,unitUpgrades:alien.unitUpgrades,
+        unitEffects:alien.gear.unitEffects,enemyDebuffs:alien.gear.enemyDebuffs,
+      },
+    });
+    const {knight,...alienDefense}=alien.snapshot;
+    return {...result,alienDefense,knights:{attacker:{kind:"cyber",level:this.knightLevelForReport(userId),equipped},defender:knight}};
+  }
+
+  getLegacyAlienArmy(level) {
+    // Orange Empire and the Saturday invasion retain their original balance.
     if (!Number.isInteger(level) || level < 1 || level > 20) return null;
     // Fixed garrisons adapted from the level 1–20 bandit-camp progression.
     // Columns: light infantry, heavy infantry, ranged, elite infantry,
@@ -1972,7 +2038,7 @@ class DatabaseManager {
     const due = db.prepare("SELECT * FROM scout_missions WHERE user_id=? AND returned_at IS NULL AND arrives_at<=?").all(userId, now);
     for (const mission of due) {
       if (!mission.report) {
-        db.prepare("UPDATE scout_missions SET report=? WHERE id=?").run(JSON.stringify(this.getAlienArmy(mission.level)), mission.id);
+        db.prepare("UPDATE scout_missions SET report=? WHERE id=?").run(JSON.stringify({army:this.getAlienArmy(mission.level),unitNames:alienBaseCombat.unitNames}), mission.id);
         db.prepare(`INSERT INTO alien_recon(user_id,level,scouted_at) VALUES (?,?,?)
           ON CONFLICT(user_id,level) DO UPDATE SET scouted_at=MAX(scouted_at,excluded.scouted_at)`).run(userId, mission.level, mission.arrives_at);
       }
@@ -2858,7 +2924,7 @@ class DatabaseManager {
             cancelPendingAttacks(event.id,attack.user_id,at);
             continue;
           }
-          const level=attack.level,aliens=Object.fromEntries(Object.entries(this.getAlienArmy(level)).map(([unit,count])=>[unit,Math.ceil(Number(count)*1.5)]));
+          const level=attack.level,aliens=Object.fromEntries(Object.entries(this.getLegacyAlienArmy(level)).map(([unit,count])=>[unit,Math.ceil(Number(count)*1.5)]));
           const formations=require("../src/shared/formations"),combat=require("../shared/combatEngine");
           const defaultRows=formations.defaultFormation();
           const defense=this.getFormations(attack.user_id),preset=defense.defensePresets?.[String(defense.defenseSlot)]||{};
@@ -3341,7 +3407,10 @@ Rewards are distributed per participating player, not once per alliance. / На�
       WHERE run.status='active' AND member.eliminated=0 AND attack.resolved_at IS NULL AND attack.arrives_at>?
       ORDER BY attack.id DESC`).all(userId,Date.now());
     const scoutMissions = db.prepare("SELECT * FROM scout_missions WHERE user_id=? AND (returned_at IS NULL OR id IN (SELECT id FROM scout_missions WHERE user_id=? ORDER BY id DESC LIMIT 20)) ORDER BY id DESC")
-      .all(userId,userId).map(({origin,target,report,...mission})=>({...mission,origin:JSON.parse(origin),target:JSON.parse(target),report:report ? JSON.parse(report) : null}));
+      .all(userId,userId).map(({origin,target,report,...mission})=>{
+        const snapshot=report ? JSON.parse(report) : null;
+        return {...mission,origin:JSON.parse(origin),target:JSON.parse(target),report:snapshot?.army??snapshot,unitNames:snapshot?.unitNames};
+      });
 
     const row=db.prepare("SELECT highest_defeated FROM alien_campaign WHERE user_id=?").get(userId);
     const highestDefeated=row?.highest_defeated||0;
@@ -3355,17 +3424,13 @@ Rewards are distributed per participating player, not once per alliance. / На�
       if(missionResult?.equipmentReward){
         if(missionResult.victory){
           const itemId="alien-"+m.id;
-          let item=equipmentState?.gearInventory?.find(gear=>gear.id===itemId);
+          const item=equipmentState?.gearInventory?.find(gear=>gear.id===itemId);
           if(!item){
-            item=normalizeEquipmentItem(missionResult.equipmentReward);
             equipmentState=equipmentState||{equippedItems:{},gearInventory:[],craftingPoints:{}};
-            equipmentState.gearInventory.push(item);
+            equipmentState.gearInventory.push(normalizeEquipmentItem(missionResult.equipmentReward));
             this.saveUserEquipment(userId,equipmentState.equippedItems,equipmentState.gearInventory,equipmentState.craftingPoints);
           }
-          missionResult.equipmentReward=item;
         }else delete missionResult.equipmentReward;
-        const serializedResult=JSON.stringify(missionResult);
-        if(serializedResult!==result)db.prepare("UPDATE alien_missions SET result=? WHERE id=?").run(serializedResult,m.id);
       }
       return {...m, units:march.units, formation:march.formation, cyberKnightLevel:march.cyberKnightLevel, origin:march.origin, target:march.target, result:missionResult};
     });
@@ -3375,7 +3440,11 @@ Rewards are distributed per participating player, not once per alliance. / На�
       FROM alliance_reinforcements r JOIN users s ON s.id=r.sender_id JOIN users t ON t.id=r.recipient_id
       WHERE r.returned_at IS NULL AND (r.sender_id=? OR r.recipient_id=?)
         AND COALESCE(r.recall_at,r.arrives_at)>?`).all(userId,userId,Date.now());
-    return {scoutMissions,playerScoutMissions:this.getPlayerScoutMissions(userId),playerMissions,invasionRoutes,supportRoutes,stations:this.getAlienStationStatus(userId),formations:this.getFormations(userId),allianceMineMarch:this.getAllianceMineMarch(userId),tradeModuleLevel:Math.min(3,Number(current.structures["Cargo Depot"]||0)),knightBusy,highestDefeated,nextLevel,defenders:this.getAlienArmy(nextLevel),garrisons:Object.fromEntries(Array.from({length:20},(_,i)=>[i+1,this.getAlienArmy(i+1)])),remaining:Math.max(0,20-used)+Number(knight.bonus_missions||0),bonusMissions:Number(knight.bonus_missions||0),prestige:Number(knight.prestige||0),used,missions,knightLevel:knight.knight_level,victories:knight.victories,gatheringReports,mothershipEvent};
+    const defenses=Object.keys(alienBaseCombat.levels).map(Number).map(level=>{
+      const {army,knight}=this.getAlienDefense(level);
+      return {level,army,details:this.alienDefenseDetails(level,knight).snapshot};
+    });
+    return {alienDefenses:Object.fromEntries(defenses.map(({level,details})=>[level,details])),scoutMissions,playerScoutMissions:this.getPlayerScoutMissions(userId),playerMissions,invasionRoutes,supportRoutes,stations:this.getAlienStationStatus(userId),formations:this.getFormations(userId),allianceMineMarch:this.getAllianceMineMarch(userId),tradeModuleLevel:Math.min(3,Number(current.structures["Cargo Depot"]||0)),knightBusy,highestDefeated,nextLevel,defenders:this.getAlienArmy(nextLevel),garrisons:Object.fromEntries(defenses.map(({level,army})=>[level,army])),remaining:Math.max(0,20-used)+Number(knight.bonus_missions||0),bonusMissions:Number(knight.bonus_missions||0),prestige:Number(knight.prestige||0),used,missions,knightLevel:knight.knight_level,victories:knight.victories,gatheringReports,mothershipEvent};
   }
 
   getAlienStationStatus(userId){
@@ -3547,7 +3616,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const current=this.syncGame(userId);
       if(!current)return {error:"Player not found."};
       if(Number(current.structures["Combat Simulator"]||0)<1)return {error:"Build the Combat Simulator to level 1 first."};
-      const {fight,playerTypes}=require("../shared/combatEngine");
+      const {playerTypes}=require("../shared/combatEngine");
       const selected={};
       let total=0;
       for(const [unit,count] of Object.entries(selectedArmy)){
@@ -3565,10 +3634,9 @@ Rewards are distributed per participating player, not once per alliance. / На�
       if(Object.keys({...selected,...tally}).some(unit=>(selected[unit]||0)!==(tally[unit]||0)))return {error:"Formation does not match the selected troops."};
       const activeBuffs=db.prepare("SELECT kind FROM alliance_market_buffs WHERE user_id=? AND expires_at>?").all(userId,Date.now());
       const alliance=current.allianceBonuses||{};
-      const gear=this.equipmentBonuses(userId),protocols=this.protocolCombatBonuses(userId,gear);
-      const result=fight(selected,this.getAlienArmy(level),formation,{
-        ...protocols,unitEffects:gear.unitEffects,enemyDebuffs:gear.enemyDebuffs,
-        allHealth:protocols.allHealth+(alliance.health||0)+(activeBuffs.some(buff=>buff.kind==="health")?10:0),
+      const equipped=this.getUserEquipment(userId)?.equippedItems||{};
+      const result=this.fightAlienBase(userId,level,selected,formation,equipped,{
+        allHealth:(alliance.health||0)+(activeBuffs.some(buff=>buff.kind==="health")?10:0),
         allAttack:(alliance.attack||0)+(activeBuffs.some(buff=>buff.kind==="attack")?10:0),
         unitUpgrades:current.unitUpgrades,
         unitResearch:Object.fromEntries(Object.keys(selected).map(unit=>[unit,alliance.units?.[unit]||{}])),
@@ -3602,7 +3670,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       if(!total)return {error:"Select at least one unit."};
       if(armyPopulation(selectedArmy)>marchLimit)return {error:"Cyber Knight can command at most 50,000 population."};
       // Validate formation before reserving any troops.
-      // Battle is computed at arrival, using the chosen formation and static garrison.
+      // Battle is computed at arrival against the persistent garrison.
       const selected=Object.fromEntries(Object.entries(selectedArmy).filter(([,n])=>n>0));
       const rows=defaultFormation();
       const battleFormation=formation || Object.entries(selected).map(([unit,count])=>({unit,count,row:rows[unit]}));
@@ -3646,18 +3714,17 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const due=db.prepare("SELECT * FROM alien_missions WHERE user_id=? AND resolved_at IS NULL AND arrives_at<=? ORDER BY id").all(userId,now);
       for(const mission of due){
         const armyData=JSON.parse(mission.army);
-        const {fight}=require("../shared/combatEngine");
         const equipped=this.getUserEquipment(userId)?.equippedItems||{};
-        const gear=equipmentCombatBonuses(equipped),protocols=this.protocolCombatBonuses(userId,gear);
-        const result=fight(armyData.units,this.getAlienArmy(mission.level),armyData.formation,{
-          ...protocols,protocolTrace:protocols,unitEffects:gear.unitEffects,enemyDebuffs:gear.enemyDebuffs,
-          allHealth:protocols.allHealth + (armyData.allianceCombat?.health || 0),
+        const result=this.fightAlienBase(userId,mission.level,armyData.units,armyData.formation,equipped,{
+          allHealth:armyData.allianceCombat?.health || 0,
           allAttack:armyData.allianceCombat?.attack || 0,
           unitResearch:armyData.allianceCombat?.units,
           unitUpgrades:armyData.unitUpgrades,
-        },{trace:true});
-        if(armyData.cyberKnightLevel)result.cyberKnightLevel=armyData.cyberKnightLevel;
-        result.knights={attacker:{kind:"cyber",level:armyData.cyberKnightLevel||this.knightLevelForReport(userId),equipped},defender:false};
+        });
+        if(armyData.cyberKnightLevel){
+          result.cyberKnightLevel=armyData.cyberKnightLevel;
+          result.knights.attacker.level=armyData.cyberKnightLevel;
+        }
         result.participants={
           attacker:this.battleParticipant(userId,armyData.origin),
           defender:{kind:"alien",level:mission.level,coordinates:armyData.target},
@@ -4383,7 +4450,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       chooseSpawn: objects => this.chooseSpawn(objects),
       catalog: this.talentCatalog(),
       garrison: id => {
-        const existing = this.getAlienArmy(id + 10);
+        const existing = this.getLegacyAlienArmy(id + 10);
         return {
           "Explorer Trooper": existing["Alien Infantry"],
           "Exo-Soldier": existing["Xeno Warrior"],

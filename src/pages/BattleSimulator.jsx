@@ -1,4 +1,8 @@
-import {battleEventText} from "../shared/localizedMessages";
+import AlienDefenseDetails from "../shared/AlienDefenseDetails";
+import BattleArmySummary from "../shared/BattleArmySummary";
+import BattleKnights from "../shared/BattleKnights";
+import BattleReplay from "../shared/BattleReplay";
+import {alienUnitLabel} from "../shared/alienDisplay";
 import React,{useEffect,useState} from "react";
 import {useLanguage} from "../language";
 import formations from "../shared/formations";
@@ -8,7 +12,7 @@ const units=Object.values(unitEconomy.categories).flat();
 const {marchLimit,defaultFormation,normalizeFormation}=formations;
 
 export default function BattleSimulator(){
-  const {locale,t,label}=useLanguage();
+  const {locale,t,label,language}=useLanguage();
   const api=(process.env.REACT_APP_API_URL||(window.location.hostname==="localhost"?"http://localhost:3001":window.location.origin)).replace(/\/$/,"");
   const userId=sessionStorage.getItem("userId");
   const headers=()=>({"Content-Type":"application/json",Authorization:"Bearer "+sessionStorage.getItem("authToken")});
@@ -49,6 +53,7 @@ export default function BattleSimulator(){
   const rows=normalizeFormation(saved[formationSlot]||defaultFormation());
   const total=Object.values(selected).reduce((sum,count)=>sum+(Number(count)||0),0);
   const garrison=campaign?.garrisons?.[level]||{};
+  const defense=campaign?.alienDefenses?.[level];
   const previewBoard=[4,3,2,1].map(row=>({
     row,
     units:Array.from({length:7},(_,column)=>{
@@ -74,7 +79,7 @@ export default function BattleSimulator(){
   const runSimulation=async()=>{
     setBusy(true);setNotice("");setResult(null);
     try{
-      const formation=units.filter(unit=>Number(selected[unit]||0)>0).map(unit=>({unit,count:Number(selected[unit]),row:rows[unit]||1}));
+      const formation=units.filter(unit=>Number(selected[unit]||0)>0).map(unit=>({unit,count:Number(selected[unit]),row:rows[unit]||1,column:rows.columns[unit]}));
       const response=await fetch(api+"/battle-simulator/simulate",{method:"POST",headers:headers(),body:JSON.stringify({userId,level:Number(level),army:selected,formation})});
       const data=await response.json();
       if(!response.ok)throw Error(data.message||"Simulation failed.");
@@ -106,9 +111,14 @@ export default function BattleSimulator(){
       <section style={{padding:10,marginBottom:12,border:"1px solid #52758b",borderRadius:8,background:"#172a3a"}}>
         <strong>{t("Alien garrison","Извънземен гарнизон")} · {t("Level","Ниво")} {level}</strong>
         <div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:6}}>
-          {Object.entries(garrison).map(([unit,count])=><span key={unit}>{label(unit)}: {Number(count).toLocaleString(locale)}</span>)}
+          {Object.entries(garrison).map(([unit,count])=><span key={unit}>{alienUnitLabel(unit,defense?.unitNames,language,label)}: {Number(count).toLocaleString(locale)}</span>)}
           <strong>{t("Total","Общо")}: {Object.values(garrison).reduce((sum,count)=>sum+Number(count||0),0).toLocaleString(locale)}</strong>
         </div>
+        {defense&&<details>
+          <summary>{t("Alien Base defenses","Защита на извънземната база")}</summary>
+          <AlienDefenseDetails defense={defense} />
+          <BattleKnights knights={{defender:defense.knight}} alienUnitNames={defense.unitNames} />
+        </details>}
       </section>
       <p>{t("Selected troops:","Избрани войници:")} {total.toLocaleString(locale)} / {marchLimit.toLocaleString(locale)}</p>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(185px,1fr))",gap:8}}>
@@ -141,9 +151,10 @@ export default function BattleSimulator(){
       {result&&<section style={{padding:12,marginTop:12,border:"1px solid #4f7991",borderRadius:8,background:"#102333"}}>
         <h3>{result.victory?t("Estimated victory","Прогнозна победа"):t("Estimated defeat","Прогнозно поражение")} · {t("Rounds","Рундове")} {result.rounds}</h3>
         <p>{t("Your surviving troops in this simulation:","Твои оцелели войници в симулацията:")} {Object.values(result.survivors||{}).reduce((sum,count)=>sum+Number(count||0),0).toLocaleString(locale)} · {t("Alien defenders remaining:","Оставащи извънземни защитници:")} {result.defendersRemaining}</p>
-        {(result.report||[]).map(round=><details key={round.round}><summary>{t("Round","Рунд")} {round.round}</summary>
-          {round.events.map((event,index)=><p key={index} style={{fontSize:12}}>{battleEventText(event,label,t)}</p>)}
-        </details>)}
+        <AlienDefenseDetails defense={result.alienDefense} />
+        <BattleKnights knights={result.knights} alienUnitNames={result.alienDefense?.unitNames} />
+        <BattleArmySummary result={result} />
+        <BattleReplay result={result} />
       </section>}
     </>}
   </div>;

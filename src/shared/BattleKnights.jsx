@@ -1,3 +1,4 @@
+import {alienUnitLabel} from "./alienDisplay";
 import PlayerAvatar from "./PlayerAvatar";
 import React from "react";
 import {useLanguage} from "../language";
@@ -14,11 +15,14 @@ const slots = {
 };
 const names = {cyber:"Cyber Knight",inferno:"Inferno Knight",emperor:"Emperor Inferno Overlord"};
 
-export default function BattleKnights({knights}) {
+export default function BattleKnights({knights,alienUnitNames}) {
   const {t,label,language} = useLanguage();
+  if (knights && !Object.values(knights).some(Boolean)) return null;
   if (!knights) return <p>{t("Knight equipment was not recorded for this battle.","За тази битка няма запис на екипировката на рицарите.")}</p>;
-  const effectText = effect => {
-    const target=protocolLabels[effect.target]?.[language==="bg"?1:0]||label(effect.target);
+  const effectText = (effect,knight) => {
+    const target=protocolLabels[effect.target]?.[language==="bg"?1:0]||alienUnitLabel(effect.target,
+      ((knight.kind==="alien-inferno"&&["unitAttack","unitHealth"].includes(effect.kind))||
+       (knight.kind==="cyber"&&["enemyUnitAttack","enemyUnitHealth"].includes(effect.kind)))?alienUnitNames:null,language,label);
     const value=Number(effect.value)||0;
     const descriptions={
       unitAttack:[t("Attack","Атака"),"+"],unitHealth:[t("Health","Здраве"),"+"],
@@ -39,7 +43,7 @@ export default function BattleKnights({knights}) {
         label(item.rarity),
         t("Level","Ниво")+" "+(item.level??item.levelRequirement??"—"),
         "★".repeat(Math.min(5,Number(item.stars)||0)),
-        ...((item.effects||[]).length ? item.effects.map(effectText) : (item.stats||[]).map(label)),
+        ...((item.effects||[]).length ? item.effects.map(effect=>effectText(effect,knight)) : (item.stats||[]).map(label)),
       ].filter(Boolean);
       return <details className={"battle-knight-slot rarity-"+String(item.rarity||"").toLowerCase()} key={slot}>
         <summary title={details.join(" · ")}><PlasmaGearIcon slot={slot} /><span>{slotName}</span></summary>
@@ -49,10 +53,10 @@ export default function BattleKnights({knights}) {
   </div>;
   return <div className="battle-knights">
     {Object.entries(knights).map(([side,knight]) => knight && <section key={side}>
-      <h4>{side==="attacker"?t("Attacking knight","Нападащ рицар"):t("Defending knight","Защитаващ рицар")} · {names[knight.kind]} · {t("Level","Ниво")} {knight.level}</h4>
+      <h4>{side==="attacker"?t("Attacking knight","Нападащ рицар"):t("Defending knight","Защитаващ рицар")} · {knight.kind==="alien-inferno"?t("Inferno Knight","Рицар Инферно"):names[knight.kind]} · {t("Level","Ниво")} {knight.level}</h4>
       <div className="battle-knight-layout">
         {column(left,knight)}
-        {knight.kind==="cyber" ? <img src={cyberKnight} alt={names[knight.kind]} /> : <div title={t("Orange Empire commander artwork","Изображение на командир от Оранжевата империя")}>
+        {knight.kind==="cyber" ? <img src={cyberKnight} alt={names[knight.kind]} /> : knight.kind==="alien-inferno" ? <div /> : <div title={t("Orange Empire commander artwork","Изображение на командир от Оранжевата империя")}>
           <PlayerAvatar player={{npc:true,commanderId:knight.commanderId,emperor:knight.kind==="emperor"}} size={100} />
         </div>}
         {column(right,knight)}
