@@ -59,3 +59,29 @@ test.each([
   fireEvent.click(button);
   expect(global.fetch).not.toHaveBeenCalled();
 });
+
+test("test attempts display all counts and submit the visible attempt to the original endpoint",async()=>{
+  localStorage.setItem("colonize-mars-language","en");
+  global.fetch=jest.fn(async()=>({ok:true,json:async()=>({success:true})}));
+  const onRefresh=jest.fn(async()=>{});
+  const component=(remaining,blocked=false)=><LanguageProvider>
+    <InvasionStartButton api="" userId="5" role="Leader" headers={{}} onRefresh={onRefresh}
+      status={{active:true,alliance:{canStart:remaining>0&&!blocked,testAttempts:{remaining,total:3,blocked}}}}/>
+  </LanguageProvider>;
+  const {rerender}=render(component(3));
+  expect(screen.getByText("3/3")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Start for my alliance"}));
+  await screen.findByText("Event started for your alliance.");
+  expect(global.fetch).toHaveBeenCalledWith("/events/saturday-invasion/start",expect.objectContaining({
+    method:"POST",body:JSON.stringify({userId:5,testAttempt:3}),
+  }));
+  rerender(component(2,true));
+  expect(screen.getByText("2/3")).toBeInTheDocument();
+  expect(screen.getByRole("button",{name:"Start for my alliance"})).toBeDisabled();
+  rerender(component(1));
+  expect(screen.getByText("1/3")).toBeInTheDocument();
+  expect(screen.getByRole("button",{name:"Start for my alliance"})).toBeEnabled();
+  rerender(component(0));
+  expect(screen.getByText("0/3")).toBeInTheDocument();
+  expect(screen.getByRole("button",{name:"Start for my alliance"})).toBeDisabled();
+});

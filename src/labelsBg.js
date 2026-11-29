@@ -1,4 +1,8 @@
 const labelsBg = {
+  "An invasion run is already in progress.": "Вече има нашествие в ход.",
+  "No invasion test attempts remain.": "Няма останали тестови опити за нашествието.",
+  "Invasion test attempts changed. Refresh and try again.": "Броят на тестовите опити се промени. Обнови и опитай отново.",
+
   "Choose a saved defense formation.": "Избери запазена формация за защита.",
   "Confirm the recall of all gathering armies first.": "Първо потвърди връщането на всички армии от добива.",
   "Only the alliance leader or co-leader can recall all gathering armies.": "Само лидерът или заместник-лидерът може да върне всички армии от добива.",

@@ -314,6 +314,8 @@ function initializeDatabase() {
     db.exec("CREATE TABLE IF NOT EXISTS saturday_invasion_seasons (week_start INTEGER PRIMARY KEY, ends_at INTEGER NOT NULL, settled INTEGER NOT NULL DEFAULT 0)");
     db.exec("CREATE TABLE IF NOT EXISTS saturday_invasion_reward_ledger (week_start INTEGER NOT NULL, alliance_id INTEGER NOT NULL, user_id INTEGER NOT NULL, rank INTEGER NOT NULL, amount_each INTEGER NOT NULL, credited_at INTEGER NOT NULL, PRIMARY KEY(week_start,user_id))");
     db.exec("CREATE INDEX IF NOT EXISTS saturday_invasion_reward_player ON saturday_invasion_reward_ledger(user_id,week_start)");
+    if(!db.prepare("PRAGMA table_info(saturday_invasion_seasons)").all().some(column=>column.name==="test_only"))
+      db.exec("ALTER TABLE saturday_invasion_seasons ADD COLUMN test_only INTEGER NOT NULL DEFAULT 0");
     db.exec("CREATE TABLE IF NOT EXISTS saturday_invasion_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, week_start INTEGER NOT NULL REFERENCES saturday_invasion_seasons(week_start), alliance_id INTEGER NOT NULL REFERENCES alliances(id), started_by INTEGER NOT NULL REFERENCES users(id), status TEXT NOT NULL DEFAULT 'active', started_at INTEGER NOT NULL, completed_at INTEGER, UNIQUE(week_start,alliance_id))");
     db.exec("CREATE TABLE IF NOT EXISTS saturday_invasion_members (run_id INTEGER NOT NULL REFERENCES saturday_invasion_runs(id), user_id INTEGER NOT NULL REFERENCES users(id), score INTEGER NOT NULL DEFAULT 0, waves INTEGER NOT NULL DEFAULT 0, eliminated INTEGER NOT NULL DEFAULT 0, next_attack_at INTEGER NOT NULL, last_battle TEXT, PRIMARY KEY(run_id,user_id))");
     db.exec("CREATE TABLE IF NOT EXISTS saturday_invasion_attacks (id INTEGER PRIMARY KEY AUTOINCREMENT,run_id INTEGER NOT NULL REFERENCES saturday_invasion_runs(id),user_id INTEGER NOT NULL REFERENCES users(id),level INTEGER NOT NULL,origin_x INTEGER NOT NULL,origin_y INTEGER NOT NULL,launched_at INTEGER NOT NULL,arrives_at INTEGER NOT NULL,resolved_at INTEGER,result TEXT)");
@@ -482,6 +484,20 @@ function initializeDatabase() {
   }
 }
 
+const novaInvasionTestStart=Date.UTC(2026,10,29);
+const novaInvasionTestEnd=Date.UTC(2026,10,30);
+const novaInvasionTestTotal=3;
+
+function novaInvasionTestState(alliance,now) {
+  if(alliance?.name.toUpperCase()!=="NOVA LEGION"||now<novaInvasionTestStart||now>=novaInvasionTestEnd)return null;
+  const runs=db.prepare(`SELECT r.id,r.week_start,r.status FROM saturday_invasion_runs r
+    JOIN saturday_invasion_seasons s ON s.week_start=r.week_start AND s.test_only=1
+    WHERE r.alliance_id=? AND r.week_start>=? AND r.week_start<? ORDER BY r.week_start DESC`)
+    .all(alliance.id,novaInvasionTestStart,novaInvasionTestStart+novaInvasionTestTotal);
+  const blocked=!!db.prepare("SELECT 1 FROM saturday_invasion_runs WHERE alliance_id=? AND status='active'").get(alliance.id);
+  return {run:runs[0]||null,remaining:novaInvasionTestTotal-runs.length,total:novaInvasionTestTotal,blocked};
+}
+
 class DatabaseManager {
   constructor() {
     initializeDatabase();
@@ -499,6 +515,15 @@ class DatabaseManager {
     playerAvatars.migrate(db);
     orangeEmpireMines.migrate(db);
     this.sideQuests = new SideQuests(db,this);
+    if(process.env.RENDER==="true"&&Date.now()>=novaInvasionTestStart&&Date.now()<novaInvasionTestEnd){
+      const alliance=db.prepare("SELECT id,name FROM alliances WHERE name='NOVA LEGION' COLLATE NOCASE").get();
+      const test=novaInvasionTestState(alliance,Date.now());
+      if(test){
+        const leadership=db.prepare("SELECT COUNT(*) FROM alliance_members WHERE alliance_id=? AND role IN ('Leader','Co-Leader')").pluck().get(alliance.id);
+        console.info(`NOVA LEGION invasion test availability: ${test.remaining}/${test.total}, canStart=${leadership>0&&test.remaining>0&&!test.blocked}`);
+      }else console.warn("NOVA LEGION invasion test availability: alliance not found");
+    }
+
   }
 
   initializeQueries() {
@@ -1653,8 +1678,9 @@ class DatabaseManager {
 
   invasionSupportArrival(recipientId,now) {
     return !!db.prepare(`SELECT 1 FROM saturday_invasion_members m JOIN saturday_invasion_runs r ON r.id=m.run_id
-      WHERE m.user_id=? AND m.eliminated=0 AND m.support_only=0 AND r.status='active' AND r.week_start=?`)
-      .get(recipientId,this.saturdayInvasionWindow(now).startsAt);
+      JOIN saturday_invasion_seasons s ON s.week_start=r.week_start
+      WHERE m.user_id=? AND m.eliminated=0 AND m.support_only=0 AND r.status='active' AND s.week_start<=? AND s.ends_at>?`)
+      .get(recipientId,now,now);
   }
 
   campaignReinforcements(userId) {
@@ -3108,17 +3134,25 @@ class DatabaseManager {
     return {startsAt,endsAt:startsAt+dayMs};
   }
 
-  startSaturdayAllianceInvasion(userId) {
+  startSaturdayAllianceInvasion(userId,testAttempt) {
     const now=Date.now(),window=this.saturdayInvasionWindow(now);
-    if(now<window.startsAt||now>=window.endsAt)return {error:"The Saturday invasion can only be started on Saturday (UTC)."};
+    const regularOpen=now>=window.startsAt&&now<window.endsAt;
     const started=db.transaction(()=>{
       const member=db.prepare("SELECT m.alliance_id,m.role,a.name FROM alliance_members m JOIN alliances a ON a.id=m.alliance_id WHERE m.user_id=?").get(userId);
+      const test=novaInvasionTestState(member&&{id:member.alliance_id,name:member.name},now);
+      if(!regularOpen&&!test)return {error:"The Saturday invasion can only be started on Saturday (UTC)."};
       if(!member)return {error:"Join an alliance before starting the event."};
       if(!["Leader","Co-Leader"].includes(member.role))return {error:"Only an alliance leader or co-leader can start this event."};
-      db.prepare("INSERT OR IGNORE INTO saturday_invasion_seasons(week_start,ends_at) VALUES (?,?)").run(window.startsAt,window.endsAt);
-      const prior=db.prepare("SELECT id FROM saturday_invasion_runs WHERE week_start=? AND alliance_id=?").get(window.startsAt,member.alliance_id);
+      if(test?.blocked)return {error:"An invasion run is already in progress."};
+      if(test&&test.remaining===0)return {error:"No invasion test attempts remain."};
+      if(test&&testAttempt!==test.remaining)return {error:"Invasion test attempts changed. Refresh and try again."};
+      // Each test has its own season key, so members, reports and wounds remain attached to their original run.
+      const seasonKey=test?novaInvasionTestStart+test.total-test.remaining:window.startsAt;
+      db.prepare("INSERT OR IGNORE INTO saturday_invasion_seasons(week_start,ends_at,test_only) VALUES (?,?,?)")
+        .run(seasonKey,test?novaInvasionTestEnd:window.endsAt,test?1:0);
+      const prior=db.prepare("SELECT id FROM saturday_invasion_runs WHERE week_start=? AND alliance_id=?").get(seasonKey,member.alliance_id);
       if(prior)return {error:"Your alliance has already started this Saturday's invasion."};
-      const runId=db.prepare("INSERT INTO saturday_invasion_runs(week_start,alliance_id,started_by,started_at) VALUES (?,?,?,?)").run(window.startsAt,member.alliance_id,userId,now).lastInsertRowid;
+      const runId=db.prepare("INSERT INTO saturday_invasion_runs(week_start,alliance_id,started_by,started_at) VALUES (?,?,?,?)").run(seasonKey,member.alliance_id,userId,now).lastInsertRowid;
       const members=db.prepare("SELECT user_id FROM alliance_members WHERE alliance_id=?").all(member.alliance_id);
       db.prepare("DELETE FROM player_notifications WHERE kind='saturday_invasion_started' AND recipient_id IN (SELECT user_id FROM alliance_members WHERE alliance_id=?)").run(member.alliance_id);
       const notify=db.prepare("INSERT INTO player_notifications(recipient_id,kind,alliance_name,created_at) VALUES (?, 'saturday_invasion_started', ?, ?)");
@@ -3126,8 +3160,8 @@ class DatabaseManager {
         db.prepare("INSERT INTO saturday_invasion_members(run_id,user_id,next_attack_at) VALUES (?,?,?)").run(runId,row.user_id,now);
         notify.run(row.user_id,member.name,now);
       }
-      return {success:true,runId,alliance:member.name,participants:members.length,message:"Saturday invasion started for your alliance."};
-    })();
+      return {success:true,runId,alliance:member.name,participants:members.length,message:test?"Invasion test started for your alliance.":"Saturday invasion started for your alliance."};
+    }).immediate();
     if(started.success)this.resolveSaturdayAllianceInvasions(now);
     return started;
   }
@@ -3200,6 +3234,17 @@ class DatabaseManager {
     return db.transaction(()=>{
       const season=db.prepare("SELECT * FROM saturday_invasion_seasons WHERE week_start=?").get(weekStart);
       if(!season||season.settled||Date.now()<season.ends_at)return false;
+      if(season.test_only){
+        const completedAt=Date.now();
+        db.prepare("UPDATE saturday_invasion_runs SET status='completed',completed_at=COALESCE(completed_at,?) WHERE week_start=? AND status='active'").run(completedAt,weekStart);
+        for(const run of db.prepare("SELECT id FROM saturday_invasion_runs WHERE week_start=?").all(weekStart)){
+          db.prepare("UPDATE saturday_invasion_attacks SET resolved_at=?,result=? WHERE run_id=? AND resolved_at IS NULL")
+            .run(completedAt,JSON.stringify({cancelled:true}),run.id);
+          this.recoverEventHospital("saturday-invasion",run.id,completedAt);
+        }
+        db.prepare("UPDATE saturday_invasion_seasons SET settled=1 WHERE week_start=?").run(weekStart);
+        return true;
+      }
       const ranking=db.prepare("SELECT r.alliance_id,a.name,SUM(m.score) AS score FROM saturday_invasion_runs r JOIN alliances a ON a.id=r.alliance_id LEFT JOIN saturday_invasion_members m ON m.run_id=r.id WHERE r.week_start=? GROUP BY r.alliance_id ORDER BY score DESC,a.name COLLATE NOCASE").all(weekStart);
       const prizes=[50000,30000,15000];
       ranking.slice(0,3).forEach((rank,index)=>{
@@ -3270,20 +3315,22 @@ Rewards are distributed per participating player, not once per alliance. / На�
   }
 
   getSaturdayAllianceInvasion(userId) {
-    const now=Date.now(),upcoming=this.saturdayInvasionWindow(now),previous=db.prepare("SELECT MAX(week_start) AS week_start FROM saturday_invasion_seasons WHERE week_start<=?").get(now)?.week_start;
+    const now=Date.now(),upcoming=this.saturdayInvasionWindow(now),previous=db.prepare("SELECT MAX(week_start) AS week_start FROM saturday_invasion_seasons WHERE test_only=0 AND week_start<=?").get(now)?.week_start;
     const window=previous&&now<previous+7*86400000?{startsAt:previous,endsAt:previous+86400000}:upcoming;
     const isOpen=now>=window.startsAt&&now<window.endsAt;
     db.prepare("INSERT OR IGNORE INTO saturday_invasion_seasons(week_start,ends_at) VALUES (?,?)").run(window.startsAt,window.endsAt);
     this.resolveSaturdayAllianceInvasions(now);
     const alliance=db.prepare("SELECT a.id,a.name,m.role FROM alliance_members m JOIN alliances a ON a.id=m.alliance_id WHERE m.user_id=?").get(userId)||null;
-    const myRun=alliance?db.prepare("SELECT id,status FROM saturday_invasion_runs WHERE week_start=? AND alliance_id=?").get(window.startsAt,alliance.id):null;
-    const alliances=db.prepare("SELECT a.id,a.name,r.status,COALESCE(SUM(m.score),0) AS score,COUNT(DISTINCT m.user_id) AS participants,SUM(CASE WHEN m.eliminated=1 THEN 1 ELSE 0 END) AS eliminated FROM saturday_invasion_runs r JOIN alliances a ON a.id=r.alliance_id LEFT JOIN saturday_invasion_members m ON m.run_id=r.id WHERE r.week_start=? GROUP BY a.id,r.status ORDER BY score DESC,a.name COLLATE NOCASE").all(window.startsAt).map((row,index)=>({...row,rank:index+1}));
-    const players=db.prepare("SELECT u.id AS userId,u.username,m.score,m.waves,m.eliminated,m.defeats,m.support_only AS supportOnly,m.next_attack_at AS nextAttackAt,json_remove(m.last_battle,'$.report','$.owners','$.knights') AS lastBattleJson,r.status AS runStatus,r.alliance_id,a.name AS alliance FROM saturday_invasion_members m JOIN users u ON u.id=m.user_id JOIN saturday_invasion_runs r ON r.id=m.run_id JOIN alliances a ON a.id=r.alliance_id WHERE r.week_start=? ORDER BY m.score DESC,u.username COLLATE NOCASE").all(window.startsAt).map((row,index)=>({...row,lastBattle:row.lastBattleJson?JSON.parse(row.lastBattleJson):null,rank:index+1}));
+    const test=novaInvasionTestState(alliance,now);
+    const displaySeason=test?(test.run?.week_start??novaInvasionTestStart):window.startsAt;
+    const myRun=test?test.run:alliance?db.prepare("SELECT id,status FROM saturday_invasion_runs WHERE week_start=? AND alliance_id=?").get(window.startsAt,alliance.id):null;
+    const alliances=db.prepare("SELECT a.id,a.name,r.status,COALESCE(SUM(m.score),0) AS score,COUNT(DISTINCT m.user_id) AS participants,SUM(CASE WHEN m.eliminated=1 THEN 1 ELSE 0 END) AS eliminated FROM saturday_invasion_runs r JOIN alliances a ON a.id=r.alliance_id LEFT JOIN saturday_invasion_members m ON m.run_id=r.id WHERE r.week_start=? GROUP BY a.id,r.status ORDER BY score DESC,a.name COLLATE NOCASE").all(displaySeason).map((row,index)=>({...row,rank:index+1}));
+    const players=db.prepare("SELECT u.id AS userId,u.username,m.score,m.waves,m.eliminated,m.defeats,m.support_only AS supportOnly,m.next_attack_at AS nextAttackAt,json_remove(m.last_battle,'$.report','$.owners','$.knights') AS lastBattleJson,r.status AS runStatus,r.alliance_id,a.name AS alliance FROM saturday_invasion_members m JOIN users u ON u.id=m.user_id JOIN saturday_invasion_runs r ON r.id=m.run_id JOIN alliances a ON a.id=r.alliance_id WHERE r.week_start=? ORDER BY m.score DESC,u.username COLLATE NOCASE").all(displaySeason).map((row,index)=>({...row,lastBattle:row.lastBattleJson?JSON.parse(row.lastBattleJson):null,rank:index+1}));
     const mine=alliance?players.find(row=>row.userId===userId&&row.alliance_id===alliance.id)||null:null;
     const season=db.prepare("SELECT settled FROM saturday_invasion_seasons WHERE week_start=?").get(window.startsAt);
     const reward=db.prepare("SELECT rank,amount_each AS amountEach,credited_at AS creditedAt FROM saturday_invasion_reward_ledger WHERE week_start=? AND user_id=?").get(window.startsAt,userId)||null;
     const myAttacks=myRun?db.prepare("SELECT id,level,launched_at AS launchedAt,arrives_at AS arrivesAt,resolved_at AS resolvedAt,result FROM saturday_invasion_attacks WHERE run_id=? AND user_id=? AND resolved_at IS NULL ORDER BY id DESC LIMIT 20").all(myRun.id,userId).map(attack=>({...attack,result:attack.result?JSON.parse(attack.result):null})):[];
-    return {name:"Alien Invasion",startsAt:window.startsAt,endsAt:window.endsAt,active:isOpen,settled:!!season?.settled,reward,alliance:alliance?{...alliance,run:myRun||null,canStart:isOpen&&["Leader","Co-Leader"].includes(alliance.role)&&!myRun}:null,myResult:mine,myAttacks,alliances,players,rewards:[50000,30000,15000].map((amount,index)=>({rank:index+1,resources:amount})),nextStartsAt:now>=window.endsAt?window.startsAt+7*86400000:window.startsAt};
+    return {name:"Alien Invasion",startsAt:test?novaInvasionTestStart:window.startsAt,endsAt:test?novaInvasionTestEnd:window.endsAt,active:!!test||isOpen,settled:!test&&!!season?.settled,reward:test?null:reward,alliance:alliance?{...alliance,run:myRun?{id:myRun.id,status:myRun.status}:null,testAttempts:test?{remaining:test.remaining,total:test.total,blocked:test.blocked}:null,canStart:["Leader","Co-Leader"].includes(alliance.role)&&(test?test.remaining>0&&!test.blocked:isOpen&&!myRun)}:null,myResult:mine,myAttacks,alliances,players,rewards:[50000,30000,15000].map((amount,index)=>({rank:index+1,resources:amount})),nextStartsAt:now>=window.endsAt?window.startsAt+7*86400000:window.startsAt};
   }
 
   getInvasionReports(userId,before) {
@@ -3650,10 +3697,12 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const reinforcements=this.campaignReinforcements(userId);
     const supportRoutes=reinforcements.filter(row=>(row.recall_at??row.arrives_at)>Date.now());
     const reinforcementSlots=allianceDefense.reserved(db,userId)+allianceDefense.reservedForAttack(db,userId);
+    const now=Date.now();
     const invasionRecipients=db.prepare(`SELECT m.user_id FROM saturday_invasion_members m JOIN saturday_invasion_runs r ON r.id=m.run_id
       JOIN alliance_members sender ON sender.user_id=? AND sender.alliance_id=r.alliance_id
-      WHERE m.eliminated=0 AND m.support_only=0 AND r.status='active' AND r.week_start=?`)
-      .pluck().all(userId,this.saturdayInvasionWindow().startsAt);
+      JOIN saturday_invasion_seasons s ON s.week_start=r.week_start
+      WHERE m.eliminated=0 AND m.support_only=0 AND r.status='active' AND s.week_start<=? AND s.ends_at>?`)
+      .pluck().all(userId,now,now);
     const defenses=Object.keys(alienBaseCombat.levels).map(Number).map(level=>{
       const {army,knight}=this.getAlienDefense(level);
       return {level,army,details:this.alienDefenseDetails(level,knight).snapshot};

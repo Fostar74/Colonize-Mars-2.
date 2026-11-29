@@ -559,7 +559,7 @@ router.post("/events/labyrinth/backtrack",requireSession,(req,res)=>{
 });
 router.post("/events/saturday-invasion/start",requireSession,(req,res)=>{
   try{
-    const result=db.startSaturdayAllianceInvasion(Number(req.body.userId));
+    const result=db.startSaturdayAllianceInvasion(Number(req.body.userId),req.body.testAttempt);
     if(result.error)return res.status(400).json({message:result.error});
     res.json(result);
   }catch(error){console.error("Saturday invasion:",error);res.status(500).json({message:"The event could not be started."});}
