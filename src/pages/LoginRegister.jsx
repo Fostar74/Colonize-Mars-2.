@@ -1,3 +1,4 @@
+import {gamingUsername,usernameMessage} from "../shared/playerUsername";
 import { useLanguage } from "../language";
 import React, { useEffect, useState } from "react";
 import {useLocation, useNavigate} from "react-router-dom";
@@ -88,7 +89,11 @@ function LoginRegister() {
     if (submitting) return;
     const cleanUsername = username.trim();
     const cleanEmail = email.trim().toLowerCase();
-    if (isRegister && (!cleanEmail || !cleanUsername || password.length < 8)) {
+    if(isRegister&&!gamingUsername(cleanUsername)){
+      setMessage(usernameMessage);
+      return;
+    }
+    if (isRegister && (!cleanEmail || password.length < 8)) {
       setMessage("Enter a valid email and username, and use a password of at least 8 characters.");
       return;
     }
@@ -181,7 +186,8 @@ function LoginRegister() {
             {isRegister && (
               <input type="email" placeholder={t("Email", "Имейл")} value={email} required autoComplete="email" onChange={e => setEmail(e.target.value)} />
             )}
-            <input type="text" placeholder={isRegister ? t("Username", "Потребителско име") : t("Username or email", "Потребителско име или имейл")} value={username} required autoComplete="username" autoCapitalize="none" spellCheck={false} onChange={e => setUsername(e.target.value)} />
+            {isRegister&&<p id="registration-privacy">{t("Your gaming username is public. Your email address is private and is used for login and password recovery.","Вашето игрово име е публично. Имейл адресът ви е личен и се използва за вход и възстановяване на паролата.")}</p>}
+            <input type="text" placeholder={isRegister ? t("Username", "Потребителско име") : t("Username or email", "Потребителско име или имейл")} value={username} required aria-describedby={isRegister?"registration-privacy":undefined} autoComplete="username" autoCapitalize="none" spellCheck={false} onChange={e => setUsername(e.target.value)} />
             <input
               type="password"
               minLength={isRegister ? 8 : undefined}

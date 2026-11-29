@@ -90,10 +90,11 @@ test("private recovery link resets only the fixture account and revokes its sess
     const registration = await request("/register", {username: "Fixture", email: identifier, password: original});
     assert.equal(registration.status, 201);
     const {userId} = await registration.json();
-    const other = await request("/register", {username: identifier, email: "other@example.test", password: "other-password"});
-    assert.equal(other.status, 201);
-    const otherSession = await (await login("other-password")).json();
     sql = new SQLite(env.DATABASE_PATH);
+    const legacyPassword=await require("bcrypt").hash("other-password",4);
+    sql.prepare("INSERT INTO users(username,email,password) VALUES (?,?,?)")
+      .run(identifier,"other@example.test",legacyPassword);
+    const otherSession = await (await login("other-password")).json();
     sql.prepare("UPDATE game_progress SET resources=? WHERE user_id=?")
       .run('{"Gold":12345,"Iron":10,"Water":10,"Solar":10}', userId);
     const before = await (await login(original)).json();

@@ -267,7 +267,13 @@ function Map() {
         if (!cancelled) {
           const own = JSON.parse(sessionStorage.getItem("castle") || "null");
           const bases = Array.isArray(data.bases) ? data.bases : [];
-          setCastles(own && !bases.some(b => b.username === own.username) ? [...bases, own] : bases);
+          const accountId=sessionStorage.getItem("userId");
+          const currentBase=bases.find(base=>String(base.user_id)===accountId);
+          if(currentBase){
+            sessionStorage.setItem("username",currentBase.username);
+            sessionStorage.setItem("castle",JSON.stringify({...own,username:currentBase.username,x:currentBase.x,y:currentBase.y}));
+          }
+          setCastles(own && !currentBase && !bases.some(b => b.username === own.username) ? [...bases, own] : bases);
           const empireBases = data.orangeEmpireBases || [];
           setOrangeEmpireBases(empireBases);
           setOrangeEmpireAttacks(data.orangeEmpireAttacks || []);
