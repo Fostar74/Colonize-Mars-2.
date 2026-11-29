@@ -400,15 +400,15 @@ router.post("/alliance/reinforce",requireSession,(req,res)=>{
   try{
     const userId=Number(req.body.userId);
     const result=req.body.playerAttackId != null
-      ? db.sendPlayerBattleSupport(userId,Number(req.body.playerAttackId),req.body.units)
+      ? db.sendPlayerBattleSupport(userId,Number(req.body.playerAttackId),req.body.units,req.body.formationSlot)
       : req.body.orangeEmpireAttackId == null
-      ? db.sendAllianceReinforcement(userId,Number(req.body.recipientId),req.body.units)
-      : db.sendOrangeEmpireSupport(userId,Number(req.body.orangeEmpireAttackId),req.body.units);
+      ? db.sendAllianceReinforcement(userId,Number(req.body.recipientId),req.body.units,req.body.formationSlot)
+      : db.sendOrangeEmpireSupport(userId,Number(req.body.orangeEmpireAttackId),req.body.units,Date.now(),req.body.formationSlot);
     if(result.error)return res.status(400).json({message:result.error});res.json(result);
   }catch(e){console.error(e);res.status(500).json({message:"Reinforcement dispatch failed."});}
 });
 router.post("/alliance/recall",requireSession,(req,res)=>{
-  try{const result=db.recallAllianceReinforcement(Number(req.body.userId),Number(req.body.missionId));
+  try{const result=db.recallAllianceReinforcement(Number(req.body.userId),Number(req.body.missionId),req.body.variant);
     if(result.error)return res.status(400).json({message:result.error});res.json(result);
   }catch(e){console.error(e);res.status(500).json({message:"Reinforcement recall failed."});}
 });

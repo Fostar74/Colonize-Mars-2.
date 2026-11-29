@@ -1,0 +1,129 @@
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const {units,defaultFormation,normalizeFormation}=require("../src/shared/formations");
+const {cargoCapacity}=require("../src/shared/unitEconomy");
+const {armyPopulation}=require("../src/shared/unitProfiles");
+const {adjustUnit,armySize,campaignCargo,campaignFormation,campaignLimit,proportionalArmy,campaignTravel}=require("../src/shared/campaignArmy");
+
+test("the slider allocates all 17 available units proportionally at each shortcut and at 17%",()=>{
+  assert.equal(units.length,17);
+  const available=Object.fromEntries(units.map((unit,index)=>[unit,(index+1)*100]));
+  const limit=campaignLimit("Support",{type:"castle"});
+  for(const percentage of [0,17,25,50,75,100]){
+    const selected=proportionalArmy(available,percentage,limit);
+    for(const unit of units)assert.equal(selected[unit]||0,available[unit]*percentage/100);
+  }
+  assert.equal(campaignCargo(available),units.reduce((sum,unit)=>sum+available[unit]*cargoCapacity[unit],0));
+});
+
+test("campaign limits retain their existing basis and cap proportional and individual selections",()=>{
+  const army=Object.fromEntries(units.map(unit=>[unit,50000]));
+  for(const [type,target,basis] of [
+    ["Attack",{type:"castle"},"troops"],["Attack",{type:"alien"},"population"],
+    ["Gather",{type:"mine"},"troops"],["Gather",{type:"allianceMine"},"population"],
+    ["Support",{type:"castle",playerAttackId:1},"population"],
+  ]){
+    const limit=campaignLimit(type,target);
+    assert.deepEqual(limit,{basis,max:50000});
+    const selected=proportionalArmy(army,100,limit);
+    assert.equal(Object.keys(selected).length,17);
+    assert.ok(armySize(selected,basis)<=limit.max);
+    assert.ok(armySize(selected,basis)>49990);
+    const edited=adjustUnit(selected,army,units[0],100000,limit);
+    assert.ok(armySize(edited,basis)<=limit.max);
+    assert.equal(adjustUnit(edited,army,units[0],-1,limit)[units[0]],0);
+  }
+  assert.ok(armyPopulation(proportionalArmy(army,100,campaignLimit("Support",{})))>50000);
+});
+
+test("formation and travel previews preserve preset positions, default combat rows and invasion timing",()=>{
+  const army=Object.fromEntries(units.map(unit=>[unit,7]));
+  const defense=normalizeFormation(defaultFormation(true));
+  for(const group of campaignFormation(army,defense,true)){
+    assert.equal(group.row,defense[group.unit]);
+    assert.equal(group.column,defense.columns[group.unit]);
+    assert.equal(group.count,7);
+  }
+  for(const group of campaignFormation(army))assert.equal(group.row,defaultFormation()[group.unit]);
+  const origin={x:10,y:20},target={type:"castle",x:14,y:22};
+  assert.equal(campaignTravel({type:"Attack",origin,target},army),120000);
+  assert.equal(campaignTravel({type:"Support",origin,target},army,0,true),30000);
+  assert.equal(campaignTravel({type:"Attack",origin,target:{...target,type:"alien"}},army),0);
+});
+
+test("one multi-unit support march reserves one slot, snapshots its formation and returns only to its owner",()=>{
+  const {mkdtempSync,rmSync}=require("node:fs");
+  const {join}=require("node:path");
+  const {tmpdir}=require("node:os");
+  const SQLite=require("better-sqlite3");
+  const dir=mkdtempSync(join(tmpdir(),"campaign-interface-"));
+  process.env.DATABASE_PATH=join(dir,"game.sqlite");
+  const game=new(require("../database/database"))();
+  const sql=new SQLite(process.env.DATABASE_PATH);
+  const clock=Date.now;
+  let now=Date.UTC(2031,0,5,12);
+  Date.now=()=>now;
+  try{
+    const [sender,receiver]=["CampaignSender","CampaignReceiver"].map(name=>game.createUser(name+"@example.test",name,"fixture").userId);
+    game.runtime(sender);
+    game.runtime(receiver);
+    assert.equal(game.createAlliance(sender,"Campaign Fleet").error,undefined);
+    const alliance=game.allianceState(sender).alliance.id;
+    sql.prepare("INSERT INTO alliance_members(user_id,alliance_id) VALUES (?,?)").run(receiver,alliance);
+    const army={"Explorer Trooper":100,"Railgunner":40};
+    const selected={"Explorer Trooper":20,"Railgunner":10};
+    sql.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(army),sender);
+    assert.match(game.sendAllianceReinforcement(sender,receiver,selected,"8").error,/formation/);
+    const first=game.sendAllianceReinforcement(sender,receiver,selected,"default");
+    assert.ok(first.missionId,first.error);
+    const details=game.getAlienCampaign(receiver);
+    assert.equal(details.reinforcementSlots,1);
+    const [incoming]=details.reinforcements;
+    assert.deepEqual(incoming.units,selected);
+    assert.equal(incoming.canRecall,false);
+    assert.deepEqual(incoming.formationSnapshot.groups,campaignFormation(selected,undefined,true));
+    assert.equal(game.campaignReinforcements(sender)[0].canRecall,true);
+    assert.match(game.recallAllianceReinforcement(receiver,first.missionId).error,/unavailable/);
+    const firstRecall=game.recallAllianceReinforcement(sender,first.missionId);
+    assert.equal(game.campaignReinforcements(receiver)[0].recall_at,firstRecall.returnsAt);
+    assert.match(game.recallAllianceReinforcement(sender,first.missionId).error,/unavailable/);
+    now=firstRecall.returnsAt;
+    game.advanceCampaignTimeline(now);
+    assert.equal(game.campaignReinforcements(sender).length,0);
+    const second=game.sendAllianceReinforcement(sender,receiver,selected,"default");
+    now=second.arrivesAt;
+    game.advanceCampaignTimeline(now);
+    assert.equal(sql.prepare("SELECT stationed FROM alliance_reinforcements WHERE id=?").get(second.missionId).stationed,1);
+    const secondRecall=game.recallAllianceReinforcement(sender,second.missionId);
+    now=secondRecall.returnsAt;
+    game.advanceCampaignTimeline(now);
+    game.advanceCampaignTimeline(now);
+    const restored=JSON.parse(game.runtime(sender).army);
+    for(const [unit,count] of Object.entries(army))assert.equal(restored[unit],count);
+    assert.equal(game.campaignReinforcements(receiver).length,0);
+
+    const attacker=game.createUser("campaign-attacker@example.test","CampaignEnemy","fixture").userId;
+    game.runtime(attacker);
+    const positions=sql.prepare("SELECT user_id,x,y FROM base_positions WHERE user_id IN (?,?,?)").all(sender,receiver,attacker);
+    const origin=positions.find(row=>row.user_id===attacker),target=positions.find(row=>row.user_id===receiver);
+    const attackId=Number(sql.prepare(`INSERT INTO player_missions(attacker_id,defender_id,army,launched_at,arrives_at)
+      VALUES (?,?,?,?,?)`).run(attacker,receiver,JSON.stringify({origin,target,units:{"Explorer Trooper":10}}),now,now+7200000).lastInsertRowid);
+    const targeted=game.sendPlayerBattleSupport(sender,attackId,selected,"default");
+    assert.ok(targeted.missionId,targeted.error);
+    assert.equal(game.getAlienCampaign(receiver).reinforcementSlots,1);
+    assert.match(game.recallAllianceReinforcement(receiver,targeted.missionId,"pvp").error,/unavailable/);
+    const recalled=game.recallAllianceReinforcement(sender,targeted.missionId,"pvp");
+    assert.ok(recalled.returnsAt);
+    assert.equal(game.getAlienCampaign(receiver).reinforcementSlots,0);
+    now=recalled.returnsAt;
+    game.advanceCampaignTimeline(now);
+    assert.equal(game.campaignReinforcements(receiver).length,0);
+    const restoredAgain=JSON.parse(game.runtime(sender).army);
+    for(const [unit,count] of Object.entries(army))assert.equal(restoredAgain[unit],count);
+  }finally{
+    Date.now=clock;
+    sql.close();
+    game.close();
+    rmSync(dir,{force:true,recursive:true});
+  }
+});

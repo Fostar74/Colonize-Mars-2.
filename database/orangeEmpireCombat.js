@@ -81,7 +81,7 @@ function sameAlliance(db, first, second) {
     WHERE a.user_id=? AND b.user_id=?`).get(first, second);
 }
 
-function sendSupport(db, game, userId, attackId, units, now) {
+function sendSupport(db, game, userId, attackId, units, now, formationSlot) {
   if (!combatEnabled()) return {error:"Orange Empire combat is disabled."};
   return db.transaction(() => {
     const attack = db.prepare("SELECT * FROM orange_empire_attacks WHERE id=? AND result IS NULL AND station_id IS NULL AND arrives_at>?").get(attackId, now);
@@ -96,10 +96,12 @@ function sendSupport(db, game, userId, attackId, units, now) {
     }
     const travel = 60000;
     if (now + travel > attack.arrives_at) return {error:"Reinforcements would arrive too late."};
+    const snapshot=game.reinforcementFormation(userId,units,formationSlot);
+    if(snapshot?.error)return snapshot;
     for (const [unit,count] of Object.entries(units)) current.army[unit] -= count;
     writeArmy(db,userId,current.army);
-    const {lastInsertRowid} = db.prepare(`INSERT INTO orange_empire_support(attack_id,sender_id,army,arrives_at,travel_ms)
-      VALUES (?,?,?,?,?)`).run(attackId,userId,JSON.stringify(units),now+travel,travel);
+    const {lastInsertRowid} = db.prepare(`INSERT INTO orange_empire_support(attack_id,sender_id,army,arrives_at,travel_ms,formation_snapshot)
+      VALUES (?,?,?,?,?,?)`).run(attackId,userId,JSON.stringify(units),now+travel,travel,snapshot?JSON.stringify(snapshot):null);
     return {missionId:Number(lastInsertRowid), arrivesAt:now+travel};
   }).immediate();
 }
@@ -138,10 +140,10 @@ function settleAttack(db, game, attack, now) {
     const defender = humanDefense(game,attack.player_id,deployed,now,npcGear);
     const stationed = attack.station_id ? [] : allianceDefense.stationed(db,game,attack.player_id,now,npcGear);
     const eligibleSupport = attack.station_id ? stationTroops.filter(row=>row!==owner).slice(0,maxSupport) :
-      support.filter(row=>row.arrives_at<=now && sameAlliance(db,row.sender_id,attack.player_id)).slice(0,maxSupport-stationed.length);
+      support.filter(row=>row.arrives_at<=now && row.recall_started_at==null && sameAlliance(db,row.sender_id,attack.player_id)).slice(0,maxSupport-stationed.length);
     const contingents = eligibleSupport.map(row=>({
       id:row.id ?? row.user_id,
-      ...humanDefense(game,row.sender_id ?? row.user_id,JSON.parse(row.army),now,npcGear)
+      ...allianceDefense.supportDefense(game,row.sender_id ?? row.user_id,JSON.parse(row.army),now,npcGear,row.formation_snapshot)
     }));
     const opposingGear = allianceDefense.opponentProtocolGear(defender.gear,[...stationed,...contingents]);
     const catalog = game.talentCatalog();
@@ -232,7 +234,7 @@ function settleAttack(db, game, attack, now) {
   }
   const travel = attack.arrives_at - attack.launched_at;
   db.prepare("UPDATE orange_empire_attacks SET result=?,returns_at=? WHERE id=?").run(JSON.stringify(result),now+travel,attack.id);
-  db.prepare("UPDATE orange_empire_support SET returns_at=?+travel_ms WHERE attack_id=?").run(now,attack.id);
+  db.prepare("UPDATE orange_empire_support SET returns_at=?+travel_ms WHERE attack_id=? AND returns_at IS NULL").run(now,attack.id);
 }
 
 function settle(db, game, now) {
@@ -265,7 +267,7 @@ function settle(db, game, now) {
 function mapAttacks(db, userId) {
   if (!combatEnabled()) return [];
   return db.prepare(`SELECT a.id,a.commander_id,a.player_id,a.station_id,a.origin_x,a.origin_y,a.x,a.y,a.launched_at,a.arrives_at,u.username,
-      (SELECT COUNT(*) FROM orange_empire_support s WHERE s.attack_id=a.id) AS support_count,
+      (SELECT COUNT(*) FROM orange_empire_support s WHERE s.attack_id=a.id AND s.returns_at IS NULL) AS support_count,
       EXISTS(SELECT 1 FROM orange_empire_support s WHERE s.attack_id=a.id AND s.sender_id=?) AS joined
     FROM orange_empire_attacks a JOIN users u ON u.id=a.player_id
     WHERE a.result IS NULL AND (a.player_id=? OR a.player_id IN (

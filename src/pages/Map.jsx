@@ -1,3 +1,6 @@
+import CampaignArmy, {CampaignFormation} from "../shared/CampaignArmy";
+import CampaignList from "../shared/CampaignList";
+import {armySize,campaignFormation,campaignLimit,campaignTravel,proportionalArmy} from "../shared/campaignArmy";
 import AlienDefenseDetails from "../shared/AlienDefenseDetails";
 import BattleArmySummary from "../shared/BattleArmySummary";
 import BattleKnights from "../shared/BattleKnights";
@@ -40,20 +43,10 @@ import formations from "../shared/formations";
 import alienBases from "../shared/alienBases";
 import spaceStations from "../shared/spaceStations";
 import earthMapBackground from "../images/3C5B6E22-97A8-422D-B54F-96E836796ABC.png";
-const {units, marchLimit, cellsPerRow, defaultFormation, normalizeFormation}=formations;
-const {armyPopulation,profileFor}=require("../shared/unitProfiles");
+const {units, cellsPerRow, defaultFormation, normalizeFormation}=formations;
+const {profileFor}=require("../shared/unitProfiles");
 const allianceMineArtDirectory=(process.env.PUBLIC_URL||"").replace(/\/$/,"")+"/alliance-mines/";
 const allianceMineArtKey=mine=>mine.resource+"-"+(mine.status==="construction"?"construction":"completed");
-const unitPopulation=unit=>Number(profileFor(unit)?.population||1);
-const selectArmyWithinPopulation=(available,limit)=>{
-  let remaining=limit;const selected={};
-  for(const unit of units){
-    const cost=unitPopulation(unit);
-    selected[unit]=Math.min(Math.floor(remaining/cost),Math.max(0,Number(available?.[unit])||0));
-    remaining-=selected[unit]*cost;
-  }
-  return selected;
-};
 
 const formationTypes = {
   Ground: ["Ground", "Сухопътни", 1],
@@ -197,7 +190,7 @@ function Map() {
   const [knightAdded,setKnightAdded]=useState(false);
   const [formationRows,setFormationRows]=useState({});
   const [marchLoading, setMarchLoading] = useState(false);
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [campaignRecall,setCampaignRecall]=useState(null);
   const [marchSuccess, setMarchSuccess] = useState("");
   const [marchNotice, setMarchNotice] = useState("");
   const [stationBusy,setStationBusy]=useState(false);
@@ -795,9 +788,11 @@ function Map() {
   const levelGapBlocked=selectedTarget?.type==="castle"&&ownBase&&hasPvpLevelGap(
     playerLevelFromXp(ownBase.player_xp),playerLevelFromXp(selectedTarget.player_xp),selectedTarget.abandoned);
   const targetIsOwn=selectedTarget?.type==="castle"&&selectedTarget.username===ownUsername;
-  const sameAllianceTarget=selectedTarget?.type==="castle"&&campaign.stations?.allianceId&&selectedTarget.alliance_id&&String(campaign.stations.allianceId)===String(selectedTarget.alliance_id);
+  const sameAllianceTarget=selectedTarget?.type==="castle"&&ownBase?.alliance_id&&selectedTarget.alliance_id&&String(ownBase.alliance_id)===String(selectedTarget.alliance_id);
   // Reinforcements are available only to verified members of the same alliance.
   const canSupport=Boolean(sameAllianceTarget);
+  const reinforcementShortcut=missionSearch.get("reinforce");
+  const openedReinforcement=useRef(null);
   const openMarch = async (type, target, origin) => {
     setMarchNotice("");
     setMarchLoading(true);
@@ -809,13 +804,15 @@ function Map() {
       setAvailableArmy(data.gameProgress?.army || {});
       setAvailableResources(data.gameProgress?.resources || {});
         if(target?.type==="mothership"){
-          setMarchUnits(selectArmyWithinPopulation(data.gameProgress?.army,marchLimit));
+          setMarchUnits(proportionalArmy(data.gameProgress?.army||{},100,campaignLimit(type,target)));
         }else if(type==="Espionage")setMarchUnits({"Rover Scout":Math.min(1,Number(data.gameProgress?.army?.["Rover Scout"]||0))});
         else setMarchUnits({});
       setTradeAmounts({Gold:0,Iron:0,Water:0,Solar:0});
-      const firstAttackSlot=Object.keys(attackPresets)[0];
-      setMarchFormationSlot(firstAttackSlot || "default");
-      setFormationRows(firstAttackSlot ? attackPresets[firstAttackSlot] : defaultFormation());
+      const defense=type==="Support";
+      const presets=defense?defensePresets:attackPresets;
+      const firstSlot=(defense&&presets[formationSettings.defenseSlot]?String(formationSettings.defenseSlot):Object.keys(presets)[0])||"default";
+      setMarchFormationSlot(firstSlot);
+      setFormationRows(presets[firstSlot]||defaultFormation(defense));
       setKnightAdded(false);
       setMarchDraft({type,target,origin});
       } catch(err){setMarchNotice(err.message);} finally{setMarchLoading(false);}
@@ -832,10 +829,16 @@ function Map() {
     }
     openMarch(type, selectedTarget, home);
   };
-  const pvpDistance=marchDraft?.type==="Attack"&&marchDraft?.target?.type==="castle"
-    ?Math.max(Math.abs(Number(marchDraft.origin.x)-Number(marchDraft.target.x)),Math.abs(Number(marchDraft.origin.y)-Number(marchDraft.target.y))):null;
-  const pvpTravelSeconds=pvpDistance===null?null:Math.max(1,pvpDistance)*30;
-  const pvpTravelLabel=pvpTravelSeconds===null?"":(Math.floor(pvpTravelSeconds/3600)>0?Math.floor(pvpTravelSeconds/3600)+" "+t("h","ч")+" ":"")+(Math.floor(pvpTravelSeconds%3600/60)>0?Math.floor(pvpTravelSeconds%3600/60)+" "+t("min","мин")+" ":"")+(pvpTravelSeconds%60>0?pvpTravelSeconds%60+" "+t("sec","сек"):"");
+  useEffect(()=>{
+    if(!reinforcementShortcut||openedReinforcement.current===reinforcementShortcut||!ownBase?.alliance_id)return;
+    const ally=castles.find(base=>String(base.user_id)===reinforcementShortcut);
+    if(!ally||String(ally.user_id)===String(ownBase.user_id)||String(ally.alliance_id)!==String(ownBase.alliance_id))return;
+    openedReinforcement.current=reinforcementShortcut;
+    const target={type:"castle",...ally};
+    setViewCenter({x:ally.x,y:ally.y});
+    setSelectedTarget(target);
+    void openMarch("Support",target,ownBase);
+  },[reinforcementShortcut,ownBase,castles,openMarch]);
   const openOwnAllianceMine=()=>{
     const mine=allianceMines.find(tile=>tile.ally && tile.id===allianceMine?.active?.id);
     if(!mine)return;
@@ -883,16 +886,17 @@ function Map() {
     }
   };
   const prepareMarch = async () => {
-    setPreviewOpen(false);
     const isEspionage=marchDraft?.type==="Espionage"&&marchDraft?.target?.type==="castle";
     const isAlienAttack=marchDraft?.type==="Attack"&&marchDraft?.target?.type==="alien";
     const isMothershipAttack=marchDraft?.type==="Attack"&&marchDraft?.target?.type==="mothership";
     const isPlayerAttack=marchDraft?.type==="Attack"&&marchDraft?.target?.type==="castle"&&!targetIsOwn;
-    const isSupport=marchDraft?.type==="Support"&&marchDraft?.target?.type==="castle"&&sameAllianceTarget;
+    const isSupport=marchDraft?.type==="Support"&&marchDraft?.target?.type==="castle"&&
+      (marchDraft.target.playerAttackId||marchDraft.target.orangeEmpireAttackId||
+       (ownBase?.alliance_id&&String(marchDraft.target.alliance_id)===String(ownBase.alliance_id)));
     const isStationDefense=marchDraft?.type==="Defend"&&marchDraft?.target?.type==="station";
     const isGathering=marchDraft?.type==="Gather"&&marchDraft?.target?.type==="mine";
     const isAllianceMine=marchDraft?.target?.type==="allianceMine";
-    if(!isEspionage&&selectedPopulation>marchLimit){setMarchNotice(t("A march can contain at most 50,000 population.","Походът може да включва най-много 50 000 популация."));return;}
+    if(!isEspionage&&overCampaignLimit){setMarchNotice(t("The army exceeds the campaign limit.","Армията надвишава лимита за кампанията."));return;}
     if((isAlienAttack||isMothershipAttack)&&!knightAdded){setMarchNotice("Add Cyber Knight before launching the attack.");return;}
     if(!isEspionage&&!isAlienAttack&&!isMothershipAttack&&!isPlayerAttack&&!isSupport&&!isStationDefense&&!isGathering&&!isAllianceMine){setMarchNotice("Choose an attackable target.");return;}
     const selected=Object.fromEntries(Object.entries(marchUnits).filter(([,n])=>n>0));
@@ -908,10 +912,10 @@ function Map() {
         return;
       }
       const base=(process.env.REACT_APP_API_URL||window.location.origin).replace(/\/$/,"");
-      const formation=Object.entries(selected).map(([unit,count])=>({unit,count,row:formationRows[unit],column:formationRows.columns?.[unit]}));
+      const formation=selectedFormation;
       const payload=isEspionage ? {userId:sessionStorage.getItem("userId"),quantity:Number(marchUnits["Rover Scout"]),target:{username:marchDraft.target.username,x:marchDraft.target.x,y:marchDraft.target.y}}
         : isSupport
-        ? {userId:Number(sessionStorage.getItem("userId")),recipientId:Number(marchDraft.target.user_id),units:selected,orangeEmpireAttackId:marchDraft.target.orangeEmpireAttackId,playerAttackId:marchDraft.target.playerAttackId}
+        ? {userId:Number(sessionStorage.getItem("userId")),recipientId:Number(marchDraft.target.user_id),units:selected,formationSlot:marchFormationSlot,orangeEmpireAttackId:marchDraft.target.orangeEmpireAttackId,playerAttackId:marchDraft.target.playerAttackId}
         : isGathering
         ? {userId:sessionStorage.getItem("userId"),mineId:marchDraft.target.id,units:selected}
         : isAlienAttack
@@ -959,7 +963,7 @@ function Map() {
       }else if(isMothershipAttack){
         mothershipClockOffset.current=data.launchedAt-Date.now();
         setClock(Date.now());
-        setCampaign(old=>({...old,mothershipEvent:{...old.mothershipEvent,attacksRemaining:data.attacksRemaining,myAttacks:(old.mothershipEvent?.myAttacks||0)+1,attacks:[...(old.mothershipEvent?.attacks||[]),{id:data.attackId,user_id:sessionStorage.getItem("userId"),username:sessionStorage.getItem("username"),origin_x:data.origin.x,origin_y:data.origin.y,launched_at:data.launchedAt,arrives_at:data.arrivesAt,resolved_at:null,damage:0,xp:0}]}}));
+        setCampaign(old=>({...old,mothershipEvent:{...old.mothershipEvent,attacksRemaining:data.attacksRemaining,myAttacks:(old.mothershipEvent?.myAttacks||0)+1,attacks:[...(old.mothershipEvent?.attacks||[]),{id:data.attackId,user_id:sessionStorage.getItem("userId"),username:sessionStorage.getItem("username"),origin_x:data.origin.x,origin_y:data.origin.y,launched_at:data.launchedAt,arrives_at:data.arrivesAt,resolved_at:null,damage:0,xp:0,army:selected,formation}]}}));
         setMarchSuccess(t("Cyber Knight is heading to the Alien Command Ship. Your full army returns after the battle in 30 seconds and can be sent again.","Cyber Knight лети към командния кораб на извънземните. Цялата ти армия ще се върне след битката след 30 секунди и ще можеш да я изпратиш отново."));
       }else if(isAlienAttack){
         const [latestCampaign,latestProgress]=await Promise.all([
@@ -980,8 +984,7 @@ function Map() {
       }
       setSelectedTarget(null);
       setMarchDraft(null);
-      setPreviewOpen(false);
-    }catch(e){setMarchNotice(e.message);}finally{setMarchLoading(false);}
+      }catch(e){setMarchNotice(e.message);}finally{setMarchLoading(false);}
   };
   const recallMineArmy=async mine=>{
     setMineRecallId(Number(mine.id));setMineNotice("");
@@ -1027,21 +1030,12 @@ function Map() {
     }catch(error){setMarchNotice(error.message);}
     finally{setMarchLoading(false);}
   };
-  const selectedTroops=Object.values(marchUnits).reduce((total,count)=>total+Number(count||0),0);
-  const selectedPopulation=armyPopulation(marchUnits);
-  const availableTroopCount=units.reduce((total,unit)=>total+Number(availableArmy[unit]||0),0);
-  const setMarchUnitWithinLimit=(unit,requested)=>{
-    setMarchUnits(old=>{
-      const cost=unitPopulation(unit);
-      const others=Object.entries(old).reduce((sum,[name,count])=>name===unit?sum:sum+Number(count||0)*unitPopulation(name),0);
-      const maxByPopulation=Math.max(0,Math.floor((marchLimit-others)/cost));
-      const amount=Math.max(0,Math.min(Number(availableArmy[unit]||0),maxByPopulation,Math.floor(Number(requested)||0)));
-      return {...old,[unit]:amount};
-    });
-  };
-  const addAllAvailableTroops=()=>setMarchUnits(selectArmyWithinPopulation(availableArmy,marchLimit));
-  const selectedCargoCapacity=Object.entries(marchUnits).reduce((total,[unit,count])=>total+Number(count||0)*Number(unitEconomy.cargoCapacity?.[unit]||0),0);
-  const previewRows=normalizeFormation(formationRows);
+  const marchConstraint=marchDraft?campaignLimit(marchDraft.type,marchDraft.target):{max:null,basis:"population"};
+  const selectedSize=armySize(marchUnits,marchConstraint.basis);
+  const overCampaignLimit=marchConstraint.max!==null&&selectedSize>marchConstraint.max;
+  const selectedFormation=campaignFormation(marchUnits,formationRows,marchDraft?.type==="Support");
+  const travelMs=marchDraft?campaignTravel(marchDraft,marchUnits,campaign.rapidDeployment,
+    campaign.invasionRecipients?.includes(Number(marchDraft.target.user_id))):0;
   const formationSettings=campaign.formations || {};
   const attackPresets=formationSettings.attackPresets || formationSettings.presets || {};
   const attackNames=formationSettings.attackNames || formationSettings.names || {};
@@ -1110,17 +1104,17 @@ function Map() {
     start:attack.launched_at,end:attack.arrives_at,
   }));
   const supportRoutes=(campaign.supportRoutes||[]).flatMap(m=>{
-    const sender=castles.find(base=>base.username===m.sender);
-    const recipient=castles.find(base=>base.username===m.recipient);
+    const sender=m.originX!=null?{x:m.originX,y:m.originY}:castles.find(base=>base.username===m.sender);
+    const recipient=m.targetX!=null?{x:m.targetX,y:m.targetY}:castles.find(base=>base.username===m.recipient);
     if(!sender||!recipient)return [];
     const duration=m.arrives_at-m.launched_at;
-    const recallStart=m.recall_at-duration;
+    const recallStart=m.recall_started_at??m.recall_at-duration;
     if(m.recall_at){
       const fraction=Math.max(0,Math.min(1,(recallStart-m.launched_at)/duration));
-      return [{id:"support-"+m.id,color:"#54b8ff",from:{x:sender.x+(recipient.x-sender.x)*fraction,y:sender.y+(recipient.y-sender.y)*fraction},
+      return [{id:"support-"+(m.variant||"stationed")+"-"+m.id,color:"#54b8ff",from:{x:sender.x+(recipient.x-sender.x)*fraction,y:sender.y+(recipient.y-sender.y)*fraction},
         to:sender,start:recallStart,end:m.recall_at}];
     }
-    return [{id:"support-"+m.id,color:"#54b8ff",from:sender,to:recipient,start:m.launched_at,end:m.arrives_at}];
+    return [{id:"support-"+(m.variant||"stationed")+"-"+m.id,color:"#54b8ff",from:sender,to:recipient,start:m.launched_at,end:m.arrives_at}];
   });
   const scoutRoutes=[...(campaign.scoutMissions||[]),...(campaign.playerScoutMissions||[])].filter(m=>!m.returned_at).map(m=>({
     id:"scout-"+m.id,color:"#f7d34e",from:clock<m.arrives_at?m.origin:m.target,to:clock<m.arrives_at?m.target:m.origin,
@@ -1152,8 +1146,69 @@ function Map() {
       clock: mothershipClock,
     }));
   const routes=[...attackRoutes,...allianceAttackRoutes,...mothershipRoutes,...invasionRoutes,...supportRoutes,...scoutRoutes,...gatheringRoutes].filter(route=>route.end>(route.clock??clock));
-  const myMothershipMarches = mothershipRoutes.filter(route =>
-    String(route.userId) === sessionStorage.getItem("userId"));
+  const viewerId=Number(sessionStorage.getItem("userId"));
+  const home={...ownBase,username:ownUsername};
+  const buildGathering=(mine,type)=>({
+    key:type+"-"+mine.id,type,origin:{...home,x:mine.origin_x,y:mine.origin_y},
+    destination:{username:type==="mine"?localLabel("External Mine"):localLabel("Alliance Mine"),x:mine.x,y:mine.y},
+    status:clock<mine.arrives_at?"travelling":mine.mode==="construction"?"construction":"gathering",
+    remaining:clock<mine.arrives_at?mine.arrives_at-clock:null,
+    army:JSON.parse((type==="mine"?mine.gathering_units:mine.units)||"{}"),
+    cargo:{[mine.resource]:mine.gathered},work:mine.work,
+    recall:mine,
+  });
+  const activeCampaigns=[
+    ...(campaign.reinforcements||[]).map(m=>({
+      key:"reinforcement-"+(m.variant||"base")+"-"+m.id,type:"reinforcement",id:m.id,variant:m.variant,
+      origin:{username:m.sender,x:m.originX,y:m.originY},destination:{username:m.recipient,x:m.targetX,y:m.targetY},
+      status:m.recall_at?"returning":clock<m.arrives_at?"supporting":"stationed",
+      remaining:m.recall_at?m.recall_at-clock:clock<m.arrives_at?m.arrives_at-clock:null,
+      army:m.units,formation:m.formationSnapshot?.groups??null,
+      formationName:m.formationSnapshot?.name,recall:m.canRecall,
+    })),
+    ...playerMarches.filter(m=>!m.returned_at&&(!m.incoming||!m.result)).map(m=>({
+      key:"player-"+m.id,type:"player",id:m.id,
+      origin:{...m.origin,username:m.attacker_name},destination:{...m.target,username:m.defender_name},
+      status:m.result?"returning":"travelling",remaining:(m.result?m.returns_at:m.arrives_at)-clock,
+      army:m.result?.survivors||m.units||{},cargo:m.result?.loot,
+      formation:m.formation??null,recall:!m.incoming&&!m.result&&m.arrives_at>clock,
+    })),
+    ...alienMarches.filter(m=>!m.returned_at).map(m=>({
+      key:"alien-"+m.id,type:"alien",origin:{...m.origin,username:ownUsername},
+      destination:{...m.target,username:t("Alien Base","Извънземна база")+" "+m.level},
+      status:m.result?"returning":"travelling",remaining:(m.result?m.returns_at:m.arrives_at)-clock,
+      army:m.result?.survivors||m.units||{},formation:m.formation??null,
+    })),
+    ...myGatheringMines.map(m=>buildGathering(m,"mine")),
+    ...(allianceMarch?[buildGathering(allianceMarch,"allianceMine")]:[]),
+    ...(mothership?.attacks||[]).filter(m=>Number(m.user_id)===viewerId&&m.resolved_at==null).map(m=>({
+      key:"ship-"+m.id,type:"ship",origin:{username:ownUsername,x:m.origin_x,y:m.origin_y},
+      destination:{...mothership.coordinates,username:localLabel("Alien Command Ship")},
+      status:"travelling",remaining:m.arrives_at-mothershipClock,army:m.army||{},formation:m.formation??null,
+    })),
+    ...[...(campaign.scoutMissions||[]),...(campaign.playerScoutMissions||[])].filter(m=>!m.returned_at).map((m,index)=>({
+      key:"scout-"+m.id+"-"+index,type:"scout",origin:{...m.origin,username:ownUsername},destination:m.target,
+      status:clock<m.arrives_at?"travelling":"returning",
+      remaining:(clock<m.arrives_at?m.arrives_at:m.returns_at)-clock,army:{"Rover Scout":m.report?.survivors??m.quantity},
+    })),
+  ];
+  const recallCampaign=async entry=>{
+    setCampaignRecall(entry.key);
+    setMarchNotice("");
+    try{
+      if(entry.type==="mine")return await recallMineArmy(entry.recall);
+      if(entry.type==="allianceMine")return await changeAllianceMine("withdraw",entry.recall);
+      const api=(process.env.REACT_APP_API_URL||window.location.origin).replace(/\/$/,"");
+      const Authorization="Bearer "+sessionStorage.getItem("authToken");
+      const response=await fetch(api+(entry.type==="reinforcement"?"/alliance/recall":"/player-missions/recall"),{
+        method:"POST",headers:{"Content-Type":"application/json",Authorization},body:JSON.stringify({userId:viewerId,missionId:entry.id,variant:entry.variant}),
+      });
+      if(!response.ok)throw Error((await response.json()).message||t("Recall failed.","Отзоваването е неуспешно."));
+      const latest=await fetch(api+"/alien-campaign/"+viewerId,{headers:{Authorization},cache:"no-store"});
+      if(latest.ok)setCampaign(await latest.json());
+      setMarchNotice(t("The army is returning.","Армията се прибира."));
+    }catch(error){setMarchNotice(error.message);}finally{setCampaignRecall(null);}
+  };
   const screenPoint=point=>({x:(point.x-.5)*tileSize+offset.x,y:(point.y-.5)*tileSize+offset.y});
 
   return (
@@ -1338,10 +1393,10 @@ function Map() {
         </div>
         </div>
       </div>
-      {(selectedTarget || marchDraft) && <div style={{position:"absolute",inset:0,zIndex:25,background:"rgba(3,8,19,.72)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
-        <div style={{background:"linear-gradient(135deg,#182c40,#0c1424)",border:"1px solid #5d8ca7",boxShadow:"0 16px 60px #000",borderRadius:12,color:"#f0f7ff",width:"min(920px,96vw)",maxHeight:"86vh",overflowY:"auto",padding:22}}>
+      {(selectedTarget || marchDraft) && <div role="dialog" aria-modal="true" aria-labelledby="map-campaign-title" style={{position:"absolute",inset:0,zIndex:1101,background:"rgba(3,8,19,.72)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+        <div className="campaign-modal-panel" style={{background:"linear-gradient(135deg,#182c40,#0c1424)",border:"1px solid #5d8ca7",boxShadow:"0 16px 60px #000",borderRadius:12,color:"#f0f7ff",width:"min(920px,96vw)",maxHeight:"86vh",overflowY:"auto",padding:22}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12}}>
-            <h2 style={{margin:0,color:"#9cdbff"}}>{marchDraft?localLabel("MARCH CONTROL"):localLabel("TARGET COMMAND")}</h2>
+            <h2 id="map-campaign-title" style={{margin:0,color:"#9cdbff"}}>{marchDraft?localLabel("MARCH CONTROL"):localLabel("TARGET COMMAND")}</h2>
             <button onClick={()=>{setSelectedTarget(null);setMarchDraft(null);setMarchNotice("");}}>{t("✕ Close","✕ Затвори")}</button>
           </div>
           {selectedTarget?.type==="station"&&<section style={{padding:14,margin:"12px 0",background:"linear-gradient(135deg,#163a40,#0d202b)",border:"1px solid #4bd4ba",borderRadius:10}}>
@@ -1459,7 +1514,7 @@ function Map() {
                   type==="Relocation"?field:false);
                 return <button key={type} disabled={!allowed} onClick={()=>chooseAction(type)}
                   style={{padding:"12px 18px",background:allowed?(type==="Attack"?"#9e4437":"#205c78"):"#253441",color:allowed?"white":"#788796",border:"1px solid #50718b",borderRadius:7,cursor:allowed?"pointer":"not-allowed"}}>
-                  {type==="Attack"?"⚔ ":type==="Espionage"?"◈ ":type==="Support"?"🛡 ":""}{localLabel(type)}
+                  {type==="Attack"?"⚔ ":type==="Espionage"?"◈ ":type==="Support"?"🛡 ":""}{type==="Support"?t("Reinforce","Подкрепи"):localLabel(type)}
                 </button>;
               })}
             </div>
@@ -1472,7 +1527,7 @@ function Map() {
           </div>}
           {marchLoading && <p>{t("Loading your army...","Зареждане на армията…")}</p>}
           {marchDraft && <div>
-            <h3>{localLabel(marchDraft.type)}: {marchDraft.origin.username} ({marchDraft.origin.x}:{marchDraft.origin.y}) → ({marchDraft.target.x}:{marchDraft.target.y})</h3>
+            <h3>{localLabel(marchDraft.type)}: {marchDraft.origin.username} ({marchDraft.origin.x}:{marchDraft.origin.y}) → {marchDraft.target.username||localLabel(marchDraft.target.resource||({"alien":"Alien Base","mothership":"Alien Command Ship","allianceMine":"Alliance Mine"}[marchDraft.target.type]||""))} ({marchDraft.target.x}:{marchDraft.target.y})</h3>
             {marchDraft.type==="Trade" ? <div>
               <p>{t("Direct transfers have been replaced by the marketplace. Publish an offer from your base; the other player must accept it before resources move.","Директното изпращане е заменено с пазар. Публикувай оферта от базата си; другият играч трябва да я приеме, преди ресурсите да се преместят.")}</p>
               <button type="button" onClick={()=>navigate("/game?market=1")}>{t("Open marketplace","Отвори пазара")}</button>
@@ -1493,95 +1548,49 @@ function Map() {
               <button disabled={marchLoading||!Number(marchUnits["Rover Scout"])||Number(marchUnits["Rover Scout"])>Number(availableArmy["Rover Scout"]||0)} onClick={prepareMarch}>{t("Send reconnaissance","Изпрати шпионаж")}</button>
               <button onClick={()=>setMarchDraft(null)}>{t("← Back to mission types","← Към видовете мисии")}</button>
             </div> : <>
-            <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",margin:"10px 0"}}><p style={{margin:0}}>{marchDraft.target.type==="mothership"?t("Maximum force selected ·","Избрана е максималната армия ·"):t("Select troops from your base army ·","Избери войски от базата ·")} {selectedPopulation.toLocaleString(locale)} / {marchLimit.toLocaleString(locale)} {t("population","популация")} ({selectedTroops.toLocaleString(locale)} {t("troops","войници")})</p><button type="button" disabled={!availableTroopCount} title={t("Only troops currently available at your base can be selected. Wounded troops must first recover in the Hospital.","Могат да се изберат само наличните войници в базата. Ранените трябва първо да се възстановят в болницата.")} onClick={addAllAvailableTroops}>{availableTroopCount<=marchLimit?t("Add All Available","Добави всички налични"):t("Add up to 50,000","Добави до 50 000")}</button></div>{availableTroopCount>marchLimit&&<p style={{fontSize:12,color:"#b5c7d9"}}>{t("Troops are selected in list order up to 50,000 population.","Войниците се избират по реда в списъка до 50 000 популация.")}</p>}
-            {marchDraft.type==="Attack" && marchDraft.target.type==="castle" && <p>{t("Estimated cargo capacity if the surviving army wins:","Очаквана товароносимост при победа на оцелялата армия:")} {selectedCargoCapacity.toLocaleString(locale)} {t("resources","ресурси")}</p>}
-            {formationMessage&&<p role="status">{localLabel(formationMessage)}</p>}
-            {!units.some(unit=>Number(availableArmy[unit]||0)>0) && <p>{t("No trained troops available. Train units at your base before preparing a march.","Няма обучени войски. Обучи единици в базата преди поход.")}</p>}
-            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10}}>
-              {units.map(unit=><label key={unit} style={{background:"#20384d",border:"1px solid #46637a",padding:10,borderRadius:8,display:"flex",flexDirection:"column",gap:6,opacity:Number(availableArmy[unit]||0)>0?1:.5}}>
-                <strong>{localLabel(unit)}</strong>
-                <span>{t("Available:","Налични:")} {Number(availableArmy[unit]||0)}</span>
-                <span>{t("Cargo per unit:","Товароносимост на единица:")} {Number(unitEconomy.cargoCapacity?.[unit]||0)}</span>
-                <span>{t("Population per unit:","Популация за войник:")} {unitPopulation(unit)} · {t("Can add:","Можеш да добавиш:")} {Math.max(0,Math.min(Number(availableArmy[unit]||0)-Number(marchUnits[unit]||0),Math.floor((marchLimit-selectedPopulation)/unitPopulation(unit))))}</span>
-                <input type="number" min="0" max={Number(availableArmy[unit]||0)} disabled={!Number(availableArmy[unit]||0)} value={marchUnits[unit]||0}
-                  onChange={e=>setMarchUnitWithinLimit(unit,e.target.value)}/>
-                <button disabled={!Number(availableArmy[unit]||0)} onClick={()=>setMarchUnitWithinLimit(unit,Number(availableArmy[unit]||0))}>{t("MAX","МАКС.")}</button>
-
-              </label>)}
+            <CampaignArmy available={availableArmy} selected={marchUnits} onChange={setMarchUnits} limit={marchConstraint}
+              initialPercentage={marchDraft.target.type==="mothership"?100:0}/>
+            {(marchDraft.type==="Attack"||marchDraft.type==="Support")&&(()=>{
+              const defense=marchDraft.type==="Support";
+              const presets=defense?defensePresets:attackPresets;
+              const names=defense?defenseNames:attackNames;
+              return <div style={{margin:"12px 0"}}>
+                <label>{defense?t("Defense formation","Формация за защита"):t("Attack formation","Формация за атака")}{" "}
+                  <select value={marchFormationSlot} onChange={event=>{
+                    const slot=event.target.value;setMarchFormationSlot(slot);setFormationRows(presets[slot]||defaultFormation(defense));
+                  }}>
+                    <option value="default">{defense?t("Standard defense","Стандартна защита"):t("Standard attack","Стандартна атака")}</option>
+                    {[1,2,3,4,5].map(slot=><option key={slot} value={slot} disabled={!presets[slot]}>{names[slot]||(defense?t("Defense formation","Формация за защита"):t("Attack formation","Формация за атака"))+" "+slot}</option>)}
+                  </select>
+                </label>
+                <details><summary>{t("Preview formation","Преглед на формацията")}</summary>
+                  <CampaignFormation formation={selectedFormation}/>
+                </details>
+              </div>;
+            })()}
+            <p>{t("Travel duration","Продължителност на пътуването")} · {formatDuration(travelMs)} · {t("Estimated arrival","Очаквано пристигане")} · {new Date(clock+travelMs).toLocaleTimeString(locale)}</p>
+            <div className="campaign-actions">
+              <button type="button" disabled={marchLoading||!selectedSize||overCampaignLimit||
+                (marchDraft.type==="Attack"&&["alien","mothership"].includes(marchDraft.target.type)&&(campaign.knightBusy||!knightAdded))}
+                onClick={prepareMarch} style={{background:"#26765e",color:"white",padding:"10px 22px"}}>{t("Send","Изпрати")}</button>
+              <button type="button" onClick={()=>setMarchDraft(null)}>{t("Back to mission types","Към видовете мисии")}</button>
             </div>
-            {marchDraft.type==="Attack" && (marchDraft.target.type==="alien" || marchDraft.target.type==="castle" || marchDraft.target.type==="mothership") && <div style={{margin:"10px 0"}}>
-              <strong>{t("Choose an attack formation","Избери формация за атака")}</strong>
-              <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:8}}>
-                {marchDraft.target.type==="mothership" && <button type="button"
-                  aria-pressed={marchFormationSlot==="default"}
-                  onClick={()=>{setMarchFormationSlot("default");setFormationRows(defaultFormation());}}
-                  style={{padding:"9px 14px",border:"1px solid #69a5c2",borderRadius:6,color:"#edf6ff",background:marchFormationSlot==="default"?"#26765e":"#20384d"}}>
-                  {t("Standard attack","Стандартна атака")}
-                </button>}
-                {[1,2,3,4,5].map(slot=>{
-                  const saved=attackPresets[slot];
-                  return <button key={slot} type="button" disabled={!saved}
-                    aria-pressed={String(slot)===marchFormationSlot}
-                    onClick={()=>{
-                      setMarchFormationSlot(String(slot));
-                      setFormationRows(saved||{});
-                    }}
-                    style={{padding:"9px 14px",border:"1px solid #69a5c2",borderRadius:6,color:"#edf6ff",background:String(slot)===marchFormationSlot?"#26765e":"#20384d",opacity:saved?1:.5}}>
-                    {attackNames[slot]||t("Attack formation","Формация за атака")+" "+slot}
-                  </button>;
-                })}
-              </div>
-              {!Object.keys(attackPresets).length && <p>{t("No saved attack formations yet. The standard attack layout is selected.","Още няма запазени формации за атака. Избрана е стандартната атака.")}</p>}
-            </div>
-            }
-            <div style={{marginTop:14,display:"flex",gap:8,flexWrap:"wrap"}}>
-              <button onClick={()=>setMarchUnits({})}>{t("Clear","Изчисти")}</button>
-              {marchDraft.type!=="Gather"&&<button type="button" disabled={!selectedTroops || selectedPopulation>marchLimit} onClick={()=>setPreviewOpen(true)}>{t("Preview formation","Преглед на строя")}</button>}
-              <button disabled={marchLoading || ((marchDraft.target.type==="alien"||marchDraft.target.type==="mothership") && (campaign.knightBusy || !knightAdded || (marchDraft.target.type==="alien"&&!marchFormationSlot))) || !selectedTroops || selectedPopulation>marchLimit} onClick={prepareMarch} style={{background:"#26765e",color:"white",padding:"10px 22px"}}>{marchDraft.type==="Construct"?t("Send construction army","Изпрати строителна армия"):marchDraft.type==="Gather"?t("Send gathering team","Изпрати поход за добив"):marchDraft.target.type==="mothership"?t("Attack Alien Command Ship (30 sec)","Атакувай командния кораб на извънземните (30 сек.)"):marchDraft.target.type==="alien"?t("Attack Alien Base","Атакувай извънземната база"):marchDraft.type==="Support"?t("Send reinforcements","Изпрати подкрепление"):marchDraft.target.type==="castle"?t("ATTACK","АТАКА"):t("Launch attack","Изпрати похода")}</button>
-              <button onClick={()=>setMarchDraft(null)}>{t("← Back to mission types","← Към видовете мисии")}</button>
-            </div>
-            {selectedPopulation>marchLimit && <p role="alert">{t("Cyber Knight can command at most 50,000 troops.","Cyber Knight може да води най-много 50 000 войници.")}</p>}
-            {pvpTravelSeconds!==null&&<p style={{margin:"8px 0",color:"#9cdbff",fontWeight:600}}>{t("Travel to player","Пътуване до играча")}: {pvpTravelLabel} · {pvpDistance} {t("map squares","квадратчета")}</p>}
-            <p style={{fontSize:12,color:"#b5c7d9"}}>{marchDraft.target.type==="allianceMine"?t("Work starts on arrival. You can withdraw your army at any time.","Работата започва при пристигане. Можеш да изтеглиш армията по всяко време."):marchDraft.type==="Gather"?t("Selected troops are reserved until the mine is depleted, then they return to your base.","Избраните войски се отделят до изчерпване на мината, след което се връщат в базата."):t("Selected troops leave your base immediately and return after the mission.","Избраните войски напускат базата веднага и се връщат след мисията.")}</p>
             </>}
             </>}
           </div>}
           {marchNotice && <p role="status" style={{color:"#ffdc9c"}}>{localLabel(marchNotice)}</p>}
         </div>
       </div>}
-      {previewOpen && marchDraft && <div role="dialog" aria-modal="true" aria-label={t("Formation preview","Преглед на строя")} style={{position:"fixed",inset:0,zIndex:55,background:"rgba(0,0,0,.86)",display:"grid",placeItems:"center",padding:16}}>
-        <div style={{width:"min(980px,96vw)",maxHeight:"90vh",overflowY:"auto",background:"#e8dec1",color:"#211c16",border:"3px solid #76664b",borderRadius:10,padding:18,boxShadow:"0 12px 50px #000"}}>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12}}>
-            <div><h2 style={{margin:"0 0 4px"}}>{t("Attack formation preview","Преглед на бойната формация")}</h2><div>{marchDraft.target.username||t("Alien base","Извънземна база")} · {marchDraft.target.x}:{marchDraft.target.y}</div></div>
-            <button type="button" aria-label={t("Close preview","Затвори прегледа")} onClick={()=>setPreviewOpen(false)}>✕</button>
-          </div>
-          <div style={{overflowX:"auto",marginTop:14}}><div style={{minWidth:640,display:"grid",gridTemplateColumns:"56px repeat(7,minmax(0,1fr))",gap:6}}>
-            {[4,3,2,1].map(row=><React.Fragment key={row}><strong style={{alignSelf:"center",textAlign:"center"}}>{row}<br/>{t("ROW","РЕД")}</strong>{Array.from({length:7},(_,column)=>{
-              const unit=units.find(name=>previewRows[name]===row&&previewRows.columns[name]===column);
-              const count=unit?Number(marchUnits[unit]||0):0;
-              return <div key={column} style={{minHeight:92,display:"flex",flexDirection:"column",justifyContent:"space-between",padding:6,background:"#f6f0df",border:"1px solid #9d8b6a",borderRadius:4,textAlign:"center"}}>
-                {unit&&count>0&&<><strong style={{fontSize:12}}>{localLabel(unit)}</strong><small>{formationUnitTypes[unit]?.[1] ? t(formationUnitTypes[unit][0],formationUnitTypes[unit][1]) : ""} · {t("Range","Обхват")} {formationUnitTypes[unit]?.[2]}</small><b style={{background:"white",borderRadius:4,padding:3}}>{count.toLocaleString(locale)}</b></>}
-              </div>;
-            })}</React.Fragment>)}
-          </div></div>
-          <div style={{margin:"12px 0",padding:10,textAlign:"center",fontWeight:"bold",background:"#897452",color:"white"}}>{t("Target wall","Стена на целта")}</div>
-          <p>{t("Troops in formation:","Войници във формацията:")} {selectedTroops.toLocaleString(locale)} · {t("Formation:","Формация:")} {marchFormationSlot==="default"?t("Standard attack","Стандартна атака"):attackNames[marchFormationSlot]||t("Attack formation","Формация за атака")+" "+marchFormationSlot}</p>
-          <div style={{display:"flex",justifyContent:"flex-end",gap:8,flexWrap:"wrap"}}>
-            <button type="button" onClick={()=>setPreviewOpen(false)}>{t("Back to army selection","Назад към избора на войници")}</button>
-            <button type="button" disabled={marchLoading || ((marchDraft.target.type==="alien"||marchDraft.target.type==="mothership") && (campaign.knightBusy || !knightAdded || (marchDraft.target.type==="alien"&&!marchFormationSlot))) || !selectedTroops || selectedPopulation>marchLimit} onClick={prepareMarch} style={{background:"#26765e",color:"white",padding:"10px 22px"}}>{marchDraft.target.type==="mothership"?t("Attack Alien Command Ship (30 sec)","Атакувай командния кораб на извънземните (30 сек.)"):t("Send attack","Изпрати похода")}</button>
-          </div>
-        </div>
-      </div>}
-      {marchSuccess && <div role="dialog" aria-modal="true" aria-label={t("March sent","Походът е изпратен")} style={{position:"fixed",inset:0,zIndex:60,background:"rgba(0,0,0,.72)",display:"grid",placeItems:"center",padding:16}}>
+      {marchSuccess && <div role="dialog" aria-modal="true" aria-label={t("March sent","Походът е изпратен")} style={{position:"fixed",inset:0,zIndex:1103,background:"rgba(0,0,0,.72)",display:"grid",placeItems:"center",padding:16}}>
         <div style={{width:"min(640px,94vw)",padding:28,textAlign:"center",background:"#f4efdf",color:"#181818",border:"3px solid #857450",borderRadius:10,boxShadow:"0 12px 50px #000"}}>
           <h2>{t("March sent successfully!","Походът е изпратен успешно!")}</h2><p>{localLabel(marchSuccess)}</p>
           <button type="button" onClick={()=>setMarchSuccess("")} style={{background:"#26765e",color:"white",padding:"10px 24px"}}>{t("Continue","Продължи")}</button>
         </div>
       </div>}
       <button type="button" onClick={()=>{setCampaignTab("active");setMarchHistoryOpen(true);}} style={{position:"absolute",right:18,bottom:22,zIndex:12,background:"#142b39",color:"#ccecff",border:"1px solid #64a9c9",padding:"12px 20px",borderRadius:8,cursor:"pointer"}}>{t("🚀 CAMPAIGNS","🚀 КАМПАНИИ")}</button>
-      {marchHistoryOpen && <div style={{position:"absolute",inset:0,zIndex:40,background:"rgba(0,0,0,.76)",display:"grid",placeItems:"center",padding:16}}>
-        <div style={{width:"min(850px,95vw)",maxHeight:"85vh",overflowY:"auto",padding:24,background:"#122334",color:"#edf6ff",border:"1px solid #69a5c2",borderRadius:12}}>
-          <div style={{display:"flex",justifyContent:"space-between"}}><h2 style={{margin:0}}>{t("🚀 CAMPAIGNS","🚀 КАМПАНИИ")}</h2><button onClick={()=>setMarchHistoryOpen(false)}>{t("✕ Close","✕ Затвори")}</button></div>
+      {marchHistoryOpen && <div role="dialog" aria-modal="true" aria-labelledby="campaign-list-title" style={{position:"absolute",inset:0,zIndex:1102,background:"rgba(0,0,0,.76)",display:"grid",placeItems:"center",padding:16}}>
+        <div className="campaign-modal-panel" style={{width:"min(850px,95vw)",maxHeight:"85vh",overflowY:"auto",padding:24,background:"#122334",color:"#edf6ff",border:"1px solid #69a5c2",borderRadius:12}}>
+          <div style={{display:"flex",justifyContent:"space-between"}}><h2 id="campaign-list-title" style={{margin:0}}>{t("🚀 CAMPAIGNS","🚀 КАМПАНИИ")}</h2><button onClick={()=>setMarchHistoryOpen(false)}>{t("✕ Close","✕ Затвори")}</button></div>
           <nav aria-label={t("Campaign sections","Раздели на кампаниите")} style={{display:"flex",flexWrap:"wrap",gap:8,margin:"16px 0"}}>
             {[
               ["campaigns",t("Campaigns","Кампании")],
@@ -1661,8 +1670,11 @@ function Map() {
             <p>{t("The selected defense formation is used for future player battles. You can change it at any time.","Избраната формация за защита се използва в бъдещи битки с играчи. Можеш да я смениш по всяко време.")}</p>
             {formationMessage&&<p role="status">{localLabel(formationMessage)}</p>}
           </section> : <>
-          {campaignTab==="active" && !scoutMarches.length && !alienMarches.length && !playerMarches.length && !myGatheringMines.length && !myMothershipMarches.length && !allianceMarch &&
-            <p>{t("No active marches. Close this panel and select a target on the map to start a march.","Няма активни походи. Затвори панела и избери цел на картата, за да започнеш поход.")}</p>}
+          {campaignTab==="active"&&<>
+            <CampaignList entries={activeCampaigns} slots={campaign.reinforcementSlots}
+              recalling={campaignRecall} onRecall={recallCampaign} formatDuration={formatDuration}/>
+            {(marchNotice||mineNotice||allianceMineNotice)&&<p role="status">{localLabel(marchNotice||mineNotice||allianceMineNotice)}</p>}
+          </>}
           {campaignTab==="active"&&(campaign.invasionRoutes||[]).length>0&&<section style={{margin:"14px 0",padding:12,border:"1px solid #9c5353",borderRadius:9,background:"rgba(78,25,30,.3)"}}>
             <h3>⚔️ {localLabel("Alien Invasion")} — {t("Incoming attacks against alliance members","Атаки срещу членовете на алианса")}</h3>
             {(campaign.invasionRoutes||[]).map(attack=><div key={attack.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",padding:"9px 0",borderBottom:"1px solid #70545a"}}>
@@ -1677,40 +1689,8 @@ function Map() {
               }}>{attack.targetName} · {attack.targetX}:{attack.targetY} · 🛡 {t("Open base","Към базата")}</button>
             </div>)}
           </section>}
-          {campaignTab==="active" && myMothershipMarches.length>0 && <section>
-            <h3>{t("Alien Command Ship attacks","Атаки срещу командния кораб на извънземните")}</h3>
-            {myMothershipMarches.map(march => <div key={march.id}>
-              {march.from.x}:{march.from.y} → {march.to.x}:{march.to.y} · {t("Arrival","Пристигане")} · {formatDuration(march.end-mothershipClock)}
-            </div>)}
-          </section>}
-          {campaignTab==="active"&&allianceMarch&&<section>
-            <h3>{localLabel("Alliance Mine")} · {allianceMarch.x}:{allianceMarch.y}</h3>
-            {clock<allianceMarch.arrives_at
-              ? <p>{t("Arrival in","Пристига след")} {formatDuration(allianceMarch.arrives_at-clock)}</p>
-              : allianceMarch.mode==="construction"
-                ? <p>{t("Construction points earned","Спечелени строителни точки")} {(allianceMarch.work/3600000).toLocaleString(locale,{maximumFractionDigits:2})}</p>
-                : <p>{t("Resources gathered","Добити ресурси")} {allianceMarch.gathered.toLocaleString(locale)} / {allianceMarch.capacity.toLocaleString(locale)} {localLabel(allianceMarch.resource)}</p>}
-            <button type="button" disabled={allianceMineBusy} onClick={()=>changeAllianceMine("withdraw",allianceMarch)}>{t("Withdraw army","Изтегли армията")}</button>
-          </section>}
-          {campaignTab==="active"&&allianceMineNotice&&<p role="status">{localLabel(allianceMineNotice)}</p>}
-          {campaignTab==="active"&&myGatheringMines.length>0&&<section>
-            <h3>{t("Gathering","Събиране")}</h3>
-            {myGatheringMines.map(mine=>{
-              const travelling=clock<Number(mine.arrives_at);
-              const seconds=travelling?Math.max(0,Math.ceil((Number(mine.arrives_at)-clock)/1000)):Math.ceil(Number(mine.amount||0)/Math.max(1,Number(mine.gathering_rate)||1000)*3600);
-              const resource={gold:t("Gold","злато"),iron:t("Iron","желязо"),water:t("Water","вода"),solar:t("Solar","слънчева енергия")}[mine.resource];
-              return <div key={mine.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",padding:"6px 0",borderBottom:"1px solid #536c80"}}>
-                <span>{resource} · {mine.x}:{mine.y} · {travelling?t("Marching","Походът пътува"):t("Gathering","Събиране")} · {travelling?formatDuration(seconds*1000):Number(mine.amount||0).toLocaleString(locale)+" "+t("remaining","остават")} · {formatDuration(seconds*1000)}</span>
-                <button type="button" disabled={mineRecallId===Number(mine.id)} onClick={()=>recallMineArmy(mine)}>{mineRecallId===Number(mine.id)?t("Recalling…","Отзоваване…"):t("Recall army","Отзови армията")}</button>
-              </div>;
-            })}
-            {mineNotice&&<p role="status">{localLabel(mineNotice)}</p>}
-          </section>}
-          {(campaignTab==="reports" || scoutMarches.length>0 || playerScoutMarches.some(m=>!m.report)) && <h3>{t("Reconnaissance","Разузнаване")}</h3>}
-          {playerScoutMarches.filter(m=>!m.report).map(m=><article key={"player-scout-"+m.id} style={{padding:12,margin:"8px 0",border:"1px solid #50718b",borderRadius:8}}>
-            <strong>🔎 {t("Espionage against","Шпионаж срещу")} {m.target.username} · {m.target.x}:{m.target.y}</strong>
-            <p>{t("Arriving in","Пристига след")} {formatDuration(m.arrives_at-clock)} · {m.quantity} × {localLabel("Rover Scout")}</p>
-          </article>)}
+          {campaignTab==="reports"&&<>
+          <h3>{t("Reconnaissance","Разузнаване")}</h3>
           {scoutMarches.map(mission=>{
             const returning=clock>=mission.arrives_at;
             const remaining=Math.max(0,Math.ceil(((returning?mission.returns_at:mission.arrives_at)-clock)/1000));
@@ -1726,10 +1706,6 @@ function Map() {
           {(alienMarches.length>0) && <h3>{campaignTab==="reports" ? t("Alien Mission Reports","Доклади от извънземни мисии") : t("Alien Attacks","Атаки срещу извънземни")}</h3>}
         {alienMarches.map(m=><details key={m.id} style={{marginBottom:10,borderBottom:"1px solid #536c80",paddingBottom:8}}>
           <summary>{t("Mission #","Мисия №")}{m.id} {t("· Alien Lv","· Извънземна база ниво")} {m.level} · {m.result ? (m.result.victory?localLabel("VICTORY"):localLabel("DEFEAT")) : localLabel("Travelling")}{!m.returned_at && ` · ${m.result ? localLabel("Returning") : localLabel("Arrival")} · ${formatDuration((m.result ? m.returns_at : m.arrives_at)-clock)}` }</summary>
-          {campaignTab==="active" ? (m.result
-            ? <p><strong>{t("Survivors:","Оцелели:")}</strong> {Object.entries(m.result.survivors||{}).filter(([,count])=>Number(count)>0).map(([unit,count])=>`${localLabel(unit)}: ${Number(count).toLocaleString(locale)}`).join(", ")||"0"}</p>
-            : <>{m.cyberKnightLevel&&<p>{t("Commander: Cyber Knight Lv","Командир: Cyber Knight ниво")} {m.cyberKnightLevel}</p>}{m.formation?.length?<ul>{m.formation.map(({unit,count,row},index)=><li key={index}>{count.toLocaleString(locale)} {localLabel(unit)} {t("· Row","· Ред")} {row}</li>)}</ul>:m.units&&<p>{t("Dispatched:","Изпратени:")} {Object.entries(m.units).map(([unit,count])=>`${count} ${localLabel(unit)}`).join(", ")}</p>}</>
-          ) : <>
             {m.cyberKnightLevel&&<p>{t("Commander: Cyber Knight Lv","Командир: Cyber Knight ниво")} {m.cyberKnightLevel}</p>}
             {m.result&&<><p>{t("Rounds:","Рундове:")} {m.result.rounds} {t("· Remaining alien defenders:","· Оставащи извънземни защитници:")} {m.result.defendersRemaining}</p>
               <p>⭐ {t("Experience earned (XP):","Получен опит (XP):")} <strong>{m.result.xpEarned==null?t("Not recorded","Няма данни"):Number(m.result.xpEarned).toLocaleString(locale)}</strong></p>
@@ -1749,7 +1725,6 @@ function Map() {
                 <BattleReplay result={m.result} />
               </details>:(m.result.report||[]).map(round=><details key={round.round}><summary>{t("Round","Рунд")} {round.round}</summary>{round.events.map((e,i)=><p key={i} style={{fontSize:12}}>{battleEventText(e,localLabel,t,undefined,locale)}</p>)}</details>)}
             </>}
-          </>}
         </details>)}
         {playerMarches.length>0 && <h3>{campaignTab==="reports"?t("Player Battle Reports","Доклади от битки с играчи"):t("Player Attacks","Атаки срещу играчи")}</h3>}
         {playerMarches.map(m=>{
@@ -1760,18 +1735,6 @@ function Map() {
             : t("Travelling","На път");
           return <details key={"player-"+m.id} style={{marginBottom:10,borderBottom:"1px solid #536c80",paddingBottom:8}}>
             <summary>{m.incoming?t("Incoming attack from","Вражеска атака от")+" "+m.attacker_name:t("Attack on","Атака срещу")+" "+m.defender_name} · {m.target?.x}:{m.target?.y} · {outcome}{!m.returned_at&&` · ${m.result?t("Returning","Връщане"):t("Arrival","Пристигане")} · ${formatDuration((m.result?m.returns_at:m.arrives_at)-clock)}`}</summary>
-            {campaignTab==="active"&&!m.incoming&&!m.result&&m.arrives_at>clock&&<button disabled={marchLoading} onClick={async event=>{
-              event.preventDefault();event.stopPropagation();setMarchLoading(true);setMarchNotice("");
-              try{
-                const api=(process.env.REACT_APP_API_URL||window.location.origin).replace(/\/$/,"");
-                const headers={"Content-Type":"application/json",Authorization:"Bearer "+sessionStorage.getItem("authToken")};
-                const response=await fetch(api+"/player-missions/recall",{method:"POST",headers,body:JSON.stringify({userId:sessionStorage.getItem("userId"),missionId:m.id})});
-                const result=await response.json();if(!response.ok)throw Error(result.message||"Recall failed.");
-                const latest=await fetch(api+"/alien-campaign/"+sessionStorage.getItem("userId"),{headers:{Authorization:headers.Authorization},cache:"no-store"});
-                if(latest.ok)setCampaign(await latest.json());
-                setMarchNotice(t("March recalled; the army is returning.","Походът е върнат; армията се прибира."));
-              }catch(error){setMarchNotice(error.message);}finally{setMarchLoading(false);}
-            }}>{t("Recall attack","Върни атаката")}</button>}
             <p>{t("Sent troops:","Изпратени войници:")} {Object.entries(m.units||{}).map(([unit,count])=>`${count.toLocaleString(locale)} ${localLabel(unit)}`).join(", ")}</p>
             {m.formation?.length>0&&<ul>{m.formation.map((group,index)=><li key={index}>{group.count.toLocaleString(locale)} {localLabel(group.unit)} · {t("Row","Ред")} {group.row}</li>)}</ul>}
             {m.result&&<div>
@@ -1785,6 +1748,7 @@ function Map() {
           </details>;
         })}
         {campaignTab==="reports" && !alienMarches.length&&!playerMarches.length&&<p>{t("No battle reports yet.","Все още няма бойни доклади.")}</p>}
+          </>}
           </>}
         </div>
       </div>}

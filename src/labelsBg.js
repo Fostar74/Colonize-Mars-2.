@@ -1,4 +1,5 @@
 const labelsBg = {
+  "Choose a saved defense formation.": "Избери запазена формация за защита.",
   "Confirm the recall of all gathering armies first.": "Първо потвърди връщането на всички армии от добива.",
   "Only the alliance leader or co-leader can recall all gathering armies.": "Само лидерът или заместник-лидерът може да върне всички армии от добива.",
   "Run a battle simulation": "Проведи бойна симулация",
