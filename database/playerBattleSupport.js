@@ -32,7 +32,7 @@ function send(db,game,owner,missionId,army,now) {
   return db.transaction(()=>{
     const attack=inbound(db,owner,now).find(row=>row.id===missionId);
     if(!attack||attack.player_id===owner||attack.attacker_id===owner)return {error:"Choose an incoming attack against an ally."};
-    if(attack.joined||attack.support_count+allianceDefense.reserved(db,attack.player_id)>=allianceDefense.maxSupport)return {error:"No reinforcement slot available."};
+    if(attack.joined||allianceDefense.reservedForAttack(db,attack.player_id)+allianceDefense.reserved(db,attack.player_id)>=allianceDefense.maxSupport)return {error:"No reinforcement slot available."};
     const current=game.syncGame(owner,now);
     if(!current||!army||typeof army!=="object"||Array.isArray(army)||
       !Object.keys(army).length||Object.entries(army).some(([unit,count])=>

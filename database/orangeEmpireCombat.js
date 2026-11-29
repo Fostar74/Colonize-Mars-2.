@@ -89,7 +89,7 @@ function sendSupport(db, game, userId, attackId, units, now) {
       return {error:"Choose an incoming attack against an ally."};
     }
     const existing = db.prepare("SELECT sender_id FROM orange_empire_support WHERE attack_id=?").all(attackId);
-    if (existing.length + allianceDefense.reserved(db,attack.player_id) >= maxSupport || existing.some(row => row.sender_id === userId)) return {error:"No reinforcement slot available."};
+    if (allianceDefense.reservedForAttack(db,attack.player_id) + allianceDefense.reserved(db,attack.player_id) >= maxSupport || existing.some(row => row.sender_id === userId)) return {error:"No reinforcement slot available."};
     const current = game.syncGame(userId, now);
     if (!current || !validAttackArmy(units) || Object.entries(units).some(([unit,count])=>count > (current.army[unit] || 0))) {
       return {error:"Choose available troops within the march population limit."};

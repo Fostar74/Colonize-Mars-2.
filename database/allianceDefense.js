@@ -11,12 +11,12 @@ function reserved(db, recipient) {
 }
 
 function reservedForAttack(db, recipient) {
-  return db.prepare(`SELECT MAX(n) AS n FROM (
+  return db.prepare(`SELECT SUM(n) AS n FROM (
     SELECT COUNT(*) AS n FROM player_battle_support s JOIN player_missions m ON m.id=s.mission_id
-      WHERE m.defender_id=? AND m.resolved_at IS NULL GROUP BY m.id
+      WHERE m.defender_id=? AND m.resolved_at IS NULL
     UNION ALL
     SELECT COUNT(*) AS n FROM orange_empire_support s JOIN orange_empire_attacks a ON a.id=s.attack_id
-      WHERE a.player_id=? AND a.result IS NULL AND a.station_id IS NULL GROUP BY a.id
+      WHERE a.player_id=? AND a.result IS NULL AND a.station_id IS NULL
   )`).get(recipient,recipient).n || 0;
 }
 
