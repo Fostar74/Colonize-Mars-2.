@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from "react";
 import {useLanguage} from "../language";
-import {CampaignFormation} from "./CampaignArmy";
+import {CampaignFormation} from "./CampaignArmy.jsx";
 import BattleReplay from "./BattleReplay";
 import BattleKnights from "./BattleKnights";
 import DesertionReport from "./DesertionReport";

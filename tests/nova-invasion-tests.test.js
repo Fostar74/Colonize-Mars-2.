@@ -27,6 +27,13 @@ test("NOVA LEGION has three manual non-overlapping Sunday tests with fresh waves
     }
     const status=(id=leader)=>game.getSaturdayAllianceInvasion(id);
     assert.deepEqual(status().alliance.testAttempts,{remaining:3,total:3,blocked:false});
+    assert.deepEqual(status().regularSchedule,{
+      startsAt:Date.UTC(2026,11,5),endsAt:Date.UTC(2026,11,6),nextStartsAt:Date.UTC(2026,11,12),attemptsRemaining:1,
+    });
+    assert.equal(status(other).regularSchedule.startsAt,status().regularSchedule.startsAt);
+    const ship=game.getMothershipEvent(leader);
+    assert.equal(ship.schedule.startsAt,Date.UTC(2026,10,30));
+    assert.equal(ship.schedule.endsAt,Date.UTC(2026,11,1));
     assert.equal(status(deputy).alliance.canStart,true);
     assert.equal(status(member).alliance.canStart,false);
     assert.equal(status(other).alliance.testAttempts,null);
