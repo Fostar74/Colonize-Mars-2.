@@ -4454,6 +4454,13 @@ Rewards are distributed per participating player, not once per alliance. / На�
       GROUP BY u.id ORDER BY points DESC,u.id`).all(member.id) : [];
     const now = Date.now();
     const march = this.getAllianceMineMarch(userId);
+    if (march?.mode==="gathering" && mine?.status==="gathering") {
+      const activeGatherers=db.prepare(`SELECT COUNT(*) AS count FROM alliance_mine_marches
+        WHERE mine_id=? AND mode='gathering' AND returned_at IS NULL AND arrives_at<=?`).get(mine.id,now).count;
+      const mineFinishesAt=activeGatherers>0
+        ? now+Math.ceil(Math.max(0,Number(mine.amount))*hour/(2000*activeGatherers)) : Infinity;
+      march.gatheringFinishesAt=Math.min(cargoFullAt(march),mineFinishesAt);
+    }
     const arrivedPopulation = mine?.status === "construction" ? db.prepare(
       "SELECT COALESCE(SUM(population),0) AS total FROM alliance_mine_marches WHERE mine_id=? AND returned_at IS NULL AND arrives_at<=?"
     ).get(mine.id,now).total : 0;
@@ -4635,6 +4642,17 @@ Rewards are distributed per participating player, not once per alliance. / На�
     return 4 + [0,1,3,5][Math.max(0,Math.min(3,tier))];
   }
 
+  externalGatheringFinishAt(mine,cargo){
+    const start=Math.max(Number(mine.arrives_at)||0,Number(mine.gathering_started_at)||0);
+    const rate=Number(mine.gathering_rate)||0;
+    const limit=Math.min(Number(mine.amount)||0,Number(cargo)||0);
+    if(!start||rate<=0||limit<=0)return null;
+    // Use the same temporary boost windows as the real settlement, including their expiry.
+    const latest=start+Math.ceil(limit*hour/rate);
+    const windows=this.marketBoostWindows(mine.claimed_by,"external",start,latest+1);
+    return firstTime(start,latest,at=>boostedDuration(start,at,windows)*rate/hour+1e-9>=limit);
+  }
+
   externalGatheringProgress(mine,now,cargo){
     const start=Math.max(mine.arrives_at,mine.gathering_started_at);
     const limit=Math.min(mine.amount,cargo);
@@ -4716,7 +4734,9 @@ Rewards are distributed per participating player, not once per alliance. / На�
       LEFT JOIN orange_empire_mine_marches nm ON nm.external_id=m.id ORDER BY m.id`).all().map(mine=>{
         const cargo=Math.floor(calculateCargoCapacity(JSON.parse(mine.gathering_units||"{}")));
         const gathered=mine.claimed_by&&mine.gathering_rate?this.externalGatheringProgress(mine,now,cargo).amount:0;
-        return {...mine,amount:Math.max(0,mine.amount-Math.floor(gathered)),...(mine.claimed_by===Number(userId)?{gathered}:{})};
+        return {...mine,amount:Math.max(0,mine.amount-Math.floor(gathered)),...(mine.claimed_by===Number(userId)?{
+          gathered,gatheringFinishesAt:mine.gathering_rate?this.externalGatheringFinishAt(mine,cargo):null
+        }:{})};
       });
     const activeMineCount=mines.filter(mine=>Number(mine.claimed_by)===Number(userId)).length;
     const alliance = this.getAllianceMine(userId,true);

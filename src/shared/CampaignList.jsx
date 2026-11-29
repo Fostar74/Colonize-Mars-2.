@@ -33,6 +33,7 @@ export default function CampaignList({entries,slots,recalling,onRecall,formatDur
       <strong>{types[entry.type]} · {statuses[entry.status]}</strong>
       <p>{location(entry.origin)} → {location(entry.destination)}</p>
       {entry.remaining!=null&&<p>{t("Travel time remaining","Оставащо време за пътуване")} · {formatDuration(Math.max(0,entry.remaining))}</p>}
+      {entry.gatheringRemaining!=null&&<p>⛏ {t("Gathering time remaining","Оставащо време за добив")} · <strong>{formatDuration(entry.gatheringRemaining)}</strong></p>}
       {entry.work>0&&<p>{t("Construction points earned","Спечелени строителни точки")} · {(entry.work/3600000).toLocaleString(locale,{maximumFractionDigits:2})}</p>}
       <details>
         <summary>{t("Details","Детайли")}</summary>

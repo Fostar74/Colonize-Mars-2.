@@ -1,6 +1,6 @@
 import CampaignArmy, {CampaignFormation} from "../shared/CampaignArmy";
 import CampaignList from "../shared/CampaignList";
-import {armySize,campaignFormation,campaignLimit,campaignTravel,proportionalArmy} from "../shared/campaignArmy";
+import {armySize,campaignCargo,campaignFormation,campaignLimit,campaignTravel,proportionalArmy} from "../shared/campaignArmy";
 import AlienDefenseDetails from "../shared/AlienDefenseDetails";
 import BattleArmySummary from "../shared/BattleArmySummary";
 import BattleKnights from "../shared/BattleKnights";
@@ -229,7 +229,7 @@ function Map() {
   const allianceMarch=allianceMine?.march;
   const selectedAllianceMine=selectedTarget?.type==="allianceMine"
     ? allianceMines.find(mine=>mine.id===selectedTarget.id) : null;
-  const hasRoutes=!!allianceMarch || (campaign.scoutMissions||[]).some(m=>!m.returned_at) || (campaign.missions||[]).some(m=>m.target&&!m.returned_at) || (campaign.playerMissions||[]).some(m=>!m.returned_at) || !!campaign.supportRoutes?.length || mapMines.some(m=>m.claimed_by&&m.arrives_at>Date.now());
+  const hasRoutes=!!allianceMarch || (campaign.scoutMissions||[]).some(m=>!m.returned_at) || (campaign.missions||[]).some(m=>m.target&&!m.returned_at) || (campaign.playerMissions||[]).some(m=>!m.returned_at) || !!campaign.supportRoutes?.length || myGatheringMines.length>0 || mapMines.some(m=>m.claimed_by&&m.arrives_at>Date.now());
   useEffect(()=>{
     if(!marchHistoryOpen&&!hasRoutes)return;
     setClock(Date.now());
@@ -1153,6 +1153,8 @@ function Map() {
     destination:{username:type==="mine"?localLabel("External Mine"):localLabel("Alliance Mine"),x:mine.x,y:mine.y},
     status:clock<mine.arrives_at?"travelling":mine.mode==="construction"?"construction":"gathering",
     remaining:clock<mine.arrives_at?mine.arrives_at-clock:null,
+    gatheringRemaining:clock>=mine.arrives_at&&mine.mode!=="construction"&&Number.isFinite(Number(mine.gatheringFinishesAt))
+      &&Number(mine.gatheringFinishesAt)>0?Math.max(0,Number(mine.gatheringFinishesAt)-clock):null,
     army:JSON.parse((type==="mine"?mine.gathering_units:mine.units)||"{}"),
     cargo:{[mine.resource]:mine.gathered},work:mine.work,
     recall:mine,
@@ -1471,6 +1473,8 @@ function Map() {
                 {selectedAllianceMine.status==="construction"
                   ? allianceMine?.active&&<AllianceMineProgress mine={allianceMine.active} goal={allianceMine.constructionGoal} march={allianceMarch}/>
                   : <p>{t("Shared resources remaining","Оставащи общи ресурси")} {allianceMine?.active?.amount?.toLocaleString()} · {t("2,000 per hour per player","2 000 на час за играч")}</p>}
+                {allianceMarch?.mode==="gathering"&&clock>=allianceMarch.arrives_at&&Number(allianceMarch.gatheringFinishesAt)>0&&
+                  <p>⛏ {t("Gathering time remaining","Оставащо време за добив")}: <strong>{formatDuration(Math.max(0,allianceMarch.gatheringFinishesAt-clock))}</strong></p>}
                 <p>{t("Armies at the mine are protected from attacks.","Армиите в мината са защитени от атаки.")}</p>
                 {!marchDraft&&(!allianceMarch
                   ? <button type="button" disabled={marchLoading} onClick={()=>chooseAction(selectedAllianceMine.status==="construction"?"Construct":"Gather")}>{selectedAllianceMine.status==="construction"?t("Send construction army","Изпрати строителна армия"):t("Send gathering army","Изпрати армия за добив")}</button>
@@ -1483,6 +1487,10 @@ function Map() {
             {(selectedTarget.claimed_by||selectedTarget.npc_claimed)
               ? <p>{t("This mine is already being gathered by","Тази мина вече се добива от")} {selectedTarget.npc_claimed?t("The Orange Empire","Orange Empire"):selectedTarget.owner||t("another player","друг играч")}.</p>
               : <p>{t("Fixed mine stock: 5,000. Base gathering rate: 1,000 per hour. A replacement mine appears at a random free location when this one is depleted.","Фиксиран запас: 5 000. Начална скорост: 1 000 на час. След изчерпване мината се появява на случайно свободно място.")}</p>}
+            {Number(selectedTarget.claimed_by)===Number(sessionStorage.getItem("userId"))&&
+              Number(mapMines.find(m=>m.id===selectedTarget.id)?.gatheringFinishesAt)>0&&
+              clock>=Number(selectedTarget.arrives_at)&&
+              <p>⛏ {t("Gathering time remaining","Оставащо време за добив")}: <strong>{formatDuration(Math.max(0,Number(mapMines.find(m=>m.id===selectedTarget.id).gatheringFinishesAt)-clock))}</strong></p>}
             {Number(selectedTarget.claimed_by)===Number(sessionStorage.getItem("userId"))&&<button type="button" disabled={mineRecallId===Number(selectedTarget.id)} onClick={()=>recallMineArmy(selectedTarget)}>{mineRecallId===Number(selectedTarget.id)?t("Recalling…","Отзоваване…"):t("Recall army from mine","Отзови армията от мината")}</button>}
             {mineNotice&&<p role="status">{localLabel(mineNotice)}</p>}
           </section>}
