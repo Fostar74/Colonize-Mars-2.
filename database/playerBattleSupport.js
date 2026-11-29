@@ -19,7 +19,7 @@ function inbound(db,userId,now) {
     a.username AS attacker,d.username, json_extract(m.army,'$.origin.x') AS origin_x,
     json_extract(m.army,'$.origin.y') AS origin_y,json_extract(m.army,'$.target.x') AS x,
     json_extract(m.army,'$.target.y') AS y,
-    (SELECT COUNT(*) FROM player_battle_support r WHERE r.mission_id=m.id) AS support_count,
+    (SELECT COUNT(*) FROM player_battle_support r WHERE r.mission_id=m.id AND r.returns_at IS NULL) AS support_count,
     EXISTS(SELECT 1 FROM player_battle_support r WHERE r.mission_id=m.id AND r.owner_id=@viewer) AS joined
     FROM player_missions m JOIN users a ON a.id=m.attacker_id JOIN users d ON d.id=m.defender_id
     WHERE m.resolved_at IS NULL AND m.arrives_at>@now AND (m.defender_id=@viewer OR EXISTS
@@ -28,7 +28,7 @@ function inbound(db,userId,now) {
     ORDER BY m.arrives_at,m.id`).all({viewer:userId,now});
 }
 
-function send(db,game,owner,missionId,army,now) {
+function send(db,game,owner,missionId,army,now,formationSlot) {
   return db.transaction(()=>{
     const attack=inbound(db,owner,now).find(row=>row.id===missionId);
     if(!attack||attack.player_id===owner||attack.attacker_id===owner)return {error:"Choose an incoming attack against an ally."};
@@ -41,10 +41,12 @@ function send(db,game,owner,missionId,army,now) {
     const distance=Math.max(Math.abs(current.castle.x-attack.x),Math.abs(current.castle.y-attack.y));
     const travel=Math.min(3600000,Math.max(1,distance)*60000);
     if(now+travel>attack.arrives_at)return {error:"Reinforcements would arrive too late."};
+    const snapshot=game.reinforcementFormation(owner,army,formationSlot);
+    if(snapshot?.error)return snapshot;
     for(const [unit,count] of Object.entries(army)) current.army[unit]-=count;
     db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),owner);
-    const insert=db.prepare(`INSERT INTO player_battle_support(mission_id,owner_id,army,launched_at,arrives_at,travel_ms)
-      VALUES (?,?,?,?,?,?)`).run(missionId,owner,JSON.stringify(army),now,now+travel,travel);
+    const insert=db.prepare(`INSERT INTO player_battle_support(mission_id,owner_id,army,launched_at,arrives_at,travel_ms,formation_snapshot)
+      VALUES (?,?,?,?,?,?,?)`).run(missionId,owner,JSON.stringify(army),now,now+travel,travel,snapshot?JSON.stringify(snapshot):null);
     return {missionId:Number(insert.lastInsertRowid),arrivesAt:now+travel};
   }).immediate();
 }
@@ -52,8 +54,8 @@ function send(db,game,owner,missionId,army,now) {
 function contingents(db,game,mission,at,attackerGear) {
   return db.prepare(`SELECT r.* FROM player_battle_support r JOIN alliance_members a ON a.user_id=r.owner_id
     JOIN alliance_members d ON d.user_id=? AND d.alliance_id=a.alliance_id
-    WHERE r.mission_id=? AND r.arrives_at<=? ORDER BY r.arrives_at,r.id LIMIT 3`).all(mission.defender_id,mission.id,at)
-    .map(row=>({id:row.id,...allianceDefense.humanDefense(game,row.owner_id,JSON.parse(row.army),at,attackerGear)}));
+    WHERE r.mission_id=? AND r.arrives_at<=? AND r.recall_started_at IS NULL ORDER BY r.arrives_at,r.id LIMIT 3`).all(mission.defender_id,mission.id,at)
+    .map(row=>({id:row.id,...allianceDefense.supportDefense(game,row.owner_id,JSON.parse(row.army),at,attackerGear,row.formation_snapshot)}));
 }
 
 function finish(db,game,missionId,at,forces,result) {

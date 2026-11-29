@@ -1,3 +1,4 @@
+const {formationWithArmy}=require("../src/shared/campaignArmy");
 const {defaultFormation} = require("../src/shared/formations");
 const {equipmentCombatBonuses} = require("../src/shared/cyberKnightEquipment");
 
@@ -13,10 +14,10 @@ function reserved(db, recipient) {
 function reservedForAttack(db, recipient) {
   return db.prepare(`SELECT SUM(n) AS n FROM (
     SELECT COUNT(*) AS n FROM player_battle_support s JOIN player_missions m ON m.id=s.mission_id
-      WHERE m.defender_id=? AND m.resolved_at IS NULL
+      WHERE m.defender_id=? AND m.resolved_at IS NULL AND s.returns_at IS NULL
     UNION ALL
     SELECT COUNT(*) AS n FROM orange_empire_support s JOIN orange_empire_attacks a ON a.id=s.attack_id
-      WHERE a.player_id=? AND a.result IS NULL AND a.station_id IS NULL
+      WHERE a.player_id=? AND a.result IS NULL AND a.station_id IS NULL AND s.returns_at IS NULL
   )`).get(recipient,recipient).n || 0;
 }
 
@@ -43,15 +44,21 @@ function humanDefense(game, ownerId, army, at, enemyGear={}, defaults) {
 
 function stationed(db,game,recipient,at,enemyGear={},limit=maxSupport) {
   if(limit<=0)return [];
-  return db.prepare(`SELECT r.id,r.sender_id,r.units FROM alliance_reinforcements r
+  return db.prepare(`SELECT r.id,r.sender_id,r.units,r.formation_snapshot FROM alliance_reinforcements r
     JOIN alliance_members a ON a.user_id=r.sender_id AND a.alliance_id=r.alliance_id
     JOIN alliance_members d ON d.user_id=r.recipient_id AND d.alliance_id=r.alliance_id
     WHERE r.recipient_id=? AND r.arrives_at<=? AND r.stationed=1
       AND r.recall_at IS NULL AND r.returned_at IS NULL
       AND EXISTS (SELECT 1 FROM json_each(r.units) WHERE value>0)
     ORDER BY r.arrives_at,r.id LIMIT ?`).all(recipient,at,limit).map(row=>({
-      id:"stationed:"+row.id,stationedId:row.id,...humanDefense(game,row.sender_id,JSON.parse(row.units),at,enemyGear),
+      id:"stationed:"+row.id,stationedId:row.id,...supportDefense(game,row.sender_id,JSON.parse(row.units),at,enemyGear,row.formation_snapshot),
     }));
+}
+
+function supportDefense(game,ownerId,army,at,enemyGear,snapshot) {
+  const force=humanDefense(game,ownerId,army,at,enemyGear);
+  if(snapshot)force.formation=formationWithArmy(JSON.parse(snapshot).groups,army)??force.formation;
+  return force;
 }
 
 function saveStationed(db,force,survivors,at) {
@@ -93,4 +100,4 @@ function summarize(game,result,forces) {
   });
 }
 
-module.exports={maxSupport,reserved,reservedForAttack,formation,humanDefense,stationed,saveStationed,wounds,opponentProtocolGear,summarize};
+module.exports={maxSupport,reserved,reservedForAttack,formation,humanDefense,supportDefense,stationed,saveStationed,wounds,opponentProtocolGear,summarize};

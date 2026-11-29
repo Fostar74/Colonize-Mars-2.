@@ -15,7 +15,7 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
   const {locale, t , label: localLabel} = useLanguage();
   const navigate=useNavigate();
  const playerName=player=>playerAction ? playerAction(player) : player.username;
- const [reinforceRecipient,setReinforceRecipient]=useState(supportTarget?.id || ""),[reinforceUnit,setReinforceUnit]=useState("Explorer Trooper"),[reinforceCount,setReinforceCount]=useState(1);
+ const [reinforceRecipient,setReinforceRecipient]=useState(supportTarget?.id || "");
  const [loadError,setLoadError]=useState(""),[state,setState]=useState(null),[name,setName]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[description,setDescription]=useState("");
  const [exchangeFrom,setExchangeFrom]=useState("Gold"),[exchangeTo,setExchangeTo]=useState("Iron"),[exchangeAmount,setExchangeAmount]=useState("100");
  const [crystalKind,setCrystalKind]=useState("green"),[crystalAmount,setCrystalAmount]=useState("");
@@ -181,11 +181,10 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
       <option value="">{t("Choose member","Избери съюзник")}</option>
       {(state.members||[]).filter(m=>String(m.id)!==String(getUserId())).map(m=><option key={m.id} value={m.id}>{m.username}</option>)}
     </select></label>
-    <label> {t("Unit","Единица")} <select value={reinforceUnit} onChange={e=>setReinforceUnit(e.target.value)}>
-      {["Explorer Trooper","Exo-Soldier","Plasma Bladesman","Nano Shieldman","Railgunner","Pulse Sniper","Drone Operator","Rover Scout","Hoverbike Rider","Mech Walker","Hover Drone Rider","Demolition Bot","Missile Carrier","Particle Blaster","Orbital Strike Beacon","AI General","Gene Warrior"].map(u=><option key={u} value={u}>{localLabel(u)}</option>)}
-    </select></label>
-    <label> {t("Count","Брой")} <input type="number" min="1" step="1" value={reinforceCount} onChange={e=>setReinforceCount(Number(e.target.value))} style={{width:95}}/></label>
-    <button disabled={busy||!reinforceRecipient||!Number.isSafeInteger(reinforceCount)||reinforceCount<1} onClick={()=>action("reinforce",{recipientId:Number(reinforceRecipient),units:{[reinforceUnit]:reinforceCount}})}>{t("Send Reinforcements","Изпрати подкрепления")}</button>
+    <button type="button" disabled={!reinforceRecipient} onClick={()=>navigate("/map?reinforce="+encodeURIComponent(reinforceRecipient))}>
+      {t("Reinforce","Подкрепи")}
+    </button>
+    <button type="button" onClick={()=>navigate("/map?campaign=1")}>{t("Open campaigns","Отвори кампаниите")}</button>
     <p style={{fontSize:12}}>{t("A base can receive up to three allied armies, including armies in transit. Stationed troops fight alongside the home army. Reinforcements sent to a player defending invasion waves arrive in 30 seconds.","Една база може да приеме до три съюзнически армии, включително тези на път. Пристигналите войски се бият заедно с домашната армия. Подкрепленията към играч, който отблъсква вълни от нашествието, пристигат за 30 секунди.")}</p>
     {(state.reinforcements||[]).map(m=><div key={m.id} style={{padding:10,border:"1px solid #47758e",margin:"8px 0",borderRadius:6}}>
       <strong>{playerName({id:m.sender_id,username:m.sender,ally:true})} → {playerName({id:m.recipient_id,username:m.recipient,ally:true})}</strong> · {Object.entries(m.units).map(([u,n])=>Number(n).toLocaleString(locale)+" "+localLabel(u)).join(", ")}
