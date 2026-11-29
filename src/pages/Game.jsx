@@ -938,6 +938,8 @@ function Game() {
     else setMessageRecipient("");
   };
 
+  const questRewardCount=mainRewards.length+sideQuestUnread;
+
   return (
     <div className="game-container earth-chapter">
       <div className="top-resource-bar">
@@ -963,13 +965,12 @@ function Game() {
       <div className="bottom-bar">
         <button onClick={() => setShowCyberKnight(true)}>{t("Cyber Knight","Cyber Knight")}</button>
         <button onClick={()=>setShowTalents(true)}>{t("Commander Protocols","Протоколи на командира")}</button>
-        <button className={sideQuestUnread||mainRewards.length>0?"messages-nav-button messages-unread":""} onClick={()=>{
+        <button className={questRewardCount>0?"messages-nav-button messages-unread":""} onClick={()=>{
           if(sideQuestUnread)acknowledgeSideRewards([sideReward]);
           setQuestTab(sideQuestUnread?"side":"main");
           setShowQuests(true);
-        }}>{t("Quests","Мисии")}{Boolean(sideQuestUnread)&&<span className="messages-badge"
-          aria-label={t("Side quest reward available","Налична награда за странична мисия")}>1</span>}{mainRewards.length>0&&<span className="messages-badge"
-          aria-label={t("Main quest reward available","Налична награда за основна мисия")}>{mainRewards.length}</span>}</button>
+        }}>{t("Quests","Мисии")}{questRewardCount>0&&<span className="messages-badge"
+          aria-label={t(`Unclaimed quest rewards: ${questRewardCount}`,`Неполучени награди за мисии: ${questRewardCount}`)}>{questRewardCount}</span>}</button>
         <button onClick={() => navigate("/map?campaign=1")}>{t("Campaign","Кампании")}</button>
         <button onClick={()=>{setOpenLabyrinthFromMission(false);setShowEvents(true);}}>
           {t("Events","Събития")}
