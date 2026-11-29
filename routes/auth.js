@@ -200,6 +200,17 @@ router.post("/map/gathering/recall", requireSession, (req,res)=>{
   }catch(error){console.error("Recall gathering army:",error);res.status(500).json({message:"Could not recall the gathering army."});}
 });
 
+router.post("/alliance/mine/recall-all",requireAuthenticatedPlayer,(req,res)=>{
+  try {
+    const result=db.recallAllAllianceMineArmies(Number(req.body.userId),Number(req.body.mineId),req.body.confirmed);
+    if(result.error)return res.status(result.status).json({message:result.error});
+    res.json(result);
+  } catch(error) {
+    console.error("Recall alliance mine armies:",error);
+    res.status(500).json({message:"Alliance mine action failed."});
+  }
+});
+
 const allianceMineActions = {
   place: (userId, body) => db.placeAllianceMine(userId, body.x, body.y, body.resource),
   march: (userId, body) => db.launchAllianceMineMarch(userId, Number(body.mineId), body.mode, body.units),
@@ -675,6 +686,10 @@ router.post("/hospital/mobilize",requireSession,(req,res)=>{
   const result=db.mobilizeHealedTroops(Number(req.body.userId),req.body.unit,Number(req.body.amount),req.body.requestId);
   if(result.error)return res.status(400).json({message:result.error});
   res.json(result);
+});
+
+router.get("/tutorial/:userId/rewards",requireSession,(req,res)=>{
+  res.set("Cache-Control","no-store").json({ids:db.claimableTutorialRewards(Number(req.params.userId))});
 });
 
 router.get("/tutorial/:userId", requireSession, (req,res) => {
