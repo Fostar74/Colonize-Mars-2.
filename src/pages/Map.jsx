@@ -1,4 +1,4 @@
-import CampaignArmy, {CampaignFormation} from "../shared/CampaignArmy";
+import CampaignArmy, {CampaignFormation} from "../shared/CampaignArmy.jsx";
 import CampaignList from "../shared/CampaignList";
 import {armySize,campaignCargo,campaignFormation,campaignLimit,campaignTravel,proportionalArmy} from "../shared/campaignArmy";
 import AlienDefenseDetails from "../shared/AlienDefenseDetails";
