@@ -46,10 +46,10 @@ test("NOVA LEGION has three manual non-overlapping Sunday tests with fresh waves
       assert.match(game.restartSaturdayAllianceInvasion(leader).error,/Saturday/);
       assert.equal(status().myAttacks[0].level,1);
       assert.equal(status().myResult.defeats,0);
-      now+=60000;
+      now+=120000;
       game.resolveSaturdayAllianceInvasions(now);
       assert.equal(status().myResult.defeats,1);
-      now+=60000;
+      now+=120000;
       game.resolveSaturdayAllianceInvasions(now);
       assert.equal(status().myResult.defeats,2);
       assert.equal(status().alliance.run.status,"completed");

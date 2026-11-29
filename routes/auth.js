@@ -130,7 +130,7 @@ router.post("/login", async (req, res) => {
 
     const currentName=db.findUserById(user.id)?.username||user.username;
     const gameProgress = db.initializeLogin(user.id,currentName);
-    db.markPlayerActive(user.id);
+    db.markPlayerActive(user.id,true);
     const gameStats = db.getGameStats(user.id);
 
     const token = crypto.randomBytes(32).toString("hex");

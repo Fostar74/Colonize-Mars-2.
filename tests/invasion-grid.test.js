@@ -47,14 +47,14 @@ test("invasion waves use the completed Grid level and start fresh after structur
     game.runtime(defender);
     sql.prepare("UPDATE game_progress SET structures=? WHERE user_id=?").run('{"Defense Grid":2}',defender);
     sql.prepare("UPDATE game_runtime SET army='{}',building_job=? WHERE user_id=?")
-      .run(JSON.stringify({name:"Defense Grid",level:3,endsAt:now+90000}),defender);
+      .run(JSON.stringify({name:"Defense Grid",level:3,endsAt:now+180000}),defender);
     // Exercise structural damage and turret kills even without a home army.
     game.getLegacyAlienArmy=()=>({"Siege Behemoth":1,"Alien Infantry":20});
     const started=game.startSaturdayAllianceInvasion(defender);
     assert.ok(started.runId,started.error);
     const waves=()=>sql.prepare("SELECT result FROM saturday_invasion_attacks WHERE run_id=? AND result IS NOT NULL ORDER BY level")
       .all(started.runId).map(row=>JSON.parse(row.result));
-    for(let i=0;i<3;i++){now+=60000;game.resolveSaturdayAllianceInvasions(now);}
+    for(let i=0;i<3;i++){now+=120000;game.resolveSaturdayAllianceInvasions(now);}
     const [first,second,third]=waves();
     assert.deepEqual([first,second,third].map(wave=>wave.report[0].grid.startHealth),[2000,3000,3000]);
     assert.deepEqual([first,second,third].map(wave=>wave.report[0].grid.level),[2,3,3]);
@@ -64,6 +64,8 @@ test("invasion waves use the completed Grid level and start fresh after structur
       assert.equal(wave.troopsWounded,0);
       assert.equal(wave.alliancePoints,wave.enemyUnits);
       assert.equal(wave.owners[0].points,wave.enemyUnits);
+      assert.equal(wave.defenseGrid.points,wave.enemyUnits);
+      assert.ok(wave.defenseGrid.effectiveDamage>0);
       assert.ok(wave.report.at(-1).grid.endHealth<wave.report[0].grid.startHealth);
     }
   }finally{

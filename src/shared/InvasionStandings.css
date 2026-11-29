@@ -1,0 +1,9 @@
+.invasion-standings { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,250px),1fr)); gap: .55rem; }
+.invasion-standing { min-width: 0; border: 1px solid #466780; border-radius: .5rem; padding: .55rem .75rem; overflow-wrap: anywhere; }
+.invasion-standing header { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:.25rem .65rem; }
+.invasion-standing p { margin: .35rem 0; }
+.invasion-standing ul { margin: .35rem 0; padding-inline-start: 1.4rem; }
+.invasion-defeats { display: inline-block; border-radius: .35rem; padding: .12rem .35rem; margin-inline-start: .4rem; }
+.invasion-defeats-0 { background: #173b2e; color: #a9f0bf; }
+.invasion-defeats-1 { background: #4c301e; color: #ffca8b; }
+.invasion-defeats-2 { background: #50262b; color: #ffbbc0; }

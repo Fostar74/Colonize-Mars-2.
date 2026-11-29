@@ -1,6 +1,6 @@
 const owner = (side, group) => side===0 ? "attacker" : group?.contingent ? "support:"+group.contingent.id : "defender";
 
-function trackVolleys(shots, hits, casualties, effectiveDamage, recordedDamage=effectiveDamage) {
+function trackVolleys(shots, hits, casualties, effectiveDamage, recordedDamage=effectiveDamage,trackGrid=false) {
   const contributions = new Map();
   if (recordedDamage) {
     for (const shot of shots) {
@@ -16,11 +16,13 @@ function trackVolleys(shots, hits, casualties, effectiveDamage, recordedDamage=e
     if (!killed || !damage) continue;
     const key = owner(side,group);
     target.killedBy ??= {};
-    target.killedBy[key] = (target.killedBy[key]||0)+killed*damage/(effectiveDamage ? contributions.get(target) : hits.get(target));
+    const credit=killed*damage/(effectiveDamage ? contributions.get(target) : hits.get(target));
+    target.killedBy[key] = (target.killedBy[key]||0)+credit;
+    if(trackGrid&&side===1&&group==null)target.killedByGrid=(target.killedByGrid||0)+credit;
   }
 }
 
-function creditedKills(sides, hospitalSides) {
+function creditedKills(sides, hospitalSides, gridCredit) {
   const casualties = new Map();
   for (let side=0;side<2;side++) for (const group of sides[side]) {
     const lost = group.original-group.count-(group.deserted||0);
@@ -31,10 +33,11 @@ function creditedKills(sides, hospitalSides) {
     const weight = Object.values(group.killedBy||{}).reduce((sum,value)=>sum+value,0);
     if (!weight) continue;
     row.lost += lost;
+    if(gridCredit&&group.killedByGrid)row.gridWeight=(row.gridWeight||0)+group.killedByGrid*lost/weight;
     for (const [id,count] of Object.entries(group.killedBy)) row.credit[id]=(row.credit[id]||0)+count*lost/weight;
   }
   const result = {};
-  for (const {unit,lost,side,credit} of casualties.values()) {
+  for (const {unit,lost,side,credit,gridWeight} of casualties.values()) {
     if (!lost) continue;
     const deaths = lost - (hospitalSides.includes(side) ? Math.floor(lost*0.3) : 0);
     const total = Object.values(credit).reduce((sum,weight)=>sum+weight,0);
@@ -50,6 +53,11 @@ function creditedKills(sides, hospitalSides) {
       if (!count) continue;
       result[row.id] ??= {};
       result[row.id][unit]=(result[row.id][unit]||0)+count;
+      // Split the defender's already-assigned credit. This cannot alter any owner's score.
+      if(gridCredit&&row.id==="defender"&&gridWeight){
+        const gridKills=Math.min(count,Math.round(count*gridWeight/credit.defender));
+        if(gridKills>0)gridCredit[unit]=(gridCredit[unit]||0)+gridKills;
+      }
     }
   }
   return result;

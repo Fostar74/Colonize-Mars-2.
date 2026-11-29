@@ -1,3 +1,4 @@
+import InvasionReports from "../shared/InvasionReports";
 import AlienDefenseDetails from "../shared/AlienDefenseDetails";
 import BattleArmySummary from "../shared/BattleArmySummary";
 import BattleReportHeader from "../shared/BattleReportHeader";
@@ -237,15 +238,17 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     <header style={header}><span>{t("REPORTS","ДОКЛАДИ")}</span><button onClick={onClose} style={close}>×</button></header>
     <div style={{padding:20,overflowY:"auto",maxHeight:"calc(90vh - 70px)"}}>
       {error&&<p role="alert">{localLabel(error)}</p>}{!data&&!error&&<p>{t("Loading reports…","Зареждане на докладите…")}</p>}
-      {data&&<div style={{display:"flex",gap:8,marginBottom:16}}>
+      {data&&<div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:16}}>
         <button type="button" onClick={()=>setActiveTab("military")} style={{...tabButton,background:activeTab==="military"?"#24629b":"#293443"}}>{t("Military","Военни")}</button>
         <button type="button" onClick={()=>setActiveTab("espionage")} style={{...tabButton,background:activeTab==="espionage"?"#24629b":"#293443"}}>🔎 {t("Espionage","Шпионажи")}</button>
         <button type="button" onClick={()=>setActiveTab("economy")} style={{...tabButton,background:activeTab==="economy"?"#24629b":"#293443"}}>{t("Economy","Икономика")}</button>
+        <button type="button" onClick={()=>setActiveTab("invasion")} style={{...tabButton,background:activeTab==="invasion"?"#24629b":"#293443"}}>{localLabel("Alien Invasion")}</button>
       </div>}
+      {activeTab==="invasion"&&<InvasionReports api={api} userId={userId} inline/>}
       {data&&activeTab==="military"&&<><div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:12}}>
         {[["player",t("Player battles","Битки с играчи")],["alien",t("Alien bases","Извънземни бази")],["mothership",t("Command ship","Команден кораб")],["orange",t("Orange Empire","Orange Empire")]].map(([key,label])=><button key={key} type="button" style={{...tabButton,background:militaryTab===key?"#24629b":"#293443"}} onClick={()=>{setMilitaryTab(key);setPage(1);}}>{label}</button>)}
       </div>{militaryTab==="player"&&activeIncoming.length>0&&<><h2>{t("Attacks in progress","Походи към теб")}</h2>{activeIncoming.map(incomingMarch)}</>}</>}
-      {data&&visibleReports.length===0&&<p>{t("No reports yet.","Все още няма доклади.")}</p>}
+      {data&&activeTab!=="invasion"&&visibleReports.length===0&&<p>{t("No reports yet.","Все още няма доклади.")}</p>}
       {data&&activeTab==="military"&&militaryTab==="player"&&visibleReports.map(playerReport)}
       {data&&activeTab==="military"&&militaryTab==="alien"&&visibleReports.map(alienReport)}
       {data&&activeTab==="military"&&militaryTab==="mothership"&&visibleReports.map(mothershipReport)}
@@ -259,7 +262,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
           </article>)}
       {data&&activeTab==="espionage"&&visibleReports.map(espionageReport)}
       {data&&activeTab==="economy"&&visibleReports.map(gatheringReport)}
-      {data&&pageCount>1&&<nav style={{display:"flex",alignItems:"center",justifyContent:"center",gap:12}}><button type="button" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>{t("Previous","Предишна")}</button><span>{currentPage} / {pageCount}</span><button type="button" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}>{t("Next","Следваща")}</button></nav>}
+      {data&&activeTab!=="invasion"&&pageCount>1&&<nav style={{display:"flex",alignItems:"center",justifyContent:"center",gap:12}}><button type="button" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>{t("Previous","Предишна")}</button><span>{currentPage} / {pageCount}</span><button type="button" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}>{t("Next","Следваща")}</button></nav>}
     </div></section></div>;
 }
 const tabButton={border:"1px solid #64839a",borderRadius:6,color:"white",padding:"9px 14px",cursor:"pointer",fontWeight:"bold"};

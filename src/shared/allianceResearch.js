@@ -10,7 +10,8 @@ for (let start = 0, width = 1; start < units.length; width = width === 1 ? 2 : 3
 const development = [
   { kind: "growth", en: "Resource Production", bg: "Добив на ресурси", resource: "Water" },
   { kind: "speed", en: "Faster Upgrades", bg: "По-бързи подобрения", resource: "Solar", parent: "growth" },
-  { kind: "discount", en: "Cheaper Upgrades", bg: "По-евтини подобрения", resource: "Gold", parent: "growth" }
+  { kind: "discount", en: "Cheaper Upgrades", bg: "По-евтини подобрения", resource: "Gold", parent: "growth" },
+  { kind: "expansion", en: "Alliance Expansion", bg: "Разширяване на алианса", resource: "Iron" }
 ];
 const combatKey = (stat, unit) => `${stat}:${unit}`;
 const catalog = Object.fromEntries(development.map(item => [item.kind, item]));
@@ -34,4 +35,6 @@ const nextResearch = (item, level) => ({
   durationMs: 3600000 * (level + 1) * (item.rank || 1)
 });
 
-module.exports = { units, combatRows, development, combatKey, catalog, maxLevel, bonusPerLevel, prerequisiteLevel, nextResearch };
+const allianceCapacity = bonuses => 10 + Math.max(0, Math.min(maxLevel, Number(bonuses?.expansion) || 0));
+
+module.exports = { allianceCapacity, units, combatRows, development, combatKey, catalog, maxLevel, bonusPerLevel, prerequisiteLevel, nextResearch };

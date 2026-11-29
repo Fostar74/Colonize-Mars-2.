@@ -243,7 +243,7 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
         const index=sides[side].indexOf(target);
         round.losses[side][index]=(round.losses[side][index]||0)+killed;
       }
-      if(options.trackCasualties||effectiveDamage)trackVolleys(shots,hits,casualties,options.trackEffectiveDamage?effectiveDamage:null,effectiveDamage);
+      if(options.trackCasualties||effectiveDamage)trackVolleys(shots,hits,casualties,options.trackEffectiveDamage?effectiveDamage:null,effectiveDamage,options.trackGridContribution);
     }
     // Restore a percentage of casualties at the end of each round, capped
     // at the original deployed group size. Fractions accumulate per group.
@@ -286,6 +286,7 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
   const returned = group => group.count+(group.deserted||0);
   const contingentSurvivors=Object.fromEntries((options.defenderContingents||[]).map(({id,army})=>
     [id,countArmy(army,sides[1].filter(group=>group.contingent?.id===id),returned)]));
+  const gridCredit=options.trackGridContribution?{}:undefined;
   return {
     victory:alive(sides[0])&&!alive(sides[1])&&gridHealth<=0,rounds,report,
     survivors:countArmy(attackerArmy,sides[0],returned),
@@ -294,7 +295,8 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
     ...(options.trace&&report[0]?.start?{traceVersion:1}:{}),
     defendersRemaining:sides[1].reduce((sum,group)=>sum+group.count,0),provisional:true,
     ...(effectiveDamage?{effectiveDamage}:{}),
-    ...(options.trackCasualties||options.trackEffectiveDamage?{creditedKills:creditedKills(sides,options.hospitalSides||[])}:{}),
+    ...(options.trackCasualties||options.trackEffectiveDamage?{creditedKills:creditedKills(sides,options.hospitalSides||[],gridCredit)}:{}),
+    ...(gridCredit?{gridCredit}:{}),
     ...(options.defenderContingents?{contingentSurvivors}:{}),
   };
 }
