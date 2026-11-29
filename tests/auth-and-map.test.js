@@ -45,13 +45,45 @@ test("logins repair missing records, preserve progress, and survive a restart",a
     const first={username:"Explorer",email:"explorer@example.test",password:"fixture-password-01"};
     const second={username:first.email,email:"second@example.test",password:"fixture-password-02"};
     const {userId,position}=await request("/register",{body:first},201);
-    await request("/register",{body:second},201);
+    await request("/register",{body:second},400);
+    for(const username of ["ab","x".repeat(25),"@pilot"]){
+      await request("/register",{body:{...second,username}},400);
+    }
+    await request("/register",{body:{...second,username:first.username.toUpperCase()}},409);
+    db=new SQLite(process.env.DATABASE_PATH);
+    const passwordHash=await require("bcrypt").hash(second.password,4);
+    const legacyId=Number(db.prepare("INSERT INTO users(username,email,password) VALUES (?,?,?)")
+      .run(second.username,second.email,passwordHash).lastInsertRowid);
+    const legacySession=await request("/login",{body:{username:second.username,password:second.password}});
+    assert.equal(legacySession.userId,legacyId);
+    assert.equal(legacySession.username,"~player-"+legacyId);
+    assert.equal((await request("/profile/"+legacyId,{token:legacySession.token})).canChangeUsername,true);
+    const map=await request("/map/bases",{token:legacySession.token});
+    assert.ok(map.bases.some(base=>base.username===legacySession.username));
+    assert.ok(!JSON.stringify({map,legacySession}).includes(second.username));
+    const change=(username,confirmed=true,id=legacyId)=>request("/profile/username",{
+      token:legacySession.token,body:{userId:id,username,confirmed}
+    },confirmed===false?400:id!==legacyId?403:username==="explorer"?409:username==="NewPilot"?200:403);
+    await change("NewPilot",false);
+    await change("NewPilot",true,userId);
+    await change("explorer");
+    db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run('{"Railgunner":7}',legacyId);
+    await change("NewPilot");
+    await change("OtherPilot");
+    assert.equal((await request("/profile/"+legacyId,{token:legacySession.token})).canChangeUsername,false);
+    for(const username of ["NewPilot",second.email,second.username]){
+      const renamed=await request("/login",{body:{username,password:second.password}});
+      assert.equal(renamed.userId,legacyId);
+      assert.equal(renamed.username,"NewPilot");
+      assert.equal(renamed.gameProgress.army.Railgunner,7);
+      assert.deepEqual(renamed.gameProgress.castle,{...legacySession.gameProgress.castle,username:"NewPilot"});
+    }
+    assert.deepEqual(db.prepare("SELECT email,password FROM users WHERE id=?").get(legacyId),{email:second.email,password:passwordHash});
     await request("/login",{body:{username:first.username,password:"wrong"}},401);
     const login=identifier=>request("/login",{body:{username:identifier,password:first.password}});
     const session=await login(first.username);
     assert.equal(session.userId,userId);
     assert.deepEqual(session.gameProgress.castle,{username:first.username,...position});
-    db=new SQLite(process.env.DATABASE_PATH);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM player_talents WHERE user_id=? AND xp>0").get(userId).n,0);
     assert.notEqual(db.prepare("SELECT token_hash FROM login_sessions WHERE user_id=?").get(userId).token_hash,session.token);
     await stop();

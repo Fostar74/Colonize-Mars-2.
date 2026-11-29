@@ -1,3 +1,5 @@
+const {gamingUsername,usernameMessage}=require("../src/shared/playerUsername");
+const {hideLegacyNames}=require("../database/playerPrivacy");
 const crypto = require("crypto");
 const express = require("express");
 const router = express.Router();
@@ -6,6 +8,12 @@ const {maxBytes,normalizeAvatar} = require("../database/playerAvatars");
 const DatabaseManager = require("../database/database");
 
 const db = new DatabaseManager();
+router.use((req,res,next)=>{
+  const json=res.json.bind(res);
+  const sanitize=hideLegacyNames(()=>db.legacyPublicNames());
+  res.json=value=>json(sanitize(value));
+  next();
+});
 router.post("/password-reset", require("./passwordRecovery")(db));
 require("./passwordRecoveryEmail")(router, db);
 const tokenHash = token => crypto.createHash("sha256").update(token).digest("hex");
@@ -58,9 +66,10 @@ function requireSession(req, res, next) {
 router.post("/register", async (req, res) => {
   const { email, password, username } = req.body || {};
 
+  const name=gamingUsername(username);
+  if(!name)return res.status(400).json({message:usernameMessage});
   if (typeof email !== "string" || typeof password !== "string" ||
-      typeof username !== "string" || !/^\S+@[^@\s]+$/.test(email.trim()) || !username.trim() ||
-      password.length < 8 || username.length > 32 || email.length > 254) {
+      !/^\S+@[^@\s]+$/.test(email.trim()) || password.length < 8 || email.length > 254) {
     return res.status(400).json({ message: "Enter a valid email and username, and use a password of at least 8 characters." });
   }
 
@@ -70,14 +79,14 @@ router.post("/register", async (req, res) => {
       return res.status(409).json({ message: "Email is already registered." });
     }
 
-    const existingUserByUsername = db.findUserByUsername(username.trim());
+    const existingUserByUsername = db.findUserByUsername(name);
     if (existingUserByUsername) {
       return res.status(409).json({ message: "Username is already taken." });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    const result = db.createUser(email.trim().toLowerCase(), username.trim(), hashedPassword);
+    const result = db.createUser(email.trim().toLowerCase(),name,hashedPassword);
 
     res.status(201).json({
       message: "Registration successful!",
@@ -106,7 +115,12 @@ router.post("/login", async (req, res) => {
     const nameMatch = db.findUserByUsername(loginIdentifier);
     const emailMatch = db.findUserByEmail(loginIdentifier);
     let user = null;
-    for(const candidate of [nameMatch,emailMatch?.id===nameMatch?.id?null:emailMatch]){
+    const previousMatches=loginIdentifier.includes("@")?db.findUserByPreviousUsername(loginIdentifier):[];
+    const candidates=new Map();
+    for(const candidate of [nameMatch,emailMatch,...previousMatches]){
+      if(candidate)candidates.set(candidate.id,candidate);
+    }
+    for(const candidate of candidates.values()){
       if(candidate&&await bcrypt.compare(password,candidate.password)){
         user=candidate;
         break;
@@ -114,7 +128,8 @@ router.post("/login", async (req, res) => {
     }
     if(!user)return res.status(401).json({message:"Invalid username or password."});
 
-    const gameProgress = db.initializeLogin(user.id,user.username);
+    const currentName=db.findUserById(user.id)?.username||user.username;
+    const gameProgress = db.initializeLogin(user.id,currentName);
     db.markPlayerActive(user.id);
     const gameStats = db.getGameStats(user.id);
 
@@ -127,7 +142,7 @@ router.post("/login", async (req, res) => {
     res.status(200).json({
       token,
       message: "Login successful!",
-      username: user.username,
+      username: currentName,
       userId: user.id,
       gameProgress: gameProgress,
       gameStats: gameStats,
@@ -759,10 +774,23 @@ router.get("/profile/:userId", requireSession, (req, res) => {
   try {
     const user = db.findUserById(req.params.userId);
     if (!user) return res.status(404).json({message:"User not found."});
-    res.json(db.getPlayerProfile(user.id));
+    res.set("Cache-Control","no-store").json({...db.getPlayerProfile(user.id),username:user.username,canChangeUsername:db.canChangeUsername(user.id)});
   } catch (error) {
     console.error("Get player profile:", error);
     res.status(500).json({message:"Unable to load player profile."});
+  }
+});
+
+router.post("/profile/username", requireSession, (req,res)=>{
+  try {
+    if(req.body?.confirmed!==true)return res.status(400).json({message:"Confirm the username change first."});
+    const result=db.changeUsername(Number(req.body.userId),req.body.username);
+    res.set("Cache-Control","no-store");
+    if(result.error)return res.status(result.status).json({message:result.error});
+    res.json(result);
+  } catch(error) {
+    console.error("Username change error:",error.code||error.name);
+    res.status(500).json({message:"Unable to change your username."});
   }
 });
 

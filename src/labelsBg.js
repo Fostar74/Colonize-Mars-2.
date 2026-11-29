@@ -1,4 +1,9 @@
 const labelsBg = {
+  "Use a gaming username with 3–24 characters and no @ sign.": "Използвайте игрово име от 3 до 24 знака без @.",
+  "This account is not eligible to change its username.": "Този акаунт няма право на промяна на потребителското име.",
+  "Confirm the username change first.": "Първо потвърдете промяната на потребителското име.",
+  "Unable to change your username.": "Потребителското име не може да бъде променено.",
+
   "Cargo Depot transaction capacity exceeded.": "Надвишен е капацитетът на Товарното депо за сделка.",
   "Daily Cargo Depot transfer limit exceeded.": "Надвишен е дневният лимит за преводи на Товарното депо.",
   "Cargo Depot transaction or daily transfer limit exceeded.": "Надвишен е капацитетът за сделка или дневният лимит на Товарното депо.",

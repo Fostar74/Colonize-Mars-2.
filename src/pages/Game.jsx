@@ -1,3 +1,4 @@
+import ChangeUsername from "../shared/ChangeUsername";
 import InvasionReports from "../shared/InvasionReports";
 import {cargoDepotLimits} from "../shared/unitEconomy";
 import { createPortal } from "react-dom";
@@ -527,6 +528,7 @@ function Game() {
   const [utcClock,setUtcClock]=useState(()=>new Date().toISOString().slice(11,19));
   const [activeHelpCount,setActiveHelpCount]=useState(0);
 
+  const [canChangeUsername,setCanChangeUsername]=useState(false);
   const [optionsVisible, setOptionsVisible] = useState(false);
   const [showInformation,setShowInformation]=useState(false);
   const [earthDefender,setEarthDefender]=useState(false);
@@ -827,7 +829,7 @@ function Game() {
       try { setResources(JSON.parse(savedResources)); } catch (_) {}
     }
     fetch(api+"/profile/"+encodeURIComponent(sessionStorage.getItem("userId")),{headers:{Authorization:"Bearer "+sessionStorage.getItem("authToken")},cache:"no-store"})
-      .then(response=>response.ok?response.json():null).then(profile=>{setEarthDefender(profile?.earthDefender===true);setAvatarVersion(profile?.avatarVersion||null);if(profile?.avatarId){setAvatarId(profile.avatarId);sessionStorage.setItem("avatarId",profile.avatarId);}}).catch(()=>{});
+      .then(response=>response.ok?response.json():null).then(profile=>{if(profile?.username)sessionStorage.setItem("username",profile.username);setCanChangeUsername(profile?.canChangeUsername===true);setEarthDefender(profile?.earthDefender===true);setAvatarVersion(profile?.avatarVersion||null);if(profile?.avatarId){setAvatarId(profile.avatarId);sessionStorage.setItem("avatarId",profile.avatarId);}}).catch(()=>{});
     const saved = sessionStorage.getItem("castle");
     if (saved) {
       const castle = JSON.parse(saved);
@@ -973,6 +975,7 @@ function Game() {
               <option value="en" lang="en">English</option>
             </select>
           </label>{" "}
+          <ChangeUsername api={api} eligible={canChangeUsername} onChanged={()=>setCanChangeUsername(false)} />
           {earthDefender&&<p>{t("Defender of the Earth","Защитник на Земята")}</p>}
           <button type="button" onClick={()=>{setShowAvatarPicker(value=>!value);setAvatarNotice("");}}>{t("Player avatar","Аватар на играча")} · <PlayerAvatar player={{id:sessionStorage.getItem("userId"),avatarId,avatarVersion}} size={26} /></button>{" "}
           <button type="button" onClick={()=>setShowInformation(true)}>{t("Information","Информация")}</button>{" "}

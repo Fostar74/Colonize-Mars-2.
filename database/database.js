@@ -1,3 +1,4 @@
+const {gamingUsername,usernameMessage,emailUsername,legacyAliasId,legacyAlias}=require("../src/shared/playerUsername");
 const invasionBattle = require("./invasionBattle");
 const allianceDefense = require("./allianceDefense");
 const playerBattleSupport = require("./playerBattleSupport");
@@ -153,6 +154,10 @@ function initializeDatabase() {
       )
     `);
     console.log("Users table created/verified");
+    db.exec(`CREATE TABLE IF NOT EXISTS player_username_changes (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id),
+      previous_username TEXT NOT NULL
+    )`);
     db.exec(`CREATE TABLE IF NOT EXISTS login_sessions (
       token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       expires_at INTEGER NOT NULL
@@ -675,6 +680,43 @@ class DatabaseManager {
 
   findUserByEmail(email) {
     return this.userQueries.findByEmail.get(email,email);
+  }
+
+  legacyPublicNames() {
+    return db.prepare(`SELECT id,username FROM users WHERE instr(username,'@')>0
+      UNION ALL SELECT user_id,previous_username FROM player_username_changes`).all();
+  }
+
+  canChangeUsername(userId) {
+    const user=db.prepare(`SELECT username FROM users WHERE id=?
+      AND NOT EXISTS (SELECT 1 FROM player_username_changes WHERE user_id=users.id)`).get(userId);
+    return emailUsername(user?.username);
+  }
+
+  changeUsername(userId,value) {
+    const name=gamingUsername(value);
+    if(!name)return {error:usernameMessage,status:400};
+    return db.transaction(()=>{
+      const user=this.findUserById(userId);
+      if(!user||!this.canChangeUsername(userId))return {error:"This account is not eligible to change its username.",status:403};
+      if(this.findUserByUsername(name))return {error:"Username is already taken.",status:409};
+      db.prepare("INSERT INTO player_username_changes(user_id,previous_username) VALUES (?,?)").run(userId,user.username);
+      db.prepare("UPDATE users SET username=? WHERE id=?").run(name,userId);
+      db.prepare("UPDATE game_progress SET castle_data=json_set(castle_data,'$.username',?) WHERE user_id=?").run(name,userId);
+      return {username:name,canChangeUsername:false};
+    }).immediate();
+  }
+
+  findUserByPreviousUsername(username) {
+    return db.prepare(`SELECT u.* FROM player_username_changes c JOIN users u ON u.id=c.user_id
+      WHERE c.previous_username=? COLLATE NOCASE ORDER BY (c.previous_username=?) DESC,u.id`).all(username,username);
+  }
+
+  findPublicPlayer(name) {
+    const id=legacyAliasId(name);
+    if(id===null)return this.findUserByUsername(name);
+    const user=this.findUserById(id);
+    return emailUsername(user?.username)?user:this.findUserByUsername(name);
   }
 
   findUserByUsername(username) {
@@ -1339,7 +1381,10 @@ class DatabaseManager {
   searchReportRecipients(userId,query){
     const term=String(query||"").trim();
     if(term.length<3||term.length>32)return [];
-    return db.prepare("SELECT id,username FROM users WHERE instr(lower(username),lower(?))>0 AND id<>? ORDER BY username LIMIT 15").all(term,userId);
+    const rows=db.prepare("SELECT id,username FROM users WHERE id<>? ORDER BY username").all(userId);
+    const search=term.toLowerCase();
+    return rows.map(row=>emailUsername(row.username)?{...row,username:legacyAlias(row.id)}:row)
+      .filter(row=>row.username.toLowerCase().includes(search)).slice(0,15);
   }
 
   shareBattleReport(userId,reportType,reportId,scope,recipientName){
@@ -1347,7 +1392,7 @@ class DatabaseManager {
     return db.transaction(()=>{
       const member=scope==="alliance"?db.prepare("SELECT alliance_id FROM alliance_members WHERE user_id=?").get(userId):null;
       if(scope==="alliance"&&!member)return {error:"Join an alliance to share reports."};
-      const recipient=scope==="private"?this.findUserByUsername(String(recipientName||"").trim()):null;
+      const recipient=scope==="private"?this.findPublicPlayer(String(recipientName||"").trim()):null;
       if(scope==="private"&&(!recipient||recipient.id===userId))return {error:"Select an existing player."};
       let body="", attachment=null;
       const formatArmy=(army,names)=>Object.entries(army||{}).filter(([,n])=>Number(n)>0).map(([name,n])=>(names?.[name]?.join(" / ")||name)+": "+Number(n).toLocaleString()).join(", ")||"0";
@@ -1472,7 +1517,7 @@ class DatabaseManager {
       const member=(scope==="alliance"||scope==="broadcast") && db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
       if((scope==="alliance"||scope==="broadcast")&&!member)return {error:"Join an alliance to use this channel."};
       if(scope==="broadcast"&&!["Leader","Co-Leader"].includes(member.role))return {error:"Only the alliance leader or co-leader can send a mass message."};
-      const target=scope==="private" && typeof recipient==="string" && this.findUserByUsername(recipient.trim());
+      const target=scope==="private" && typeof recipient==="string" && this.findPublicPlayer(recipient.trim());
       if(scope==="private"&&(!target||target.id===userId))return {error:"Choose another existing player."};
       if(scope==="broadcast"){
         if(!db.prepare("SELECT 1 FROM alliance_members WHERE alliance_id=? AND user_id<>?").get(member.alliance_id,userId))
@@ -2105,7 +2150,7 @@ class DatabaseManager {
 
   launchPlayerScout(userId, targetCoords, quantity) {
     if(!targetCoords||typeof targetCoords.username!=="string")return {error:"Choose a player base."};
-    const target=db.prepare("SELECT u.id,u.username,b.x,b.y FROM users u JOIN base_positions b ON b.user_id=u.id WHERE u.username=? AND b.x=? AND b.y=?").get(targetCoords.username,targetCoords.x,targetCoords.y);
+    const target=db.prepare("SELECT u.id,u.username,b.x,b.y FROM users u JOIN base_positions b ON b.user_id=u.id WHERE u.username=? AND b.x=? AND b.y=?").get(this.findPublicPlayer(targetCoords.username)?.username??targetCoords.username,targetCoords.x,targetCoords.y);
     if(!target||target.id===userId)return {error:"Invalid scouting target."};
     if(this.levelGapBlocked(this.pvpPlayerLevel(userId),this.pvpPlayerLevel(target.id),target.id))return {error:"Espionage requires a level difference of less than 6."};
     if(this.beginnerProtectionUntil(target.id))return {error:"This player has seven-day beginner protection."};
@@ -2221,7 +2266,7 @@ class DatabaseManager {
     const target = db.prepare(`SELECT u.id,u.username,b.x,b.y,m.alliance_id
       FROM users u JOIN base_positions b ON b.user_id=u.id
       LEFT JOIN alliance_members m ON m.user_id=u.id
-      WHERE u.username=? AND b.x=? AND b.y=?`).get(targetCoords.username,targetCoords.x,targetCoords.y);
+      WHERE u.username=? AND b.x=? AND b.y=?`).get(this.findPublicPlayer(targetCoords.username)?.username??targetCoords.username,targetCoords.x,targetCoords.y);
     if (!target) return {error:"Player base not found at those coordinates."};
     if (target.id === userId) return {error:"You cannot attack your own base."};
     const attackerLevel=this.pvpPlayerLevel(userId),defenderLevel=this.pvpPlayerLevel(target.id);
