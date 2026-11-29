@@ -1,3 +1,4 @@
+import {alienUnitLabel} from "./alienDisplay";
 import React, {useState} from "react";
 import {useLanguage} from "../language";
 import {battleEventText} from "./localizedMessages";
@@ -11,7 +12,7 @@ const protocolNames = {
 };
 
 export default function BattleReplay({result}) {
-  const {t,label,locale} = useLanguage();
+  const {t,label,locale,language} = useLanguage();
   const [selected,setSelected] = useState(0);
   const [analyse,setAnalyse] = useState(false);
   const round = result.traceVersion===1 && result.report?.[selected];
@@ -21,8 +22,9 @@ export default function BattleReplay({result}) {
     ? t("Row","Ред")+" "+(group?.row??"—")
     : t("Row","Ред")+" "+group.row+" · "+t("Cell","Клетка")+" "+(group.column+1);
   const count = number => Number(number).toLocaleString(locale);
+  const unitLabel = (side,unit) => alienUnitLabel(unit,side===1?result.alienDefense?.unitNames:null,language,label);
   const groupCell = (side,group) => <div key={group.id}>
-    {label(group.unit)}<br />{count(group.count)}
+    {unitLabel(side,group.unit)}<br />{count(group.count)}
     {round.losses[side][group.id]>0 && <strong className="battle-replay-loss"> (−{count(round.losses[side][group.id])})</strong>}
   </div>;
   const formation = side => {
@@ -62,28 +64,28 @@ export default function BattleReplay({result}) {
     </div>}
     {formation(1)}
     <h4>{t("Units restored at round end","Възстановени единици в края на рунда")}</h4>
-    {recoveries.length ? recoveries.map((event,index)=><p key={index}>{sideName(event.sourceSide)} · {battleEventText(event,label,t)} ({count(event.rate)}%)</p>) : <p>—</p>}
+    {recoveries.length ? recoveries.map((event,index)=><p key={index}>{sideName(event.sourceSide)} · {battleEventText(event,label,t,unitLabel)} ({count(event.rate)}%)</p>) : <p>—</p>}
     <button type="button" aria-expanded={analyse} onClick={()=>setAnalyse(!analyse)}>{analyse?t("Hide round analysis","Скрий анализа на рунда"):t("Show round analysis","Покажи анализа на рунда")}</button>
     {analyse&&<ol>{round.events.map((event,index)=><li key={index}>
       {event.kind==="grid-attack"
-        ? <>{sideName(0)} · {coordinate(round.start[0][event.sourceGroup])} · {count(event.units)} {label(event.unit)}
+        ? <>{sideName(0)} · {coordinate(round.start[0][event.sourceGroup])} · {count(event.units)} {unitLabel(event.sourceSide,event.unit)}
           {" → "}{label("Defense Grid")} · {t("Damage","Щети")} {count(event.appliedDamage)}
           {event.destroyed&&" · "+t("Destroyed","Разрушена")}</>
         : event.kind==="grid-shot"
         ? <>{label("Defense Grid")} #{event.turret} · {count(event.baseDamage)} {t("base damage","базови щети")}
-          {" → "}{coordinate(round.start[0][event.targetGroup])} · {battleEventText(event,label,t)}</>
+          {" → "}{coordinate(round.start[0][event.targetGroup])} · {battleEventText(event,label,t,unitLabel)}</>
         : event.kind==="grid-no-target"
         ? <>{label("Defense Grid")} #{event.turret} · {t("No eligible target","Няма допустима цел")}</>
         : event.kind==="no-target"
-        ? <>{sideName(event.sourceSide)} · {coordinate(round.start[event.sourceSide][event.sourceGroup])} · {count(event.units)} {label(event.unit)} · {t("No eligible target","Няма допустима цел")}</>
+        ? <>{sideName(event.sourceSide)} · {coordinate(round.start[event.sourceSide][event.sourceGroup])} · {count(event.units)} {unitLabel(event.sourceSide,event.unit)} · {t("No eligible target","Няма допустима цел")}</>
         : event.sourceGroup!=null&&event.targetGroup!=null
-        ? <>{sideName(event.sourceSide)} · {coordinate(round.start[event.sourceSide][event.sourceGroup])} · {count(event.units)} {label(event.unit)}
-          {" → "}{sideName(event.targetSide)} · {coordinate(round.start[event.targetSide][event.targetGroup])} · {label(event.target)}
+        ? <>{sideName(event.sourceSide)} · {coordinate(round.start[event.sourceSide][event.sourceGroup])} · {count(event.units)} {unitLabel(event.sourceSide,event.unit)}
+          {" → "}{sideName(event.targetSide)} · {coordinate(round.start[event.targetSide][event.targetGroup])} · {unitLabel(event.targetSide,event.target)}
           {" · "}{t("Damage","Щети")} {count(event.appliedDamage)} · {t("Target losses","Загуби на целта")} {count(event.targetLoss??event.phaseTargetLoss)}
           {event.dodged&&" · "+t("Evaded","Избегнат удар")+" "+event.evadedPercent+"%"}
           {event.segments>1&&" · "+t("Subgroup","Подгрупа")+" "+event.segment+"/"+event.segments}
           {event.eligibleTargets>1&&" · "+t("Random target","Случайна цел")+" "+(event.targetIndex+1)+"/"+event.eligibleTargets}</>
-        : battleEventText(event,label,t)}
+        : battleEventText(event,label,t,unitLabel)}
     </li>)}</ol>}
   </section>;
 }

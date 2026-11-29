@@ -78,6 +78,10 @@ test("all 34 quests unlock and pay their exact rewards only once",()=>{
     const slots=["ARMOR","BOOTS","GLOVES","HELMET","SHIELD","WEAPON"];
     const battle=(level,victory)=>{
       db.prepare("INSERT INTO alien_campaign(user_id,highest_defeated) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET highest_defeated=excluded.highest_defeated").run(id,level-1);
+      // Exercise quest credit through real battles with deterministic win/loss fixtures.
+      const defense=game.getAlienDefense(level);
+      defense.army={[explorer]:victory?1:1000};
+      db.prepare("UPDATE alien_base_defenses SET snapshot=? WHERE level=?").run(JSON.stringify(defense),level);
       const force=victory?50000:1;
       setArmy({[explorer]:force});
       if(victory)db.prepare("UPDATE game_runtime SET unit_upgrades=? WHERE user_id=?").run(JSON.stringify({

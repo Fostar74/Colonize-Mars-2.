@@ -1,3 +1,8 @@
+import AlienDefenseDetails from "../shared/AlienDefenseDetails";
+import BattleArmySummary from "../shared/BattleArmySummary";
+import BattleKnights from "../shared/BattleKnights";
+import BattleReplay from "../shared/BattleReplay";
+import {alienUnitLabel} from "../shared/alienDisplay";
 import DesertionReport from "../shared/DesertionReport";
 import {battleEventText} from "../shared/localizedMessages";
 import PlayerAvatar from "../shared/PlayerAvatar";
@@ -155,7 +160,7 @@ function createEarthDetailTexture(){
 
 function Map() {
   const navigate=useNavigate();
-  const {locale, t , label: localLabel} = useLanguage();
+  const {locale, t, language, label: localLabel} = useLanguage();
   const [showEspionageReports,setShowEspionageReports]=useState(false);
   const notificationApi=(process.env.REACT_APP_API_URL||(window.location.hostname==="localhost"?"http://localhost:3001":window.location.origin)).replace(/\/$/,"");
   const {notifications,dismiss}=usePlayerNotifications(notificationApi,sessionStorage.getItem("userId"));
@@ -1398,10 +1403,14 @@ function Map() {
           {selectedTarget?.type==="alien" && <div style={{padding:12,background:"#243449",border:"1px solid #58758e",borderRadius:8}}>
             <strong>{t("Alien garrison · Level","Извънземен гарнизон · Ниво")} {selectedTarget.level}</strong>
             {campaign.garrisons?.[selectedTarget.level] ? <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:6,marginTop:8}}>
-              {Object.entries(campaign.garrisons[selectedTarget.level]).map(([unit,count])=><div key={unit}>{localLabel(unit)}: <strong>{count.toLocaleString(locale)}</strong></div>)}
+              {Object.entries(campaign.garrisons[selectedTarget.level]).map(([unit,count])=><div key={unit}>{alienUnitLabel(unit,campaign.alienDefenses?.[selectedTarget.level]?.unitNames,language,localLabel)}: <strong>{count.toLocaleString(locale)}</strong></div>)}
               <div style={{gridColumn:"1 / -1",marginTop:6,fontWeight:"bold"}}>{t("Total defenders:","Общо защитници:")} {Object.values(campaign.garrisons[selectedTarget.level]).reduce((sum,n)=>sum+n,0).toLocaleString(locale)}</div>
             </div> : <p>{t("Loading fixed garrison data...","Зареждане на гарнизона…")}</p>}
-            <p style={{fontSize:12}}>{t("Higher-level alien strongholds have larger and more advanced garrisons. The level 20 fortress has an Alien Overlord.","По-високите нива имат по-големи и по-силни гарнизони. Крепостта на ниво 20 има извънземен владетел.")}</p>
+            {campaign.alienDefenses?.[selectedTarget.level]&&<details>
+              <summary>{t("Alien Base defenses","Защита на извънземната база")}</summary>
+              <AlienDefenseDetails defense={campaign.alienDefenses[selectedTarget.level]} />
+              <BattleKnights knights={{defender:campaign.alienDefenses[selectedTarget.level].knight}} alienUnitNames={campaign.alienDefenses[selectedTarget.level].unitNames} />
+            </details>}
           </div>}
           {!marchDraft && !["station","allianceMine","orangeEmpire"].includes(selectedTarget?.type) && <div>
             <p>{t("Choose mission type:","Избери вид мисия:")}</p>
@@ -1678,7 +1687,7 @@ function Map() {
               <summary>{t("Scout mission","Разузнавателен поход")} #{mission.id} · {mission.target.x}:{mission.target.y} · {mission.quantity} × {localLabel("Rover Scout")} · {
                 mission.returned_at ? t("Returned","Върнали се") : remaining===0 ? t("Updating…","Обновяване…") : `${returning?localLabel("Returning"):localLabel("Travelling")} · ${formatDuration(remaining*1000)}`
               }</summary>
-              {mission.report ? <ul>{Object.entries(mission.report).map(([unit,count])=><li key={unit}>{localLabel(unit)}: {count}</li>)}</ul>
+              {mission.report ? <ul>{Object.entries(mission.report).map(([unit,count])=><li key={unit}>{alienUnitLabel(unit,mission.unitNames,language,localLabel)}: {count}</li>)}</ul>
                 : <p>{t("Report available on arrival.","Докладът ще е достъпен при пристигане.")}</p>}
             </details>;
           })}
@@ -1701,7 +1710,13 @@ function Map() {
               <p><strong>{t("Starting army:","Начална армия:")}</strong> {Object.entries(m.units||{}).filter(([,count])=>Number(count)>0).map(([unit,count])=>`${localLabel(unit)}: ${Number(count).toLocaleString(locale)}`).join(", ")}</p>
               <p><strong>{t("Losses:","Загуби:")}</strong> {Object.entries(m.units||{}).map(([unit,count])=>[unit,Math.max(0,Number(count)-Number(m.result.survivors?.[unit]||0))]).filter(([,count])=>count>0).map(([unit,count])=>`${localLabel(unit)}: ${count.toLocaleString(locale)}`).join(", ")||"0"}</p>
               <p><strong>{t("Survivors:","Оцелели:")}</strong> {Object.entries(m.result.survivors||{}).filter(([,count])=>Number(count)>0).map(([unit,count])=>`${localLabel(unit)}: ${Number(count).toLocaleString(locale)}`).join(", ")||"0"}</p>
-              {(m.result.report||[]).map(round=><details key={round.round}><summary>{t("Round","Рунд")} {round.round}</summary>{round.events.map((e,i)=><p key={i} style={{fontSize:12}}>{battleEventText(e,localLabel,t)}</p>)}</details>)}
+              {m.result.alienDefense?<details>
+                <summary>{t("Full report","Пълен доклад")}</summary>
+                <AlienDefenseDetails defense={m.result.alienDefense} />
+                <BattleKnights knights={m.result.knights} alienUnitNames={m.result.alienDefense.unitNames} />
+                <BattleArmySummary result={m.result} />
+                <BattleReplay result={m.result} />
+              </details>:(m.result.report||[]).map(round=><details key={round.round}><summary>{t("Round","Рунд")} {round.round}</summary>{round.events.map((e,i)=><p key={i} style={{fontSize:12}}>{battleEventText(e,localLabel,t)}</p>)}</details>)}
             </>}
           </>}
         </details>)}
