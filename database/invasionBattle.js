@@ -19,6 +19,7 @@ function resolve(db,game,event,attack,participant,random) {
     .map(([unit,count])=>[unit,Math.ceil(count*1.5)]));
   const result=fight(aliens,home,null,owner.bonuses,{
     playerDefense:true,attackerIsAlien:true,trackEffectiveDamage:true,trace:true,random,
+    defenseGridLevel:current?.structures["Defense Grid"],
     defenderFormation:owner.formation,defenderContingents:support,
   });
   // A wave is a defeat when no defending force remains active and aliens survive.

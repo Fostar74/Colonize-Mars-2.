@@ -18,7 +18,7 @@ const alienTypes={
 "Spore Archer":{category:"ranged",hp:65,attack:38,range:4},
 "Plasma Stalker":{category:"infantry",hp:200,attack:50,range:2},
 "War Drone":{category:"mobile",hp:240,attack:65,range:2},
-"Siege Behemoth":{category:"artillery",hp:260,attack:95,range:5},
+"Siege Behemoth":{category:"artillery",hp:260,attack:95,wallAttack:95,range:5},
 "Praetorian Guard":{category:"infantry",hp:420,attack:105,range:1},
 "Alien Overlord":{category:"infantry",hp:2500,attack:400,range:2}
 };
