@@ -36,7 +36,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
   const [activeTab,setActiveTab]=useState(initialTab);
   const [militaryTab,setMilitaryTab]=useState("player");
   const [page,setPage]=useState(1);
-  useEffect(()=>{setPage(1);},[activeTab,militaryTab]);
+  const selectTab=tab=>{setActiveTab(tab);setPage(1);};
   const [error,setError]=useState("");
   
   const [clock,setClock]=useState(Date.now);
@@ -82,7 +82,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     let active=true;
     (async()=>{
       try{
-        const response=await fetch(api+"/reports/"+encodeURIComponent(userId),{headers:auth(),cache:"no-store"});
+        const response=await fetch(api+"/reports/"+encodeURIComponent(userId)+"?history=1",{headers:auth(),cache:"no-store"});
         const body=await response.json();if(!response.ok)throw Error(body.message||"Reports unavailable.");
         if(active){
           let seen=[];try{seen=JSON.parse(localStorage.getItem(reportReadStorageKey(userId))||"[]");}catch{}
@@ -239,15 +239,16 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     <div style={{padding:20,overflowY:"auto",maxHeight:"calc(90vh - 70px)"}}>
       {error&&<p role="alert">{localLabel(error)}</p>}{!data&&!error&&<p>{t("Loading reports…","Зареждане на докладите…")}</p>}
       {data&&<div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:16}}>
-        <button type="button" onClick={()=>setActiveTab("military")} style={{...tabButton,background:activeTab==="military"?"#24629b":"#293443"}}>{t("Military","Военни")}</button>
-        <button type="button" onClick={()=>setActiveTab("espionage")} style={{...tabButton,background:activeTab==="espionage"?"#24629b":"#293443"}}>🔎 {t("Espionage","Шпионажи")}</button>
-        <button type="button" onClick={()=>setActiveTab("economy")} style={{...tabButton,background:activeTab==="economy"?"#24629b":"#293443"}}>{t("Economy","Икономика")}</button>
-        <button type="button" onClick={()=>setActiveTab("invasion")} style={{...tabButton,background:activeTab==="invasion"?"#24629b":"#293443"}}>{localLabel("Alien Invasion")}</button>
+        <button type="button" onClick={()=>selectTab("military")} style={{...tabButton,background:activeTab==="military"?"#24629b":"#293443"}}>{t("Military","Военни")}</button>
+        <button type="button" onClick={()=>selectTab("espionage")} style={{...tabButton,background:activeTab==="espionage"?"#24629b":"#293443"}}>🔎 {t("Espionage","Шпионажи")}</button>
+        <button type="button" onClick={()=>selectTab("economy")} style={{...tabButton,background:activeTab==="economy"?"#24629b":"#293443"}}>{t("Economy","Икономика")}</button>
+        <button type="button" onClick={()=>selectTab("invasion")} style={{...tabButton,background:activeTab==="invasion"?"#24629b":"#293443"}}>{localLabel("Alien Invasion")}</button>
       </div>}
       {activeTab==="invasion"&&<InvasionReports api={api} userId={userId} inline/>}
       {data&&activeTab==="military"&&<><div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:12}}>
         {[["player",t("Player battles","Битки с играчи")],["alien",t("Alien bases","Извънземни бази")],["mothership",t("Command ship","Команден кораб")],["orange",t("Orange Empire","Orange Empire")]].map(([key,label])=><button key={key} type="button" style={{...tabButton,background:militaryTab===key?"#24629b":"#293443"}} onClick={()=>{setMilitaryTab(key);setPage(1);}}>{label}</button>)}
       </div>{militaryTab==="player"&&activeIncoming.length>0&&<><h2>{t("Attacks in progress","Походи към теб")}</h2>{activeIncoming.map(incomingMarch)}</>}</>}
+      {data&&activeTab!=="invasion"&&pageCount>1&&<nav aria-label={t("Report pages","Страници с доклади")} style={{position:"sticky",top:0,zIndex:1,background:"#182333",padding:"6px 0",marginBottom:8,display:"flex",alignItems:"center",justifyContent:"center",gap:12}}><button type="button" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>{t("Previous","Предишна")}</button><span aria-live="polite">{currentPage} / {pageCount}</span><button type="button" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}>{t("Next","Следваща")}</button></nav>}
       {data&&activeTab!=="invasion"&&visibleReports.length===0&&<p>{t("No reports yet.","Все още няма доклади.")}</p>}
       {data&&activeTab==="military"&&militaryTab==="player"&&visibleReports.map(playerReport)}
       {data&&activeTab==="military"&&militaryTab==="alien"&&visibleReports.map(alienReport)}
@@ -262,7 +263,6 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
           </article>)}
       {data&&activeTab==="espionage"&&visibleReports.map(espionageReport)}
       {data&&activeTab==="economy"&&visibleReports.map(gatheringReport)}
-      {data&&activeTab!=="invasion"&&pageCount>1&&<nav style={{display:"flex",alignItems:"center",justifyContent:"center",gap:12}}><button type="button" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>{t("Previous","Предишна")}</button><span>{currentPage} / {pageCount}</span><button type="button" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}>{t("Next","Следваща")}</button></nav>}
     </div></section></div>;
 }
 const tabButton={border:"1px solid #64839a",borderRadius:6,color:"white",padding:"9px 14px",cursor:"pointer",fontWeight:"bold"};

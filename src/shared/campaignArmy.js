@@ -8,7 +8,7 @@ const unitPopulation=unit=>profileFor(unit)?.population??1;
 
 function campaignLimit(type,target) {
   if(type==="Support"&&!target.playerAttackId&&!target.orangeEmpireAttackId)return {max:null,basis:"population"};
-  if(type==="Defend"||(type==="Attack"&&target.type==="castle")||(type==="Gather"&&target.type==="mine"))
+  if(type==="Defend"||(type==="Gather"&&target.type==="mine"))
     return {max:marchLimit,basis:"troops"};
   return {max:marchLimit,basis:"population"};
 }

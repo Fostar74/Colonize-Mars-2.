@@ -2386,8 +2386,8 @@ class DatabaseManager {
     }
   }
 
-  getPlayerScoutMissions(userId) {
-    return db.prepare("SELECT * FROM player_scout_missions WHERE user_id=? ORDER BY id DESC LIMIT 30").all(userId)
+  getPlayerScoutMissions(userId,limit=30) {
+    return db.prepare("SELECT * FROM player_scout_missions WHERE user_id=? ORDER BY id DESC LIMIT ?").all(userId,limit)
       .map(({origin,target,report,...mission})=>({...mission,origin:JSON.parse(origin),target:JSON.parse(target),report:report?readSpyReport(report):null}));
   }
 
@@ -2468,7 +2468,7 @@ class DatabaseManager {
         total+=count;
       }
       if(!total) return {error:"Select at least one unit."};
-      if(total>marchLimit) return {error:"A march can contain at most 50,000 troops."};
+      if(armyPopulation(selectedArmy)>marchLimit) return {error:"An attack can contain at most 50,000 population."};
       const selected=Object.fromEntries(Object.entries(selectedArmy).filter(([,count])=>count>0));
       const rows=defaultFormation();
       const battleFormation=formation||Object.entries(selected).map(([unit,count])=>({unit,count,row:rows[unit]}));
@@ -2732,7 +2732,7 @@ class DatabaseManager {
     return playerBattleSupport.send(db,this,userId,missionId,army,now,formationSlot);
   }
 
-  getPlayerMissions(userId) {
+  getPlayerMissions(userId,limit=20) {
     return db.prepare(`SELECT m.*,a.username AS attacker_name,d.username AS defender_name
       FROM player_missions m
       JOIN users a ON a.id=m.attacker_id
@@ -2740,8 +2740,8 @@ class DatabaseManager {
       WHERE (m.attacker_id=@userId OR m.defender_id=@userId) AND (
         (m.attacker_id=@userId AND m.returned_at IS NULL)
         OR (m.defender_id=@userId AND m.resolved_at IS NULL)
-        OR m.id IN (SELECT id FROM player_missions WHERE attacker_id=@userId OR defender_id=@userId ORDER BY id DESC LIMIT 20)
-      ) ORDER BY m.id DESC`).all({userId}).map(({army,result,seen_at,attacker_seen_at,defender_seen_at,...mission})=>{
+        OR m.id IN (SELECT id FROM player_missions WHERE attacker_id=@userId OR defender_id=@userId ORDER BY id DESC LIMIT @limit)
+      ) ORDER BY m.id DESC`).all({userId,limit}).map(({army,result,seen_at,attacker_seen_at,defender_seen_at,...mission})=>{
         const data=JSON.parse(army);
         const incoming=Number(mission.defender_id)===Number(userId);
         const parsed=result?JSON.parse(result):null;
@@ -3464,10 +3464,10 @@ Rewards are distributed per participating player, not once per alliance. / На�
       nextBefore:rows.length>20?rows[19].id:null};
   }
 
-  getMothershipReports(userId) {
+  getMothershipReports(userId,limit=50) {
     return db.prepare(`SELECT id, resolved_at, damage, xp, knight_level, army, formation, knight_snapshot
       FROM mothership_attacks WHERE user_id=? AND resolved_at IS NOT NULL
-      ORDER BY resolved_at DESC,id DESC LIMIT 50`).all(userId).map(({knight_snapshot,...report})=>({
+      ORDER BY resolved_at DESC,id DESC LIMIT ?`).all(userId,limit).map(({knight_snapshot,...report})=>({
         ...report,army:JSON.parse(report.army),formation:JSON.parse(report.formation),
         knights:knight_snapshot?{attacker:JSON.parse(knight_snapshot)}:null
       }));
@@ -3786,13 +3786,13 @@ Rewards are distributed per participating player, not once per alliance. / На�
     })();
   }
 
-  getAlienCampaign(userId) {
+  getAlienCampaign(userId,reportHistory=false) {
     const mothershipEvent=this.getMothershipEvent(userId);
-    const gatheringReports=this.getResourceGatheringReports(userId);
+    const gatheringReports=this.getResourceGatheringReports(userId,reportHistory?-1:50);
     this.resolvePlayerMissions(userId);
     this.resolveAlienMissions(userId);
     const current = this.syncGame(userId);
-    const playerMissions=this.getPlayerMissions(userId);
+    const playerMissions=this.getPlayerMissions(userId,reportHistory?-1:20);
     this.resolveSaturdayAllianceInvasions();
     const invasionRoutes=db.prepare(`SELECT attack.id,attack.level,attack.user_id AS targetUserId,target.username AS targetName,attack.origin_x AS originX,attack.origin_y AS originY,attack.launched_at AS launchedAt,attack.arrives_at AS arrivesAt,base.x AS targetX,base.y AS targetY
       FROM saturday_invasion_attacks attack
@@ -3815,14 +3815,15 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const today=new Date().toISOString().slice(0,10);
     const used=db.prepare("SELECT COUNT(*) AS n FROM alien_missions WHERE user_id=? AND launched_at>=? AND launched_at<?").get(userId,Date.parse(today+"T00:00:00Z"),Date.parse(today+"T00:00:00Z")+86400000).n;
     let equipmentState=this.getUserEquipment(userId);
-    const missions=db.prepare("SELECT id,level,launched_at,arrives_at,resolved_at,returns_at,returned_at,result,army FROM alien_missions WHERE user_id=@userId AND (returned_at IS NULL OR id IN (SELECT id FROM alien_missions WHERE user_id=@userId ORDER BY id DESC LIMIT 15)) ORDER BY id DESC").all({userId}).map(({army,result,...m})=>{
+    const recentMissionIds=reportHistory?new Set(db.prepare("SELECT id FROM alien_missions WHERE user_id=? ORDER BY id DESC LIMIT 15").pluck().all(userId)):null;
+    const missions=db.prepare("SELECT id,level,launched_at,arrives_at,resolved_at,returns_at,returned_at,result,army FROM alien_missions WHERE user_id=@userId AND (@history OR returned_at IS NULL OR id IN (SELECT id FROM alien_missions WHERE user_id=@userId ORDER BY id DESC LIMIT 15)) ORDER BY id DESC").all({userId,history:Number(reportHistory)}).map(({army,result,...m})=>{
       const march=JSON.parse(army);
       const missionResult=result?JSON.parse(result):null;
       if(missionResult?.equipmentReward){
         if(missionResult.victory){
           const itemId="alien-"+m.id;
           const item=equipmentState?.gearInventory?.find(gear=>gear.id===itemId);
-          if(!item){
+          if(!item&&(!recentMissionIds||m.returned_at===null||recentMissionIds.has(m.id))){
             equipmentState=equipmentState||{equippedItems:{},gearInventory:[],craftingPoints:{}};
             equipmentState.gearInventory.push(normalizeEquipmentItem(missionResult.equipmentReward));
             this.saveUserEquipment(userId,equipmentState.equippedItems,equipmentState.gearInventory,equipmentState.craftingPoints);
@@ -3846,7 +3847,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const {army,knight}=this.getAlienDefense(level);
       return {level,army,details:this.alienDefenseDetails(level,knight).snapshot};
     });
-    return {alienDefenses:Object.fromEntries(defenses.map(({level,details})=>[level,details])),scoutMissions,playerScoutMissions:this.getPlayerScoutMissions(userId),playerMissions,invasionRoutes,supportRoutes,reinforcements,reinforcementSlots,invasionRecipients,rapidDeployment:this.protocolBonus(userId,"Rapid Deployment"),stations:this.getAlienStationStatus(userId),formations:this.getFormations(userId),allianceMineMarch:this.getAllianceMineMarch(userId),tradeModuleLevel:Math.min(3,Number(current.structures["Cargo Depot"]||0)),knightBusy,highestDefeated,nextLevel,defenders:this.getAlienArmy(nextLevel),garrisons:Object.fromEntries(defenses.map(({level,army})=>[level,army])),remaining:Math.max(0,20-used)+Number(knight.bonus_missions||0),bonusMissions:Number(knight.bonus_missions||0),prestige:Number(knight.prestige||0),used,missions,knightLevel:knight.knight_level,victories:knight.victories,gatheringReports,mothershipEvent};
+    return {alienDefenses:Object.fromEntries(defenses.map(({level,details})=>[level,details])),scoutMissions,playerScoutMissions:this.getPlayerScoutMissions(userId,reportHistory?-1:30),playerMissions,invasionRoutes,supportRoutes,reinforcements,reinforcementSlots,invasionRecipients,rapidDeployment:this.protocolBonus(userId,"Rapid Deployment"),stations:this.getAlienStationStatus(userId),formations:this.getFormations(userId),allianceMineMarch:this.getAllianceMineMarch(userId),tradeModuleLevel:Math.min(3,Number(current.structures["Cargo Depot"]||0)),knightBusy,highestDefeated,nextLevel,defenders:this.getAlienArmy(nextLevel),garrisons:Object.fromEntries(defenses.map(({level,army})=>[level,army])),remaining:Math.max(0,20-used)+Number(knight.bonus_missions||0),bonusMissions:Number(knight.bonus_missions||0),prestige:Number(knight.prestige||0),used,missions,knightLevel:knight.knight_level,victories:knight.victories,gatheringReports,mothershipEvent};
   }
 
   getAlienStationStatus(userId){
@@ -4807,13 +4808,13 @@ Rewards are distributed per participating player, not once per alliance. / На�
     }).immediate();
   }
 
-  getResourceGatheringReports(userId) {
+  getResourceGatheringReports(userId,limit=50) {
     this.advanceCampaignTimeline();
     return db.prepare(`SELECT id,mine_id AS mineId,resource,amount,units,returned_at AS returnedAt,reason,x,y,source
       FROM resource_gathering_reports WHERE user_id=@userId AND (source='alliance' OR id IN (
-        SELECT id FROM resource_gathering_reports WHERE user_id=@userId AND source='resource' ORDER BY id DESC LIMIT 50))
+        SELECT id FROM resource_gathering_reports WHERE user_id=@userId AND source='resource' ORDER BY id DESC LIMIT @limit))
       ORDER BY id DESC`)
-      .all({userId:Number(userId)}).map(report=>({...report,units:JSON.parse(report.units||"{}")}));
+      .all({userId:Number(userId),limit}).map(report=>({...report,units:JSON.parse(report.units||"{}")}));
   }
 
   getMapResources(userId) {

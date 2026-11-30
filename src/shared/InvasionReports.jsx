@@ -94,6 +94,7 @@ export default function InvasionReports({api,userId,inline=false}) {
   const {t,locale}=useLanguage();
   const [reports,setReports]=useState([]);
   const [next,setNext]=useState(null);
+  const [currentPage,setCurrentPage]=useState(1);
   const [state,setState]=useState("idle");
   const [opened,setOpened]=useState({});
   async function load(before) {
@@ -105,6 +106,7 @@ export default function InvasionReports({api,userId,inline=false}) {
       const page=await response.json();
       setReports(previous=>before?[...previous,...page.reports]:page.reports);
       setNext(page.nextBefore);
+      setCurrentPage(previous=>before?previous+1:1);
       setState("ready");
     } catch {
       setState("error");
@@ -113,11 +115,17 @@ export default function InvasionReports({api,userId,inline=false}) {
   useEffect(()=>{
     if(inline&&state==="idle")void load();
   });
+  const pageCount=Math.max(1,Math.ceil(reports.length/5));
   const content=<>
+    {reports.length>5||next?<nav aria-label={t("Report pages","Страници с доклади")}>
+      <button type="button" disabled={currentPage===1||state==="loading"} onClick={()=>setCurrentPage(currentPage-1)}>{t("Previous","Предишна")}</button>
+      {" "}<span aria-live="polite">{currentPage}{next?"":" / "+pageCount}</span>{" "}
+      <button type="button" disabled={state==="loading"||(currentPage===pageCount&&!next)} onClick={()=>currentPage<pageCount?setCurrentPage(currentPage+1):load(next)}>{t("Next","Следваща")}</button>
+    </nav>:null}
 
     {state==="error"&&<p role="alert">{t("Reports unavailable","Докладите са недостъпни")}</p>}
     {state==="ready"&&!reports.length&&<p>{t("No reports yet","Все още няма доклади")}</p>}
-    {reports.map(({id,result,resolvedAt,level})=><details key={id} onToggle={event=>{
+    {reports.slice((currentPage-1)*5,currentPage*5).map(({id,result,resolvedAt,level})=><details key={id} onToggle={event=>{
       const open=event.currentTarget.open;
       setOpened(previous=>({...previous,[id]:open}));
     }}>
@@ -127,7 +135,6 @@ export default function InvasionReports({api,userId,inline=false}) {
     </details>)}
     {state==="loading"?<p>{t("Loading…","Зареждане…")}</p>:<>
       <button type="button" onClick={()=>load()}>{t("Refresh reports","Обнови докладите")}</button>
-      {next&&<button type="button" onClick={()=>load(next)}>{t("Older reports","По-стари доклади")}</button>}
     </>}
   </>;
   return inline?<section>{content}</section>:<details onToggle={event=>{if(event.currentTarget.open&&state==="idle")load();}}>
