@@ -61,6 +61,9 @@ test("external mines replenish independently and alliance help includes all acti
       assert.deepEqual(db.prepare("SELECT * FROM resource_mines WHERE id=?").get(untouched.id),untouched);
       const report=db.prepare("SELECT * FROM resource_gathering_reports WHERE mine_id=?").get(mine.id);
       assert.equal(report.reason,"depleted");
+      assert.equal(report.source,"resource");
+      assert.equal(report.resource.toLowerCase(),mine.resource);
+      assert.equal(report.amount,mine.resource==="solar"?13:17);
       assert.equal(report.x,mine.x);
       const replacement=db.prepare("SELECT * FROM resource_mines WHERE resource=? ORDER BY id DESC LIMIT 1").get(mine.resource);
       assert.equal(replacement.amount,5000);
@@ -71,6 +74,10 @@ test("external mines replenish independently and alliance help includes all acti
     assert.equal(iron.amount,85);
     now+=2*3600;
     assert.equal(game.recallGathering(player2,water.id).amountCollected,3);
+    assert.equal(game.recallGathering(player2,water.id).completed,true);
+    const recallReport=game.getResourceGatheringReports(player2,-1).filter(report=>report.mineId===water.id);
+    assert.equal(recallReport.length,1);
+    assert.deepEqual([recallReport[0].resource,recallReport[0].amount,recallReport[0].reason],["Water",3,"recalled"]);
     assert.equal(db.prepare("SELECT amount FROM resource_mines WHERE id=?").get(water.id).amount,82);
     const final=game.startGathering(player2,water.id,{"Explorer Trooper":3});
     assert.equal(final.success,true);
