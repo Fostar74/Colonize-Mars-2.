@@ -14,7 +14,7 @@ process.env.ORANGE_EMPIRE_ENABLED = "true";
 process.env.ORANGE_EMPIRE_ATTACKS_ENABLED = "true";
 const Game = require("../database/database");
 
-test("home-base loot observes PvP protection and cargo, then survives restart and returns once",()=>{
+test("home-base loot ignores market shields, respects cargo, and returns once after restart",()=>{
   const game = new Game();
   const sql = new SQLite(process.env.DATABASE_PATH);
   const now = Date.now();
@@ -78,9 +78,11 @@ test("home-base loot observes PvP protection and cargo, then survives restart an
     assert.ok(commanded.survivors["Explorer Trooper"]>commanded.activeSurvivors["Explorer Trooper"]);
     assert.equal(commanded.cargoCapacity,calculateCargoCapacity(commanded.activeSurvivors));
     assert.deepEqual(balance(commanderDefense),afterLoot(commanded.loot));
-    assert.equal(result(shieldedId).cancelled,true);
+    assert.equal(result(shieldedId).victory,true);
+    assert.deepEqual(result(shieldedId).loot,wideLoot);
+    assert.deepEqual(balance(shielded),afterLoot(wideLoot));
     assert.equal(result(stationId).victory,true);
-    for (const [target,id] of [[defended,defendedId],[shielded,shieldedId],[ally,stationId]]) {
+    for (const [target,id] of [[defended,defendedId],[ally,stationId]]) {
       assert.equal(result(id).loot,undefined);
       assert.deepEqual(balance(target),starting);
     }
@@ -95,7 +97,7 @@ test("home-base loot observes PvP protection and cargo, then survives restart an
     assert.equal(restart.status,0,restart.stderr);
     const npcAfter = commander();
     assert.deepEqual(npcAfter.resources,Object.fromEntries(Object.entries(npcBefore.resources)
-      .map(([key,value])=>[key,value+wideLoot[key]+limitedLoot[key]+commanded.loot[key]])));
+      .map(([key,value])=>[key,value+2*wideLoot[key]+limitedLoot[key]+commanded.loot[key]])));
     assert.equal(getAttack(emptyId).returned_at,now+600000);
     const returnedTroops = [emptyId,cargoId,defendedId,shieldedId,stationId,commandId].reduce((sum,id)=>
       sum+(result(id).cancelled?JSON.parse(getAttack(id).army):result(id).survivors)["Explorer Trooper"],0);

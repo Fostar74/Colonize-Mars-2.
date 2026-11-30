@@ -8,86 +8,75 @@ const SQLite=require("better-sqlite3");
 const {commanderXpThresholds}=require("../src/shared/playerTargeting");
 const {armyPopulation}=require("../src/shared/unitProfiles");
 
-test("Orange Empire schedules only the exact Tuesday and Thursday UTC windows",()=>{
+test("Orange Empire preserves daily XP order and 30-minute dispatch spacing across downtime",()=>{
   const dir=mkdtempSync(join(tmpdir(),"orange-empire-schedule-"));
   process.env.DATABASE_PATH=join(dir,"game.sqlite");
   process.env.ORANGE_EMPIRE_ENABLED="true";
   process.env.ORANGE_EMPIRE_ATTACKS_ENABLED="true";
-  const Game=require("../database/database");
-  const game=new Game(),sql=new SQLite(process.env.DATABASE_PATH);
-  const day=86400000,tuesday=Date.UTC(2026,11,1),wednesday=tuesday+day,thursday=tuesday+2*day,friday=tuesday+3*day;
+  const Game=require("../database/database"),game=new Game(),sql=new SQLite(process.env.DATABASE_PATH);
+  const day=86400000,step=1800000;
+  const tuesday=Date.UTC(2026,11,1),start=tuesday+20*step,thursday=start+2*day;
   const maxXp=commanderXpThresholds.at(-1);
-  const attacks=id=>sql.prepare("SELECT * FROM orange_empire_attacks WHERE player_id=? ORDER BY id").all(id);
-  const total=()=>sql.prepare("SELECT COUNT(*) AS n FROM orange_empire_attacks").get().n;
-  const player=(name,xp=maxXp)=>{
+  const attacks=()=>sql.prepare("SELECT * FROM orange_empire_attacks ORDER BY id").all();
+  const player=(name,xp,beginner=false)=>{
     const {userId}=game.createUser(name+"@example.test",name,"fixture");
-    sql.prepare("UPDATE users SET created_at='2020-01-01 00:00:00' WHERE id=?").run(userId);
+    sql.prepare("UPDATE users SET created_at=? WHERE id=?").run(beginner?"2026-11-30 00:00:00":"2020-01-01 00:00:00",userId);
     game.awardPlayerXp(userId,xp);
     return userId;
   };
   const restartAt=now=>execFileSync(process.execPath,["-e",`
-    const Game=require("./database/database");const game=new Game();
+    const game=new (require("./database/database"))();
     game.scheduleOrangeEmpireAttacks(${now});game.close();
   `],{env:process.env});
   try{
-    const eligible=Array.from({length:15},(_,i)=>player("Commander"+i));
+    const lowest=player("Lowest",maxXp);
+    const first=player("First",maxXp+20);
+    const tied=player("Tied",maxXp+20);
+    const middle=player("Middle",maxXp+10);
     const lower=player("LowerLevel",maxXp-1);
-    const late=player("LateTuesday",0);
-    const skipped=player("MissedTuesday");
-    const lastThursday=player("LateThursday",0);
-    const tooLate=player("AfterThursday",0);
-    const protectedPlayer=player("ShieldedPilot");
-    const setShield=sql.prepare("INSERT INTO alliance_market_buffs(user_id,kind,expires_at) VALUES (?,'protection',?)");
-    setShield.run(skipped,thursday);
-    setShield.run(protectedPlayer,friday+day);
+    const beginner=player("Beginner",maxXp+40,true);
+    const late=player("Late",0);
+    sql.prepare("INSERT INTO alliance_market_buffs(user_id,kind,expires_at) VALUES (?,'protection',?)").run(first,start+day);
+    const target={username:"First",...sql.prepare("SELECT x,y FROM base_positions WHERE user_id=?").get(first)};
+    assert.match(game.launchPlayerAttack(tied,{"Explorer Trooper":1},null,target,false,true).error,/Plasma Shield/);
     game.advanceOrangeEmpire(tuesday-day);
-    assert.equal(game.getOrangeEmpireBases().length,10);
+    for(const time of [start-1,tuesday,tuesday-day,start-day])game.scheduleOrangeEmpireAttacks(time);
+    assert.equal(attacks().length,0);
 
-    game.scheduleOrangeEmpireAttacks(tuesday-5*day);
-    game.scheduleOrangeEmpireAttacks(tuesday-1);
-    assert.equal(total(),0);
-    game.scheduleOrangeEmpireAttacks(tuesday);
-    for(const id of eligible){
-      assert.deepEqual(attacks(id).map(row=>[row.slot,row.launched_at,row.week_start]),[[1,tuesday,tuesday-day]]);
-      assert.ok(armyPopulation(JSON.parse(attacks(id)[0].army))<=50000);
+    game.scheduleOrangeEmpireAttacks(start);
+    game.scheduleOrangeEmpireAttacks(start);
+    assert.deepEqual(attacks().map(a=>[a.player_id,a.launched_at]),[[first,start]]);
+    assert.deepEqual(sql.prepare("SELECT player_id FROM orange_empire_dispatch_queue WHERE day_start=? ORDER BY position").pluck().all(tuesday),
+      [first,tied,middle,lowest]);
+    game.awardPlayerXp(lowest,1000);
+    game.awardPlayerXp(late,maxXp+2000);
+    game.scheduleOrangeEmpireAttacks(start+step);
+    assert.deepEqual(attacks().map(a=>a.player_id),[first,tied]);
+    const delayed=start+5*step+1000;
+    restartAt(delayed);
+    restartAt(delayed);
+    game.scheduleOrangeEmpireAttacks(delayed+step-1);
+    assert.deepEqual(attacks().map(a=>[a.player_id,a.launched_at]),[[first,start],[tied,start+step],[middle,delayed]]);
+    restartAt(delayed+step);
+    assert.deepEqual(attacks().map(a=>[a.player_id,a.launched_at]),[[first,start],[tied,start+step],[middle,delayed],[lowest,delayed+step]]);
+    for(const attack of attacks()){
+      assert.equal(attack.slot,1);
+      assert.equal(attack.commander_id,1);
+      assert.ok(armyPopulation(JSON.parse(attack.army))<=50000);
+      assert.equal(attack.arrives_at-attack.launched_at,300000*Math.max(1,Math.abs(attack.x-attack.origin_x),Math.abs(attack.y-attack.origin_y)));
     }
-    assert.equal(total(),eligible.length);
-    for(const id of [lower,late,skipped,protectedPlayer])assert.equal(attacks(id).length,0);
-    restartAt(tuesday+1);
-    assert.equal(total(),eligible.length);
-
-    game.awardPlayerXp(late,maxXp);
-    game.scheduleOrangeEmpireAttacks(wednesday-1);
-    const launched=attacks(late)[0];
-    assert.equal(launched.launched_at,wednesday-1);
-    assert.ok(launched.arrives_at>wednesday);
-    game.scheduleOrangeEmpireAttacks(wednesday);
-    assert.equal(attacks(late)[0].result,null);
+    assert.equal(game.beginnerProtectionUntil(beginner,start)>start,true);
+    game.advanceCampaignTimeline(start+day);
+    assert.notEqual(JSON.parse(attacks().find(a=>a.player_id===first).result).cancelled,true);
+    game.scheduleOrangeEmpireAttacks(start+day);
     game.scheduleOrangeEmpireAttacks(thursday-1);
-    assert.ok(attacks(late)[0].result);
-    assert.notEqual(JSON.parse(attacks(late)[0].result).cancelled,true);
-    assert.equal(attacks(skipped).length,0);
-    assert.equal(total(),eligible.length+1);
-
-    game.scheduleOrangeEmpireAttacks(thursday);
-    assert.deepEqual(attacks(skipped).map(row=>[row.slot,row.launched_at,row.commander_id]),[[2,thursday,1]]);
-    assert.deepEqual(attacks(eligible[0]).map(row=>[row.slot,row.commander_id]),[[1,1],[2,2]]);
-    game.awardPlayerXp(lastThursday,maxXp);
-    game.scheduleOrangeEmpireAttacks(friday-1);
-    assert.deepEqual(attacks(lastThursday).map(row=>[row.slot,row.launched_at]),[[2,friday-1]]);
-    restartAt(friday-1);
-    assert.equal(attacks(lastThursday).length,1);
-    assert.deepEqual(attacks(eligible[0]).map(row=>row.slot),[1,2]);
-
-    game.awardPlayerXp(tooLate,maxXp);
-    for(const time of [friday,friday+day,friday+2*day,friday+3*day])game.scheduleOrangeEmpireAttacks(time);
-    assert.equal(attacks(tooLate).length,0);
-    assert.equal(attacks(lower).length,0);
-    assert.equal(attacks(protectedPlayer).length,0);
-    game.scheduleOrangeEmpireAttacks(tuesday+7*day);
-    assert.deepEqual(attacks(tooLate).map(row=>[row.slot,row.launched_at]),[[1,tuesday+7*day]]);
-    assert.deepEqual(attacks(skipped).map(row=>row.slot),[2,1]);
-  }finally{
-    sql.close();game.close();rmSync(dir,{recursive:true,force:true});
-  }
+    assert.equal(attacks().length,4);
+    const lateThursday=thursday+13*3600000+45*60000;
+    restartAt(lateThursday);
+    restartAt(lateThursday);
+    assert.deepEqual(attacks().slice(4).map(a=>[a.player_id,a.slot,a.launched_at]),[[late,2,lateThursday]]);
+    game.scheduleOrangeEmpireAttacks(tuesday+3*day);
+    assert.equal(attacks().length,5);
+    assert.ok(attacks().every(a=>a.player_id!==lower&&a.player_id!==beginner));
+  }finally{sql.close();game.close();rmSync(dir,{recursive:true,force:true});}
 });
