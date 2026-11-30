@@ -1,3 +1,4 @@
+const {initializeReportReads,unreadReports,readReports}=require("./reportReads");
 const {initializeAccountCleanup}=require("./untouchedAccounts");
 const {campaignFormation}=require("../src/shared/campaignArmy");
 const {gamingUsername,usernameMessage,emailUsername,legacyAliasId,legacyAlias}=require("../src/shared/playerUsername");
@@ -488,6 +489,7 @@ function initializeDatabase() {
     if (!labyrinthColumns.includes("bonus_battles")) db.exec("ALTER TABLE labyrinth_players ADD COLUMN bonus_battles INTEGER NOT NULL DEFAULT 0");
     db.exec("CREATE TABLE IF NOT EXISTS alliance_help_history (id INTEGER PRIMARY KEY AUTOINCREMENT, alliance_id INTEGER NOT NULL REFERENCES alliances(id), requester_id INTEGER NOT NULL REFERENCES users(id), helper_id INTEGER NOT NULL REFERENCES users(id), building_name TEXT NOT NULL, building_level INTEGER NOT NULL, reduction_ms INTEGER NOT NULL, helped_at INTEGER NOT NULL)");
     migrateAllianceMines(db);
+    initializeReportReads(db);
     db.exec(`
       CREATE INDEX IF NOT EXISTS player_missions_due ON player_missions(arrives_at) WHERE resolved_at IS NULL;
       CREATE INDEX IF NOT EXISTS player_missions_return_due ON player_missions(returns_at) WHERE resolved_at IS NOT NULL AND returned_at IS NULL;
@@ -2719,12 +2721,9 @@ class DatabaseManager {
     })();
   }
 
-  markIncomingReportsRead(userId) {
-    const id=Number(userId),now=Date.now();
-    db.prepare("UPDATE player_missions SET defender_seen_at=?,seen_at=? WHERE defender_id=? AND resolved_at IS NOT NULL AND defender_seen_at IS NULL").run(now,now,id);
-    db.prepare("UPDATE player_missions SET attacker_seen_at=? WHERE attacker_id=? AND resolved_at IS NOT NULL AND attacker_seen_at IS NULL").run(now,id);
-    return {success:true};
-  }
+  getUnreadReports(userId) { return unreadReports(db,userId); }
+
+  markReportsRead(userId,selection) { return readReports(db,userId,selection); }
 
   getRecentInvasionImpacts(userId, since) {
     return db.prepare(`SELECT id FROM saturday_invasion_attacks
@@ -3459,7 +3458,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
     return {name:"Alien Invasion",regularSchedule,startsAt:test?novaInvasionTestStart:window.startsAt,endsAt:test?novaInvasionTestEnd:window.endsAt,active:!!test||isOpen,settled:!test&&!!season?.settled,reward:test?null:reward,alliance:alliance?{...alliance,run:myRun?{id:myRun.id,status:myRun.status}:null,testAttempts:test?{remaining:test.remaining,total:test.total,blocked:test.blocked}:null,canStart:["Leader","Co-Leader"].includes(alliance.role)&&(test?test.remaining>0&&!test.blocked:isOpen&&!myRun)}:null,myResult:mine,myAttacks,alliances,players,rewards:[50000,30000,15000].map((amount,index)=>({rank:index+1,resources:amount})),nextStartsAt:now>=window.endsAt?window.startsAt+7*86400000:window.startsAt};
   }
 
-  getInvasionReports(userId,before) {
+  getInvasionReports(userId,before,unreadOnly=false) {
+    const keys=unreadOnly?JSON.stringify(this.getUnreadReports(userId).unreadKeys):null;
     const rows=db.prepare(`SELECT id,wave AS level,resolved_at AS resolvedAt,result FROM (
       SELECT r.id,r.wave,r.resolved_at,r.result
       FROM saturday_invasion_report_viewers v JOIN saturday_invasion_reports r ON r.id=v.report_id
@@ -3468,7 +3468,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
       SELECT a.id,a.level,a.resolved_at,a.result FROM saturday_invasion_attacks a
       WHERE a.user_id=? AND a.id<? AND a.resolved_at IS NOT NULL AND a.result IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM saturday_invasion_reports r WHERE r.id=a.id)
-    ) ORDER BY id DESC LIMIT 21`).all(userId,before,userId,before);
+    ) WHERE (? IS NULL OR ('invasion:'||id) IN (SELECT value FROM json_each(?)))
+      ORDER BY id DESC LIMIT 21`).all(userId,before,userId,before,keys,keys);
     return {reports:rows.slice(0,20).map(row=>({...row,result:JSON.parse(row.result)})),
       nextBefore:rows.length>20?rows[19].id:null};
   }

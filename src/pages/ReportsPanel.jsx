@@ -8,10 +8,10 @@ import React, { useEffect, useState } from "react";
 import { useLanguage } from "../language";
 import { useNavigate } from "react-router-dom";
 import BattleKnights from "../shared/BattleKnights";
+import {importLocalReportReads,saveReportReads} from "../shared/reportReads";
 
 const api=(process.env.REACT_APP_API_URL||(window.location.hostname==="localhost"?"http://localhost:3001":window.location.origin)).replace(/\/$/,"");
 const auth=()=>({Authorization:"Bearer "+sessionStorage.getItem("authToken")});
-const reportReadStorageKey=userId=>`colonize-mars-read-battle-reports:${userId}`;
 const countUnits=units=>Object.values(units||{}).reduce((total,count)=>total+(Number(count)||0),0);
 const diff=(initial,remaining)=>Object.fromEntries(Object.entries(initial||{}).map(([unit,count])=>[unit,Math.max(0,(Number(count)||0)-(Number(remaining?.[unit])||0))]).filter(([,count])=>count>0));
 
@@ -38,6 +38,26 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
   const [page,setPage]=useState(1);
   const selectTab=tab=>{setActiveTab(tab);setPage(1);};
   const [error,setError]=useState("");
+  const [unreadOnly,setUnreadOnly]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const unreadKeys=data?.reportUnread?.unreadKeys||[];
+  const unread=new Set(unreadKeys);
+  const countFor=(...kinds)=>unreadKeys.filter(key=>kinds.includes(key.split(":")[0])).length;
+  const suffix=count=>count?` (${count})`:"";
+  const markRead=async key=>{
+    if(saving)return;
+    setSaving(true);setError("");
+    try{
+      const summary=await saveReportReads(api,userId,key?{keys:[key]}:{all:true});
+      setData(current=>({...current,reportUnread:summary}));
+      onRead?.(summary);
+      window.dispatchEvent(new Event("game-progress-updated"));
+    }catch(e){setError(e.message);}finally{setSaving(false);}
+  };
+  const unreadControl=key=>unread.has(key)&&<div style={{display:"flex",gap:10,alignItems:"center",padding:"6px 10px"}}>
+    <strong style={{color:key.startsWith("gathering:")?"#78d7ff":"#ff9e9e"}}>{t("Unread","Непрочетен")}</strong>
+    <button type="button" disabled={saving} onClick={()=>markRead(key)}>{t("Mark as read","Отбележи като прочетен")}</button>
+  </div>;
   
   const [clock,setClock]=useState(Date.now);
   const [sharing,setSharing]=useState(null);
@@ -77,26 +97,20 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     </div>}
   </div>;
 
-  useEffect(()=>{const timer=window.setInterval(()=>setClock(Date.now()),1000);return()=>window.clearInterval(timer);},[]);
   useEffect(()=>{
-    let active=true;
+    const controller=new AbortController();
     (async()=>{
       try{
-        const response=await fetch(api+"/reports/"+encodeURIComponent(userId)+"?history=1",{headers:auth(),cache:"no-store"});
-        const body=await response.json();if(!response.ok)throw Error(body.message||"Reports unavailable.");
-        if(active){
-          let seen=[];try{seen=JSON.parse(localStorage.getItem(reportReadStorageKey(userId))||"[]");}catch{}
-          const read=new Set(Array.isArray(seen)?seen:[]);
-                  const unreadIds=[...(body.mothershipReports||[]).map(m=>"mothership:"+m.id),...(body.missions||[]).filter(m=>m.result).map(m=>"alien:"+m.id),...(body.playerMissions||[]).filter(m=>m.result).map(m=>"player:"+m.id),...(body.gatheringReports||[]).map(m=>"gathering:"+m.id)];
-          setData(body);
-          try{localStorage.setItem(reportReadStorageKey(userId),JSON.stringify([...new Set([...read,...unreadIds])]));}catch{}
-        }
-        await fetch(api+"/reports/read",{method:"POST",headers:{"Content-Type":"application/json",...auth()},body:JSON.stringify({userId})});
-        onRead?.();
-      }catch(e){if(active)setError(e.message);}
+        await importLocalReportReads(api,userId).catch(()=>{});
+        const response=await fetch(api+"/reports/"+encodeURIComponent(userId)+"?history=1",
+          {headers:auth(),cache:"no-store",signal:controller.signal});
+        const body=await response.json();
+        if(!response.ok)throw Error(body.message||"Reports unavailable.");
+        if(!controller.signal.aborted)setData(body);
+      }catch(e){if(!controller.signal.aborted)setError(e.message);}
     })();
-    return()=>{active=false;};
-  },[userId,onRead]);
+    return()=>controller.abort();
+  },[userId]);
   const allPlayer=(data?.playerMissions||[]).filter(m=>m.result);
   const activeIncoming=(data?.playerMissions||[]).filter(m=>m.incoming&&!m.result&&!m.returned_at);
   const alienReports=[
@@ -230,7 +244,9 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
   </article>;
   const reportTime=r=>Number(r.resolved_at??r.returnedAt??r.report?.scoutedAt??r.arrives_at)||0;
   const selectedReports=activeTab==="economy"?gathering:activeTab==="espionage"?scoutReports:militaryTab==="player"?allPlayer:militaryTab==="orange"?orangeEmpireReports:alienReports.filter(x=>x.type===militaryTab).map(x=>x.report);
-  const orderedReports=[...selectedReports].sort((a,b)=>reportTime(b)-reportTime(a)||Number(b.id)-Number(a.id));
+  const category=activeTab==="economy"?"gathering":activeTab==="espionage"?"scout":militaryTab;
+  const reportKey=report=>category+":"+report.id;
+  const orderedReports=selectedReports.filter(report=>!unreadOnly||unread.has(reportKey(report))).sort((a,b)=>reportTime(b)-reportTime(a)||Number(b.id)-Number(a.id));
   const pageCount=Math.max(1,Math.ceil(orderedReports.length/5));
   const currentPage=Math.min(page,pageCount);
   const visibleReports=orderedReports.slice((currentPage-1)*5,currentPage*5);
@@ -238,31 +254,36 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     <header style={header}><span>{t("REPORTS","ДОКЛАДИ")}</span><button onClick={onClose} style={close}>×</button></header>
     <div style={{padding:20,overflowY:"auto",maxHeight:"calc(90vh - 70px)"}}>
       {error&&<p role="alert">{localLabel(error)}</p>}{!data&&!error&&<p>{t("Loading reports…","Зареждане на докладите…")}</p>}
-      {data&&<div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:16}}>
-        <button type="button" onClick={()=>selectTab("military")} style={{...tabButton,background:activeTab==="military"?"#24629b":"#293443"}}>{t("Military","Военни")}</button>
-        <button type="button" onClick={()=>selectTab("espionage")} style={{...tabButton,background:activeTab==="espionage"?"#24629b":"#293443"}}>🔎 {t("Espionage","Шпионажи")}</button>
-        <button type="button" onClick={()=>selectTab("economy")} style={{...tabButton,background:activeTab==="economy"?"#24629b":"#293443"}}>{t("Economy","Икономика")}</button>
-        <button type="button" onClick={()=>selectTab("invasion")} style={{...tabButton,background:activeTab==="invasion"?"#24629b":"#293443"}}>{localLabel("Alien Invasion")}</button>
+      {data&&<div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:12,marginBottom:12}}>
+        <label><input type="checkbox" checked={unreadOnly} onChange={e=>{setUnreadOnly(e.target.checked);setPage(1);}}/> {t("Unread only","Само непрочетени")}</label>
+        <button type="button" disabled={saving||!unreadKeys.length} onClick={()=>markRead()}>{t("Mark all as read","Отбележи всички като прочетени")}</button>
       </div>}
-      {activeTab==="invasion"&&<InvasionReports api={api} userId={userId} inline/>}
+      {data&&<div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:16}}>
+        <button type="button" onClick={()=>selectTab("military")} style={{...tabButton,background:activeTab==="military"?"#24629b":"#293443"}}>{t("Military","Военни")}{suffix(countFor("player","alien","mothership","orange"))}</button>
+        <button type="button" onClick={()=>selectTab("espionage")} style={{...tabButton,background:activeTab==="espionage"?"#24629b":"#293443"}}>🔎 {t("Espionage","Шпионажи")}{suffix(countFor("scout"))}</button>
+        <button type="button" onClick={()=>selectTab("economy")} style={{...tabButton,background:activeTab==="economy"?"#24629b":"#293443"}}>{t("Economy","Икономика")}{suffix(countFor("gathering"))}</button>
+        <button type="button" onClick={()=>selectTab("invasion")} style={{...tabButton,background:activeTab==="invasion"?"#24629b":"#293443"}}>{localLabel("Alien Invasion")}{suffix(countFor("invasion"))}</button>
+      </div>}
+      {activeTab==="invasion"&&<InvasionReports key={String(unreadOnly)} api={api} userId={userId} inline unreadOnly={unreadOnly}
+        isUnread={id=>unread.has("invasion:"+id)} unreadControl={id=>unreadControl("invasion:"+id)}/>}
       {data&&activeTab==="military"&&<><div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:12}}>
-        {[["player",t("Player battles","Битки с играчи")],["alien",t("Alien bases","Извънземни бази")],["mothership",t("Command ship","Команден кораб")],["orange",t("Orange Empire","Orange Empire")]].map(([key,label])=><button key={key} type="button" style={{...tabButton,background:militaryTab===key?"#24629b":"#293443"}} onClick={()=>{setMilitaryTab(key);setPage(1);}}>{label}</button>)}
-      </div>{militaryTab==="player"&&activeIncoming.length>0&&<><h2>{t("Attacks in progress","Походи към теб")}</h2>{activeIncoming.map(incomingMarch)}</>}</>}
+        {[["player",t("Player battles","Битки с играчи")],["alien",t("Alien bases","Извънземни бази")],["mothership",t("Command ship","Команден кораб")],["orange",t("Orange Empire","Orange Empire")]].map(([key,label])=><button key={key} type="button" style={{...tabButton,background:militaryTab===key?"#24629b":"#293443"}} onClick={()=>{setMilitaryTab(key);setPage(1);}}>{label}{suffix(countFor(key))}</button>)}
+      </div>{militaryTab==="player"&&!unreadOnly&&activeIncoming.length>0&&<><h2>{t("Attacks in progress","Походи към теб")}</h2>{activeIncoming.map(incomingMarch)}</>}</>}
       {data&&activeTab!=="invasion"&&pageCount>1&&<nav aria-label={t("Report pages","Страници с доклади")} style={{position:"sticky",top:0,zIndex:1,background:"#182333",padding:"6px 0",marginBottom:8,display:"flex",alignItems:"center",justifyContent:"center",gap:12}}><button type="button" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>{t("Previous","Предишна")}</button><span aria-live="polite">{currentPage} / {pageCount}</span><button type="button" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}>{t("Next","Следваща")}</button></nav>}
-      {data&&activeTab!=="invasion"&&visibleReports.length===0&&<p>{t("No reports yet.","Все още няма доклади.")}</p>}
-      {data&&activeTab==="military"&&militaryTab==="player"&&visibleReports.map(playerReport)}
-      {data&&activeTab==="military"&&militaryTab==="alien"&&visibleReports.map(alienReport)}
-      {data&&activeTab==="military"&&militaryTab==="mothership"&&visibleReports.map(mothershipReport)}
-      {data&&activeTab==="military"&&militaryTab==="orange"&&visibleReports.map(report=><article key={report.id} style={card}>
+      {data&&activeTab!=="invasion"&&visibleReports.length===0&&<p>{unreadOnly?t("No unread reports.","Няма непрочетени доклади."):t("No reports yet.","Все още няма доклади.")}</p>}
+      {data&&activeTab==="military"&&militaryTab==="player"&&visibleReports.map(report=><div key={reportKey(report)}>{unreadControl(reportKey(report))}{playerReport(report)}</div>)}
+      {data&&activeTab==="military"&&militaryTab==="alien"&&visibleReports.map(report=><div key={reportKey(report)}>{unreadControl(reportKey(report))}{alienReport(report)}</div>)}
+      {data&&activeTab==="military"&&militaryTab==="mothership"&&visibleReports.map(report=><div key={reportKey(report)}>{unreadControl(reportKey(report))}{mothershipReport(report)}</div>)}
+      {data&&activeTab==="military"&&militaryTab==="orange"&&visibleReports.map(report=><div key={reportKey(report)}>{unreadControl(reportKey(report))}<article style={card}>
             <h3>{t("The Orange Empire","Orange Empire")} · {report.commander_id===10?t("Emperor","Император"):t("Commander","Командир")+" "+report.commander_id} · {coordinateLink(report.x,report.y)}</h3>
             <p>{new Date(report.arrives_at).toLocaleString(locale)} · {report.result.cancelled?t("Attack cancelled","Нападението е отменено"):report.result.victory?t("Orange Empire victory","Победа за Orange Empire"):t("Defense held","Защитата устоя")}</p>
             <BattleArmySummary result={report.result} />
             <DesertionReport report={report.result.report} recorded={!!report.result.traceVersion} />
             {!report.result.cancelled&&<FullBattleReport result={report.result} />}
             {report.result.loot&&<p><strong>{t("Resources plundered","Отнети ресурси")}:</strong> {lootSummary(report.result)}</p>}
-          </article>)}
-      {data&&activeTab==="espionage"&&visibleReports.map(espionageReport)}
-      {data&&activeTab==="economy"&&visibleReports.map(gatheringReport)}
+          </article></div>)}
+      {data&&activeTab==="espionage"&&visibleReports.map(report=><div key={reportKey(report)}>{unreadControl(reportKey(report))}{espionageReport(report)}</div>)}
+      {data&&activeTab==="economy"&&visibleReports.map(report=><div key={reportKey(report)}>{unreadControl(reportKey(report))}{gatheringReport(report)}</div>)}
     </div></section></div>;
 }
 const tabButton={border:"1px solid #64839a",borderRadius:6,color:"white",padding:"9px 14px",cursor:"pointer",fontWeight:"bold"};

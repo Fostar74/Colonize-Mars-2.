@@ -16,7 +16,7 @@ const runtimeDefaults={
   building_job:null,training_job:null,army:{},unit_upgrades:{},quest_claimed:0,quest2_claimed:0,
   queued_building_job:null,upgrade_jobs:[],training_queues:{},barracks_reserve:{},production_carry:{},
 };
-const baseTables=["login_sessions","player_activity","player_talents","game_runtime","game_progress","game_stats","base_positions"];
+const baseTables=["login_sessions","player_activity","report_reads","player_talents","game_runtime","game_progress","game_stats","base_positions"];
 const privateTables=[
   ...baseTables,"account_cleanup_observations","alliance_invitations","alliance_applications",
   "commander_username_aliases","player_username_changes","player_notifications","alliance_message_receipts",

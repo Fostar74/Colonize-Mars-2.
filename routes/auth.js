@@ -509,12 +509,14 @@ router.get("/reports/:userId",requireSession,(req,res)=>{
     const shieldImpacts=playerMissions.filter(mission=>mission.incoming&&mission.resolved_at>=recentSince&&
       mission.result&&!mission.result.shielded&&!mission.result.error).map(mission=>"player:"+mission.id);
     for(const id of db.getRecentInvasionImpacts(userId,recentSince))shieldImpacts.push("invasion:"+id);
-    res.json({...campaign,incomingPlayerBattles:db.getIncomingPlayerBattles(userId),orangeEmpireAttacks:db.getOrangeEmpireCombat(userId).orangeEmpireAttacks||[],mothershipReports:db.getMothershipReports(userId,reportHistory?-1:50),orangeEmpireReports:db.getOrangeEmpireReports(userId),shieldImpacts,
+    res.set("Cache-Control","no-store").json({...campaign,reportUnread:db.getUnreadReports(userId),incomingPlayerBattles:db.getIncomingPlayerBattles(userId),orangeEmpireAttacks:db.getOrangeEmpireCombat(userId).orangeEmpireAttacks||[],mothershipReports:db.getMothershipReports(userId,reportHistory?-1:50),orangeEmpireReports:db.getOrangeEmpireReports(userId),shieldImpacts,
       unreadIncoming:playerMissions.filter(mission=>mission.incoming&&!mission.result&&!mission.returned_at&&Number(mission.arrives_at)>now).length});
   }catch(error){console.error("Report inbox:",error);res.status(500).json({message:"Reports unavailable."});}
 });
 router.post("/reports/read",requireSession,(req,res)=>{
-  try{res.json(db.markIncomingReportsRead(Number(req.body.userId)));}
+  const {userId,all,keys}=req.body;
+  if(all!==true&&(!Array.isArray(keys)||keys.length>2000))return res.status(400).json({message:"Choose reports to mark as read."});
+  try{res.json(db.markReportsRead(Number(userId),all===true?{all:true}:{keys}));}
   catch(error){console.error("Mark reports read:",error);res.status(500).json({message:"Could not mark reports as read."});}
 });
 router.post("/player-missions/recall",requireSession,(req,res)=>{
@@ -542,7 +544,7 @@ router.post("/battle-simulator/simulate",requireSession,(req,res)=>{
 router.get("/events/invasion-reports/:userId",requireSession,(req,res)=>{
   const before=req.query.before===undefined?Number.MAX_SAFE_INTEGER:Number(req.query.before);
   if(!Number.isSafeInteger(before)||before<1)return res.status(400).json({message:"Invalid report cursor."});
-  res.set("Cache-Control","no-store").json(db.getInvasionReports(Number(req.params.userId),before));
+  res.set("Cache-Control","no-store").json(db.getInvasionReports(Number(req.params.userId),before,req.query.unread==="1"));
 });
 
 router.get("/events/:userId",requireSession,(req,res)=>{

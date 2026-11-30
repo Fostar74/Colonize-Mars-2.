@@ -23,6 +23,7 @@ import InformationPanel from "./InformationPanel";
 import "./Game.css";
 import EarthBase from "./EarthBase";
 import usePlayerNotifications from "../utils/usePlayerNotifications";
+import {importLocalReportReads} from "../shared/reportReads";
 import {gatheringReportNoticeText,isGatheringReportNotice} from "../shared/gatheringReports";
 import useAllianceMessageReads from "../utils/useAllianceMessageReads";
 import {useNotificationReads} from "../utils/useNotificationReads";
@@ -34,25 +35,7 @@ import PlayerAvatar from "../shared/PlayerAvatar";
 // Restore the original Mars aircraft artwork on both desktop and mobile.
 
 
-const reportReadStorageKey = userId => `colonize-mars-read-battle-reports:${userId}`;
-const resolvedBattleReportIds = data => [
-  ...(data?.missions || []).filter(mission => mission.result).map(mission => `alien:${mission.id}`),
-  ...(data?.playerMissions || []).filter(mission => mission.result).map(mission => `player:${mission.id}`),
-  ...(data?.scoutMissions || []).filter(mission => mission.returned_at || mission.returnedAt).map(mission => `spy:${mission.id}`),
-  ...(data?.mothershipReports || []).map(report => `mothership:${report.id}`)
-];
-const unreadBattleReportCount = (data,userId) => {
-  let seen=[];
-  try{seen=JSON.parse(localStorage.getItem(reportReadStorageKey(userId))||`[]`);}catch{}
-  const read=new Set(Array.isArray(seen)?seen:[]);
-  return resolvedBattleReportIds(data).filter(id=>!read.has(id)).length;
-};
-const rememberBattleReports = (data,userId) => {
-  let seen=[];
-  try{seen=JSON.parse(localStorage.getItem(reportReadStorageKey(userId))||`[]`);}catch{}
-  const all=new Set([...(Array.isArray(seen)?seen:[]),...resolvedBattleReportIds(data)]);
-  localStorage.setItem(reportReadStorageKey(userId),JSON.stringify([...all].slice(-500)));
-};
+
 const hospitalReadStorageKey = userId => `colonize-mars-read-hospital-alerts:${userId}`;
 const readHospitalAlertIds = userId => {
   try {
@@ -640,20 +623,17 @@ function Game() {
   const [showReports,setShowReports]=useState(false);
   const [reportsTab,setReportsTab]=useState("military");
   const [unreadIncoming,setUnreadIncoming]=useState(0);
-  const [unreadBattleReports,setUnreadBattleReports]=useState(0);
+  const [reportUnread,setReportUnread]=useState(null);
   const [hospitalWoundedCount,setHospitalWoundedCount]=useState(0);
   const [hospitalEntries,setHospitalEntries]=useState([]);
   const [incomingAlert,setIncomingAlert]=useState(false);
   const [alliedAttacks,setAlliedAttacks]=useState([]);
   const [shieldImpact,setShieldImpact]=useState(0);
   const lastUnreadRef=useRef(0);
-  const handleReportsRead=useCallback(async()=>{
-    setIncomingAlert(false);
-    try{
-      const reportApi=(process.env.REACT_APP_API_URL||(window.location.hostname==="localhost"?"http://localhost:3001":window.location.origin)).replace(/\/$/,"");
-      const response=await fetch(reportApi+"/reports/"+encodeURIComponent(sessionStorage.getItem("userId")),{headers:{Authorization:"Bearer "+sessionStorage.getItem("authToken")},cache:"no-store"});
-      if(response.ok){const data=await response.json();const userId=sessionStorage.getItem("userId");rememberBattleReports(data,userId);setUnreadBattleReports(0);const count=Number(data.unreadIncoming)||0;setUnreadIncoming(count);lastUnreadRef.current=count;}
-    }catch{}
+  const reportRevision=useRef(0);
+  const handleReportsRead=useCallback(summary=>{
+    reportRevision.current++;
+    setReportUnread(summary);
   },[]);
   const [showAlliance,setShowAlliance]=useState(false);
   const [allianceTab,setAllianceTab]=useState("members");
@@ -717,18 +697,15 @@ function Game() {
   };
   const toastNotifications=notifications.filter(item=>item.kind==="player_message"||item.kind==="game_message"||
     item.kind==="trade_message"||item.kind==="espionage_report"||item.kind==="side_quest_unlocked"||(item.kind?.startsWith("alliance_mine_")&&!isGatheringReportNotice(item)));
-  const espionageNotifications=notifications.filter(item=>item.kind==="espionage_report");
-  const gatheringNotifications=notifications.filter(isGatheringReportNotice);
-  const gatheringNotice=gatheringNotifications[0];
-  const reportBadge=unreadIncoming+unreadBattleReports+espionageNotifications.length+gatheringNotifications.length;
+  const gatheringNotice=notifications.find(isGatheringReportNotice);
+  const reportBadge=reportUnread?.combat||0;
+  const economyBadge=reportUnread?.economy||0;
   const messageNotifications=toastNotifications.filter(item=>!["side_quest_unlocked","espionage_report"].includes(item.kind));
   const openReports=()=>{
-    const tab=espionageNotifications.length?"espionage":gatheringNotice?"economy":"military";
+    const tab=reportUnread?.unreadKeys?.some(key=>key.startsWith("scout:"))?"espionage":!reportBadge&&economyBadge?"economy":"military";
     setReportsTab(tab);
-    if(tab==="economy")dismissNotification(gatheringNotice.id);
     setShowReports(true);
     setIncomingAlert(false);
-    for(const item of espionageNotifications)dismissNotification(item.id);
   };
   const activeNotice=notifications.find(item=>item.kind==="saturday_invasion_started") || toastNotifications[0];
   const eventNotification=activeNotice?.kind==="saturday_invasion_started" ? activeNotice : null;
@@ -771,8 +748,10 @@ function Game() {
     let firstReport=true;
     const seenImpacts=new Set();
     const refreshAttackAlerts=async()=>{
+      const revision=++reportRevision.current;
       try{
         const userId=sessionStorage.getItem("userId");
+        await importLocalReportReads(api,userId).catch(()=>{});
         const response=await fetch(api+"/reports/"+encodeURIComponent(userId),{headers:{Authorization:"Bearer "+sessionStorage.getItem("authToken")},cache:"no-store"});
         if(!response.ok)return;
         const data=await response.json();
@@ -787,7 +766,7 @@ function Game() {
         firstReport=false;
         const count=Number(data.unreadIncoming)||0;
         setUnreadIncoming(count);
-        setUnreadBattleReports(unreadBattleReportCount(data,userId));
+        if(revision===reportRevision.current)setReportUnread(data.reportUnread);
         if(count>0&&lastUnreadRef.current===0)setIncomingAlert(true);
         if(count===0)setIncomingAlert(false);
         lastUnreadRef.current=count;
@@ -1084,7 +1063,7 @@ function Game() {
         </button>
         <button onClick={()=>setShowRankings(true)}>{t("Rankings","Класиране")}</button>
         <button className={messageNotifications.length?"messages-nav-button messages-unread":""} onClick={()=>setMessageRecipient("")}>{t("Messages","Съобщения")}{messageNotifications.length>0&&<span className="messages-badge">{messageNotifications.length}</span>}</button>
-        <button className={reportBadge>0?"reports-nav-button reports-unread":""} onClick={openReports}>{t("Reports","Доклади")}{reportBadge>0&&<span className="reports-badge">{reportBadge}</span>}</button>
+        <button className={reportBadge>0?"reports-nav-button reports-unread":""} onClick={openReports}>{t("Reports","Доклади")}{reportBadge>0&&<span className="reports-badge" title={t("Unread military and espionage reports","Непрочетени военни доклади и шпионажи")}>{reportBadge}</span>}{economyBadge>0&&<span className="reports-badge reports-badge-economy" title={t("Unread economic reports","Непрочетени икономически доклади")}>{economyBadge}</span>}</button>
         <button onClick={() => setShowInventory(true)}>{t("Inventory","Инвентар")}</button>
         <button onClick={() => setOptionsVisible(!optionsVisible)}>{t("Options","Настройки")}</button>
       </div>

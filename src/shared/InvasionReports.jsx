@@ -90,7 +90,7 @@ function DefenseGridSummary({result}) {
   </section>;
 }
 
-export default function InvasionReports({api,userId,inline=false}) {
+export default function InvasionReports({api,userId,inline=false,unreadOnly=false,isUnread,unreadControl}) {
   const {t,locale}=useLanguage();
   const [reports,setReports]=useState([]);
   const [next,setNext]=useState(null);
@@ -100,7 +100,10 @@ export default function InvasionReports({api,userId,inline=false}) {
   async function load(before) {
     setState("loading");
     try {
-      const url=api+"/events/invasion-reports/"+encodeURIComponent(userId)+(before?"?before="+before:"");
+      const params=new URLSearchParams();
+      if(before)params.set("before",before);
+      if(unreadOnly)params.set("unread","1");
+      const url=api+"/events/invasion-reports/"+encodeURIComponent(userId)+(params.size?"?"+params:"");
       const response=await fetch(url,{headers:{Authorization:"Bearer "+sessionStorage.getItem("authToken")},cache:"no-store"});
       if(!response.ok)throw Error();
       const page=await response.json();
@@ -115,24 +118,26 @@ export default function InvasionReports({api,userId,inline=false}) {
   useEffect(()=>{
     if(inline&&state==="idle")void load();
   });
-  const pageCount=Math.max(1,Math.ceil(reports.length/5));
+  const visible=unreadOnly?reports.filter(report=>isUnread?.(report.id)):reports;
+  const pageCount=Math.max(1,Math.ceil(visible.length/5));
+  const page=Math.min(currentPage,pageCount);
   const content=<>
-    {reports.length>5||next?<nav aria-label={t("Report pages","Страници с доклади")}>
-      <button type="button" disabled={currentPage===1||state==="loading"} onClick={()=>setCurrentPage(currentPage-1)}>{t("Previous","Предишна")}</button>
-      {" "}<span aria-live="polite">{currentPage}{next?"":" / "+pageCount}</span>{" "}
-      <button type="button" disabled={state==="loading"||(currentPage===pageCount&&!next)} onClick={()=>currentPage<pageCount?setCurrentPage(currentPage+1):load(next)}>{t("Next","Следваща")}</button>
+    {visible.length>5||next?<nav aria-label={t("Report pages","Страници с доклади")}>
+      <button type="button" disabled={page===1||state==="loading"} onClick={()=>setCurrentPage(page-1)}>{t("Previous","Предишна")}</button>
+      {" "}<span aria-live="polite">{page}{next?"":" / "+pageCount}</span>{" "}
+      <button type="button" disabled={state==="loading"||(page===pageCount&&!next)} onClick={()=>page<pageCount?setCurrentPage(page+1):load(next)}>{t("Next","Следваща")}</button>
     </nav>:null}
 
     {state==="error"&&<p role="alert">{t("Reports unavailable","Докладите са недостъпни")}</p>}
-    {state==="ready"&&!reports.length&&<p>{t("No reports yet","Все още няма доклади")}</p>}
-    {reports.slice((currentPage-1)*5,currentPage*5).map(({id,result,resolvedAt,level})=><details key={id} onToggle={event=>{
+    {state==="ready"&&!visible.length&&!next&&<p>{unreadOnly?t("No unread reports.","Няма непрочетени доклади."):t("No reports yet","Все още няма доклади")}</p>}
+    {visible.slice((page-1)*5,page*5).map(({id,result,resolvedAt,level})=><div key={id}>{unreadControl?.(id)}<details onToggle={event=>{
       const open=event.currentTarget.open;
       setOpened(previous=>({...previous,[id]:open}));
     }}>
       <summary>{t("Alien Invasion — Wave","Извънземно нашествие — вълна")} {result.wave??level}
         {result.base?.name&&" · "+result.base.name} · {new Date(resolvedAt).toLocaleString(locale)}</summary>
       {opened[id]&&<InvasionWaveReport result={result} />}
-    </details>)}
+    </details></div>)}
     {state==="loading"?<p>{t("Loading…","Зареждане…")}</p>:<>
       <button type="button" onClick={()=>load()}>{t("Refresh reports","Обнови докладите")}</button>
     </>}
