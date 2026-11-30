@@ -1,5 +1,5 @@
 import React from "react";
-import {fireEvent,render,screen,within} from "@testing-library/react";
+import {fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {MemoryRouter} from "react-router-dom";
 import {LanguageProvider} from "../language";
 import ReportsPanel from "./ReportsPanel";
@@ -14,6 +14,42 @@ test("economic alerts identify both return types and localize the credited resou
   expect(isGatheringReportNotice({kind:"alliance_mine_started"})).toBe(false);
   expect(gatheringReportNoticeText(notice,bg)).toContain("Злато · "+(1500).toLocaleString("bg-BG"));
   expect(gatheringReportNoticeText(notice,en)).toContain("Gold · 1,500");
+});
+
+test("unread filter and read actions keep page bounds across categories",async()=>{
+  localStorage.setItem("colonize-mars-language","en");
+  sessionStorage.setItem("userId","203");
+  const reports=Array.from({length:7},(_,i)=>({id:i+1,quantity:1,target:{username:"Pilot "+(i+1)},report:{scoutedAt:i+1}}));
+  let keys=[...reports.map(report=>"scout:"+report.id),"gathering:1"];
+  const summary=()=>({unreadKeys:keys,combat:keys.filter(key=>key.startsWith("scout")).length,economy:Number(keys.includes("gathering:1"))});
+  const onRead=jest.fn();
+  const before=global.fetch;
+  global.fetch=jest.fn(async(url,options)=>{
+    let data;
+    if(url.endsWith("/read")){
+      const request=JSON.parse(options.body);
+      keys=request.all?[]:keys.filter(key=>!request.keys.includes(key));
+      data=summary();
+    }else data={playerScoutMissions:reports,gatheringReports:[{id:1,mineId:42,amount:1,resource:"Gold",returnedAt:10}],reportUnread:summary()};
+    return {ok:true,json:async()=>data};
+  });
+  try{
+    render(<MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><LanguageProvider><ReportsPanel initialTab="espionage" onRead={onRead}/></LanguageProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("checkbox",{name:"Unread only"}));
+    expect(screen.getAllByText("Unread")).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button",{name:"Next"}));
+    expect(screen.getAllByText("Unread")).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole("button",{name:"Mark as read"})[0]);
+    await waitFor(()=>expect(onRead).toHaveBeenLastCalledWith(expect.objectContaining({combat:6,economy:1})));
+    expect(screen.getAllByText("Unread")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button",{name:"Economy (1)"}));
+    expect(screen.getAllByText("Unread")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button",{name:"Mark all as read"}));
+    await screen.findByText("No unread reports.");
+    expect(onRead).toHaveBeenLastCalledWith({unreadKeys:[],combat:0,economy:0});
+    fireEvent.click(screen.getByRole("checkbox",{name:"Unread only"}));
+    expect(screen.getByRole("heading",{name:/Mine #42/})).toBeTruthy();
+  }finally{global.fetch=before;sessionStorage.removeItem("userId");}
 });
 
 test.each([

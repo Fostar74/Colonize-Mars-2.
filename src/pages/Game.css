@@ -287,6 +287,7 @@
 
 .reports-nav-button { position: relative; }
 .reports-nav-button.reports-unread { animation: reportsLamp 1s ease-in-out infinite; }
+.reports-badge.reports-badge-economy { background:#1872c7; }
 .reports-badge { display:inline-grid; place-items:center; min-width:20px; height:20px; margin-left:6px; border-radius:50%; background:#f00; color:#fff; font-size:13px; font-weight:800; }
 @keyframes reportsLamp { 0%,100% { box-shadow:0 0 0 rgba(255,0,0,0); } 50% { box-shadow:0 0 14px 5px rgba(255,0,0,.85); } }
 .incoming-attack-lamp { width:15px; height:15px; flex:none; border-radius:50%; background:#f00; box-shadow:0 0 18px #f00; animation:reportsLamp .8s infinite; }
