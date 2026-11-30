@@ -1,4 +1,5 @@
 import CampaignArmy, {CampaignFormation} from "../shared/CampaignArmy.jsx";
+import ResourceTransferForm,{canSendResources} from "../shared/ResourceTransferForm";
 import CampaignList from "../shared/CampaignList";
 import {armySize,campaignCargo,campaignFormation,campaignLimit,campaignTravel,proportionalArmy} from "../shared/campaignArmy";
 import AlienDefenseDetails from "../shared/AlienDefenseDetails";
@@ -184,8 +185,6 @@ function Map() {
   const [mineRecallId,setMineRecallId]=useState(null);
   const [mineNotice,setMineNotice]=useState("");
   const [availableArmy, setAvailableArmy] = useState({});
-  const [availableResources,setAvailableResources]=useState({});
-  const [tradeAmounts,setTradeAmounts]=useState({Gold:0,Iron:0,Water:0,Solar:0});
   const [marchUnits, setMarchUnits] = useState({});
   const [knightAdded,setKnightAdded]=useState(false);
   const [formationRows,setFormationRows]=useState({});
@@ -802,12 +801,14 @@ function Map() {
       if(!response.ok) throw new Error("Could not load your army. Please log in again.");
       const data=await response.json();
       setAvailableArmy(data.gameProgress?.army || {});
-      setAvailableResources(data.gameProgress?.resources || {});
+      if(type==="Trade"){
+        setMarchDraft({type,target,origin,cargoDepotLevel:data.gameProgress?.structures?.["Cargo Depot"]});
+        return;
+      }
         if(target?.type==="mothership"){
           setMarchUnits(proportionalArmy(data.gameProgress?.army||{},100,campaignLimit(type,target)));
         }else if(type==="Espionage")setMarchUnits({"Rover Scout":Math.min(1,Number(data.gameProgress?.army?.["Rover Scout"]||0))});
         else setMarchUnits({});
-      setTradeAmounts({Gold:0,Iron:0,Water:0,Solar:0});
       const defense=type==="Support";
       const presets=defense?defensePresets:attackPresets;
       const firstSlot=(defense&&presets[formationSettings.defenseSlot]?String(formationSettings.defenseSlot):Object.keys(presets)[0])||"default";
@@ -1014,21 +1015,6 @@ function Map() {
       if(latest.ok)setCampaign(await latest.json());
       setStationNotice(successMessage);
     }catch(error){setStationNotice(error.message);}finally{setStationBusy(false);}
-  };
-  const sendInterbaseTrade=async()=>{
-    setMarchLoading(true);setMarchNotice("");
-    try{
-      const api=(process.env.REACT_APP_API_URL||window.location.origin).replace(/\/$/,"");
-      const response=await fetch(api+"/player-campaign/trade",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+sessionStorage.getItem("authToken")},body:JSON.stringify({
-        userId:sessionStorage.getItem("userId"),resources:tradeAmounts,target:{username:marchDraft.target.username,x:marchDraft.target.x,y:marchDraft.target.y}
-      })});
-      const data=await response.json();
-      if(!response.ok)throw Error(data.message||"Trade failed.");
-      setAvailableResources(data.remaining||{});setTradeAmounts({Gold:0,Iron:0,Water:0,Solar:0});
-      setMarchNotice(t("Trade completed. ","Търговията приключи. ")+Object.entries(data.resources).filter(([,amount])=>amount>0).map(([resource,amount])=>`${amount.toLocaleString(locale)} ${localLabel(resource)}`).join(" · ")+" sent to "+data.target.username+".");
-      window.dispatchEvent(new Event("game-progress-updated"));
-    }catch(error){setMarchNotice(error.message);}
-    finally{setMarchLoading(false);}
   };
   const marchConstraint=marchDraft?campaignLimit(marchDraft.type,marchDraft.target):{max:null,basis:"population"};
   const selectedSize=armySize(marchUnits,marchConstraint.basis);
@@ -1518,11 +1504,12 @@ function Map() {
                   type==="Espionage"?!field&&!own:
                   type==="Patrol"?field:
                   type==="Gather"?selectedTarget?.type==="mine"&&!selectedTarget?.claimed_by&&!selectedTarget?.npc_claimed:
-                  type==="Trade"?!field&&!alien&&!own&&(campaign.tradeModuleLevel||0)>=3:
+                  type==="Trade"?selectedTarget?.type==="castle"&&!own&&(campaign.tradeModuleLevel||0)>=3&&
+                    canSendResources({id:selectedTarget.user_id,npc:selectedTarget.npc},sessionStorage.getItem("userId")):
                   type==="Relocation"?field:false);
                 return <button key={type} disabled={!allowed} onClick={()=>chooseAction(type)}
                   style={{padding:"12px 18px",background:allowed?(type==="Attack"?"#9e4437":"#205c78"):"#253441",color:allowed?"white":"#788796",border:"1px solid #50718b",borderRadius:7,cursor:allowed?"pointer":"not-allowed"}}>
-                  {type==="Attack"?"⚔ ":type==="Espionage"?"◈ ":type==="Support"?"🛡 ":""}{type==="Support"?t("Reinforce","Подкрепи"):localLabel(type)}
+                  {type==="Attack"?"⚔ ":type==="Espionage"?"◈ ":type==="Support"?"🛡 ":""}{type==="Support"?t("Reinforce","Подкрепи"):type==="Trade"?t("Send resources","Изпрати ресурси"):localLabel(type)}
                 </button>;
               })}
             </div>
@@ -1537,7 +1524,8 @@ function Map() {
           {marchDraft && <div>
             <h3>{localLabel(marchDraft.type)}: {marchDraft.origin.username} ({marchDraft.origin.x}:{marchDraft.origin.y}) → {marchDraft.target.username||localLabel(marchDraft.target.resource||({"alien":"Alien Base","mothership":"Alien Command Ship","allianceMine":"Alliance Mine"}[marchDraft.target.type]||""))} ({marchDraft.target.x}:{marchDraft.target.y})</h3>
             {marchDraft.type==="Trade" ? <div>
-              <p>{t("Direct transfers have been replaced by the marketplace. Publish an offer from your base; the other player must accept it before resources move.","Директното изпращане е заменено с пазар. Публикувай оферта от базата си; другият играч трябва да я приеме, преди ресурсите да се преместят.")}</p>
+              <ResourceTransferForm recipient={{id:marchDraft.target.user_id,username:marchDraft.target.username,npc:marchDraft.target.npc}}
+                cargoDepotLevel={marchDraft.cargoDepotLevel} api={(process.env.REACT_APP_API_URL||window.location.origin).replace(/\/$/,"")}/>
               <button type="button" onClick={()=>navigate("/game?market=1")}>{t("Open marketplace","Отвори пазара")}</button>
               <button type="button" onClick={()=>setMarchDraft(null)}>{t("← Back to mission types","← Към видовете мисии")}</button>
             </div> : <>

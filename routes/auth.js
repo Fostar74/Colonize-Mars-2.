@@ -631,7 +631,10 @@ router.post("/player-campaign/attack",requireSession,(req,res)=>{
 
 router.post("/players/send-resources",requireSession,(req,res)=>{
   try{
-    const result=db.sendPlayerResources(Number(req.body.userId),Number(req.body.recipientId),req.body.resources);
+    const {userId,recipientId,resources}=req.body;
+    const recipient=typeof recipientId==="number"||typeof recipientId==="string"&&/^\d+$/.test(recipientId)
+      ? Number(recipientId) : NaN;
+    const result=db.sendPlayerResources(Number(userId),recipient,resources);
     if(result.error)return res.status(400).json({message:result.error});
     res.json(result);
   }catch(error){console.error("Send player resources:",error);res.status(500).json({message:"Resource transfer failed."});}
