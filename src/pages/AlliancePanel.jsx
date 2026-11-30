@@ -71,6 +71,8 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
    finally{setBusy(false);}
  };
  const donateCrystals=async()=>{setBusy(true);setMessage("");try{const r=await fetch(api+"/alien-stations/donate",{method:"POST",headers:headers(),body:JSON.stringify({userId:getUserId(),kind:crystalKind,amount:Number(crystalAmount)})});const d=await r.json();if(!r.ok)throw Error(d.message||"Donation failed");setCrystalAmount("");setMessage(t("Crystals donated to the alliance.","Кристалите са дарени на алианса."));await refresh();}catch(e){setMessage(e.message);}finally{setBusy(false);}};
+ const greenCrystalsLabel=t("Green crystals","Зелени кристали");
+ const redCrystalsLabel=t("Red crystals","Червени кристали");
  const visual=tab!=="messages";
  return <div className={visual?"alliance-visual":undefined} style={{color:"#eef6ff",padding:15,minWidth:0}}>
   <h2>{t("Alliance Command","Командване на алианса")}</h2>
@@ -194,12 +196,12 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
     <div className="alliance-crystal-balances">
       {[["crystalBank",t("Alliance bank","В хазната на алианса")],["crystals",t("Your balance","Твоят баланс")]].map(([key,caption])=><div key={key}>
         <strong>{caption}</strong>
-        <span><MarketArt name="crystal-green" alt={t("Green crystals","?????? ????????")}/>{Number(state[key]?.green||0).toLocaleString(locale)}</span>
-        <span><MarketArt name="crystal-red" alt={t("Red crystals","??????? ????????")}/>{Number(state[key]?.red||0).toLocaleString(locale)}</span>
+        <span><MarketArt name="crystal-green" alt={greenCrystalsLabel}/>{Number(state[key]?.green||0).toLocaleString(locale)}</span>
+        <span><MarketArt name="crystal-red" alt={redCrystalsLabel}/>{Number(state[key]?.red||0).toLocaleString(locale)}</span>
       </div>)}
     </div>
     <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
-      <select value={crystalKind} onChange={e=>setCrystalKind(e.target.value)}><option value="green">💚 {t("Green crystals","Зелени кристали")}</option><option value="red">🔴 {t("Red crystals","Червени кристали")}</option></select>
+      <select value={crystalKind} onChange={e=>setCrystalKind(e.target.value)}><option value="green">💚 {greenCrystalsLabel}</option><option value="red">🔴 {redCrystalsLabel}</option></select>
       <input aria-label={localLabel("Crystal donation amount")} type="number" min="1" step="1" value={crystalAmount} onChange={e=>setCrystalAmount(e.target.value)} placeholder={localLabel("Amount")}/>
       <button type="button" disabled={busy||!Number.isSafeInteger(Number(crystalAmount))||Number(crystalAmount)<1} onClick={donateCrystals}>{t("Donate to Alliance","Дари на алианса")}</button>
     </div>
