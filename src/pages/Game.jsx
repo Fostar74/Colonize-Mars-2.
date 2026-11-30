@@ -3,7 +3,7 @@ import InvasionStandings from "../shared/InvasionStandings";
 import InvasionStartButton, {canLeadInvasion} from "../shared/InvasionStartButton";
 import ChangeUsername from "../shared/ChangeUsername";
 import InvasionReports from "../shared/InvasionReports";
-import {cargoDepotLimits} from "../shared/unitEconomy";
+import ResourceTransferForm,{canSendResources} from "../shared/ResourceTransferForm";
 import { createPortal } from "react-dom";
 import { useLanguage } from "../language";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -600,9 +600,6 @@ function Game() {
   const [playerMenu,setPlayerMenu]=useState(null);
   const [playerNotice,setPlayerNotice]=useState("");
   const [giftOpen,setGiftOpen]=useState(false);
-  const giftLimits=cargoDepotLimits(JSON.parse(sessionStorage.getItem("structures")||"{}")["Cargo Depot"]);
-  const [giftAmounts,setGiftAmounts]=useState({Gold:"",Iron:"",Water:"",Solar:""});
-  const [giftBusy,setGiftBusy]=useState(false);
   const [inviting,setInviting]=useState(false);
 
   const api=useMemo(()=> (process.env.REACT_APP_API_URL || (window.location.hostname==="localhost"?"http://localhost:3001":window.location.origin)).replace(/\/$/,""),[]);
@@ -796,6 +793,7 @@ function Game() {
 
   const playerAction=player=><button type="button" onClick={async ()=>{
     setPlayerMenu(player);
+    setGiftOpen(false);
     setPlayerNotice("");
     const id=sessionStorage.getItem("userId");
     try{
@@ -1131,28 +1129,10 @@ function Game() {
           <button disabled={!playerMenu.ally || playerMenu.username===sessionStorage.getItem("username")} onClick={()=>{setShowRankings(false);openAlliance("reinforcements",playerMenu);setPlayerMenu(null);}}>{t("Support","Подкрепление")}</button>
           <button disabled title={playerMenu.ally?"You cannot attack an ally.":"Player battles are not enabled yet."}>{t("Attack","Атака")}</button>
           <button disabled={!playerMenu.canInvite || inviting} onClick={invitePlayer}>{t("Invite to Alliance","Покани в алианса")}</button>
-          <button type="button" disabled={String(playerMenu.id)===String(sessionStorage.getItem("userId"))} onClick={()=>{setGiftOpen(v=>!v);setPlayerNotice("");}}>{t("Send resources","Изпрати ресурси")}</button>
-          {giftOpen&&<div style={{width:"100%",padding:12,border:"1px solid #5b8297",borderRadius:8}}>
-            <strong>{t("Send resources to","Изпрати ресурси на")} {playerMenu.username}</strong>
-            <p>{t("Daily transfer limit","Дневен лимит за изпращане на ресурси")}: {giftLimits.daily.toLocaleString(locale)} · 00:00 UTC</p>
-            <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(120px,1fr))",gap:8}}>
-              {["Gold","Iron","Water","Solar"].map(key=><label key={key}>{t(key,{Gold:"Злато",Iron:"Желязо",Water:"Вода",Solar:"Слънчева енергия"}[key])}<input type="number" min="0" max={giftLimits.transaction} step="1" value={giftAmounts[key]} onChange={e=>setGiftAmounts(old=>({...old,[key]:e.target.value}))} style={{display:"block",width:"100%",boxSizing:"border-box"}}/></label>)}
-            </div>
-            <p>{t("Total","Общо")}: {Object.values(giftAmounts).reduce((sum,v)=>sum+(Number(v)||0),0).toLocaleString(locale)} / {giftLimits.transaction.toLocaleString(locale)}</p>
-            <button type="button" disabled={giftBusy} onClick={async()=>{
-              const amounts=Object.fromEntries(Object.entries(giftAmounts).map(([key,value])=>[key,value===""?0:Number(value)]));
-              const total=Object.values(amounts).reduce((sum,value)=>sum+value,0);
-              if(!Object.values(amounts).every(n=>Number.isSafeInteger(n)&&n>=0)||total<1||total>giftLimits.transaction){setPlayerNotice(t("Enter a whole amount within your Cargo Depot capacity.","Въведи цяло количество в рамките на капацитета на Товарното депо."));return;}
-              setGiftBusy(true);setPlayerNotice("");
-              try{
-                const response=await fetch(api+"/players/send-resources",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+sessionStorage.getItem("authToken")},body:JSON.stringify({userId:Number(sessionStorage.getItem("userId")),recipientId:Number(playerMenu.id),resources:amounts})});
-                const result=await response.json();if(!response.ok)throw Error(result.message||"Transfer failed.");
-                setPlayerNotice(t("Resources sent! Daily remaining: ","Ресурсите са изпратени! Оставащ дневен лимит: ")+Number(result.dailyRemaining).toLocaleString(locale));
-                setGiftOpen(false);setGiftAmounts({Gold:"",Iron:"",Water:"",Solar:""});
-                window.dispatchEvent(new Event("game-progress-updated"));
-              }catch(error){setPlayerNotice(error.message);}finally{setGiftBusy(false);}
-            }}>{giftBusy?t("Sending...","Изпращане..."):t("Confirm transfer","Потвърди изпращането")}</button>
-          </div>}
+          <button type="button" disabled={!canSendResources(playerMenu,notificationUserId)} onClick={()=>{setGiftOpen(v=>!v);setPlayerNotice("");}}>{t("Send resources","Изпрати ресурси")}</button>
+          {giftOpen&&<ResourceTransferForm key={playerMenu.id} recipient={playerMenu} api={api}
+            cargoDepotLevel={JSON.parse(sessionStorage.getItem("structures")||"{}")["Cargo Depot"]}
+            onSent={notice=>{setGiftOpen(false);setPlayerNotice(notice);}}/>}
           {playerNotice&&<p role="status">{localLabel(playerNotice)}</p>}
           </div>
         </div>
