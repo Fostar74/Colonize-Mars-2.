@@ -3652,6 +3652,12 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const row=db.prepare("SELECT * FROM labyrinth_players WHERE user_id=?").get(userId);
       let active;try{active=updateFormerBoss(JSON.parse(row.combat_active||"null"));}catch(e){active=null;}
       if(action==="status")return {battle:active,status};
+      const expected=options.expectedBattle;
+      if(action==="strike"&&expected!==undefined&&(!active||!expected||
+        expected.battleId!==active.battleId||expected.startedAt!==active.startedAt||
+        expected.room!==active.room||expected.round!==active.round)){
+        return {error:"The battle changed. Review its current state.",battle:active,status};
+      }
       if(action==="retreat"){
         if(!active)return {error:"No active battle to leave."};
         db.prepare("UPDATE labyrinth_players SET combat_active='' WHERE user_id=?").run(userId);
@@ -3668,7 +3674,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
 
         const monster=this.labyrinthMonster(room),knight=this.labyrinthKnight(userId);
         active=createBattle(monster,knight,Date.now());
-        if(options.automatic)active.automaticId=require("crypto").randomUUID();
+        active.battleId=require("crypto").randomUUID();
+        if(options.automatic)active.automaticId=active.battleId;
         db.prepare("UPDATE labyrinth_players SET combat_active=?,missions_today=missions_today+?,bonus_battles=bonus_battles-? WHERE user_id=?").run(JSON.stringify(active),extra?0:1,extra?1:0,userId);
         this.sideQuests.record(userId,"labyrinthStart");
         return {battle:active,status:this.getLabyrinthStatus(userId)};

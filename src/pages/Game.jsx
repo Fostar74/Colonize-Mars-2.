@@ -266,7 +266,7 @@ function LabyrinthMap({labyrinth,busy,onMove,onBacktrack,t}){
   </div>;
 }
 
-function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
+export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
   const {locale,t,label}=useLanguage();
   const navigate=useNavigate();
   const [data,setData]=useState(null);
@@ -277,6 +277,9 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
   const [labyrinthOpen,setLabyrinthOpen]=useState(initialLabyrinth);
   const [labyrinthInside,setLabyrinthInside]=useState(false);
   const [labyrinthBusy,setLabyrinthBusy]=useState(false);
+  const [labyrinthBatchProgress,setLabyrinthBatchProgress]=useState(null);
+  const labyrinthWork=useRef(null);
+  const labyrinthRevision=useRef(0);
   const [labyrinthNotice,setLabyrinthNotice]=useState("");
   const [labyrinthTick,setLabyrinthTick]=useState(Date.now());
   const [serverOffset,setServerOffset]=useState(null);
@@ -288,6 +291,7 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
   const api=(process.env.REACT_APP_API_URL||window.location.origin).replace(/\/$/,"");
   const headers={Authorization:"Bearer "+sessionStorage.getItem("authToken"),"Content-Type":"application/json"};
   const refresh=async()=>{
+    const revision=labyrinthRevision.current;
     const requestedAt=Date.now();
     const response=await fetch(api+"/events/"+encodeURIComponent(userId),{headers,cache:"no-store"});
     const result=await response.json();
@@ -299,11 +303,31 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
     }
     setData(result.saturdayInvasion);
     setMotherShip(result.motherShip||null);
-    setLabyrinth(result.labyrinth||null);
+    if(labyrinthWork.current||revision!==labyrinthRevision.current)return;
     const battleResponse=await fetch(api+"/events/labyrinth/battle",{method:"POST",headers,body:JSON.stringify({userId:Number(userId),action:"status"})});
-    if(battleResponse.ok){const battleResult=await battleResponse.json();setLabyrinthBattle(battleResult.battle||null);}
+    const battleResult=battleResponse.ok?await battleResponse.json():null;
+    if(labyrinthWork.current||revision!==labyrinthRevision.current)return;
+    setLabyrinth(battleResult?.status||result.labyrinth||null);
+    if(battleResult)setLabyrinthBattle(battleResult.battle||null);
   };
-  useEffect(()=>{refresh().catch(error=>setNotice(error.message));const timer=setInterval(()=>refresh().catch(()=>{}),10000);const tick=setInterval(()=>setLabyrinthTick(Date.now()),1000);return()=>{clearInterval(timer);clearInterval(tick);};},[]);
+  useEffect(()=>{
+    refresh().catch(error=>setNotice(error.message));
+    const timer=setInterval(()=>refresh().catch(()=>{}),10000);
+    const tick=setInterval(()=>setLabyrinthTick(Date.now()),1000);
+    return()=>{labyrinthWork.current=null;labyrinthRevision.current++;clearInterval(timer);clearInterval(tick);};
+  },[]);
+  const beginLabyrinthWork=()=>{
+    if(labyrinthWork.current)return null;
+    const revision=++labyrinthRevision.current;
+    labyrinthWork.current=revision;
+    setLabyrinthBusy(true);setLabyrinthNotice("");
+    return revision;
+  };
+  const endLabyrinthWork=revision=>{
+    if(labyrinthWork.current!==revision)return;
+    labyrinthWork.current=null;
+    setLabyrinthBusy(false);
+  };
   const restart=async()=>{
     setBusy(true);setNotice("");
     try{
@@ -323,7 +347,8 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
   };
   const crystalLabel={yellow:t("yellow","жълт"),blue:t("blue","син"),orange:t("orange","оранжев"),purple:t("purple","лилав")};
   const replayClearedLabyrinthRoom=async(room,automaticId)=>{
-    setLabyrinthBusy(true);setLabyrinthNotice("");
+    const revision=beginLabyrinthWork();
+    if(!revision)return;
     try{
       if(labyrinthBattle&&!automaticId){
         const leave=await fetch(api+"/events/labyrinth/battle",{method:"POST",headers,body:JSON.stringify({userId:Number(userId),action:"retreat"})});
@@ -344,7 +369,7 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
       if(!result.victory&&!result.defeat)return;
       setLabyrinthNotice((result.victory?t("VICTORY","ПОБЕДА"):t("DEFEAT","ЗАГУБА"))+" · "+(result.monster?.name||"")+" · "+(result.victory?"+ "+Number(result.gainedHp).toLocaleString(locale)+" "+t("HP","живот"):"0 "+t("HP","живот"))+(result.crystalReward?" · "+({yellow:"💛",blue:"💙",orange:"🧡",purple:"💜"}[result.crystalReward]||"💎")+" +1 "+t("crystal","кристал"):""));
     }catch(error){setLabyrinthNotice(error.message);}
-    finally{setLabyrinthBusy(false);}
+    finally{endLabyrinthWork(revision);}
   };
   const displayedMonster=labyrinthBattle?.monster||labyrinth?.monster;
   const lastLabyrinthAction=labyrinthBattle?.log?.findLast(entry=>entry.actor==="knight");
@@ -363,29 +388,70 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
     }
     return "/labyrinth-monsters/floor-"+String(stage).padStart(2,"0")+".webp";
   })();
+  const requestLabyrinthAction=async(action,room,expectedBattle)=>{
+    const response=await fetch(api+"/events/labyrinth/battle",{method:"POST",headers,
+      body:JSON.stringify({userId:Number(userId),action,room,expectedBattle})});
+    const result=await response.json();
+    if(result.status){
+      setLabyrinthBattle(result.battle||null);
+      setLabyrinth(result.status);
+    }
+    if(!response.ok||result.error)throw Error(result.message||result.error||t("Battle action failed.","Действието в битката е неуспешно."));
+    return result;
+  };
+  const showLabyrinthResult=result=>{
+    if(result.testReset)setLabyrinthNotice(t("Test battles reset. Earned HP and progress preserved.","Тестовите опити са възстановени. Бонусът към живота и напредъкът са запазени."));
+    if(result.victory)setLabyrinthNotice(t("VICTORY!","ПОБЕДА!")+" +"+Number(result.gainedHp).toLocaleString(locale)+" "+t("HP","живот")+(result.crystalReward?" · "+({yellow:"💛",blue:"💙",orange:"🧡",purple:"💜"}[result.crystalReward]||"💎")+" +1 "+t("crystal","кристал"):""));
+    if(result.defeat)setLabyrinthNotice(t("DEFEAT","ЗАГУБА"));
+    if(result.retreated)setLabyrinthNotice(t("Battle left. Your daily attempt is spent, but you can now replay cleared rooms.","Напусна битката. Дневният опит е изразходван, но вече можеш да преиграваш вече преминати зали."));
+  };
   const labyrinthCombat=async(action,room)=>{
-    setLabyrinthBusy(true);setLabyrinthNotice("");
+    const revision=beginLabyrinthWork();
+    if(!revision)return;
     try{
-      const response=await fetch(api+"/events/labyrinth/battle",{method:"POST",headers,body:JSON.stringify({userId:Number(userId),action,room})});
-      const result=await response.json();
-      if(!response.ok)throw Error(result.message||"Battle action failed.");
-      setLabyrinthBattle(result.battle||null);setLabyrinth(result.status);
+      const result=await requestLabyrinthAction(action,room);
       if(action==="strike"||action==="attack"||action==="critical"){
         setLabyrinthImpact(n=>n+1);
         await new Promise(resolve=>setTimeout(resolve,1700));
       }
-      if(result.testReset)setLabyrinthNotice(t("Test battles reset. Earned HP and progress preserved.","Тестовите опити са възстановени. Бонусът към живота и напредъкът са запазени."));
-      if(result.victory)setLabyrinthNotice(t("VICTORY!","ПОБЕДА!")+" +"+Number(result.gainedHp).toLocaleString(locale)+" "+t("HP","живот")+(result.crystalReward?" · "+({yellow:"💛",blue:"💙",orange:"🧡",purple:"💜"}[result.crystalReward]||"💎")+" +1 "+t("crystal","кристал"):""));
-      if(result.defeat)setLabyrinthNotice(t("DEFEAT","ЗАГУБА"));
-      if(result.retreated)setLabyrinthNotice(t("Battle left. Your daily attempt is spent, but you can now replay cleared rooms.","Напусна битката. Дневният опит е изразходван, но вече можеш да преиграваш вече преминати зали."));
+      showLabyrinthResult(result);
     }catch(error){setLabyrinthNotice(error.message);}
-    finally{setLabyrinthBusy(false);}
+    finally{endLabyrinthWork(revision);}
+  };
+  const attackTenTimes=async()=>{
+    if(!labyrinthBattle||labyrinthBattle.knightHp<=0||labyrinthBattle.monsterHp<=0)return;
+    const revision=beginLabyrinthWork();
+    if(!revision)return;
+    let battle=labyrinthBattle,completed=0;
+    setLabyrinthBatchProgress(0);
+    try{
+      while(completed<10&&labyrinthWork.current===revision&&battle&&battle.knightHp>0&&battle.monsterHp>0){
+        const {battleId,startedAt,room,round}=battle;
+        const result=await requestLabyrinthAction("strike",undefined,{battleId,startedAt,room,round});
+        if(labyrinthWork.current!==revision)return;
+        setLabyrinthBatchProgress(++completed);
+        setLabyrinthImpact(n=>n+1);
+        if(result.victory||result.defeat){showLabyrinthResult(result);return;}
+        battle=result.battle;
+      }
+      if(labyrinthWork.current===revision)setLabyrinthNotice(t(
+        completed+"/10 attacks completed.","Изпълнени атаки: "+completed+"/10."
+      ));
+    }catch(error){
+      if(labyrinthWork.current===revision)setLabyrinthNotice(error.message);
+    }finally{
+      if(labyrinthWork.current===revision){
+        setLabyrinthBatchProgress(null);
+        endLabyrinthWork(revision);
+      }
+    }
   };
   const labyrinthAction=async(path,payload,successText)=>{
-    setLabyrinthBusy(true);setLabyrinthNotice("");
+    const revision=beginLabyrinthWork();
+    if(!revision)return;
     try{const response=await fetch(api+path,{method:"POST",headers,body:JSON.stringify({userId:Number(userId),...payload})});const result=await response.json();if(!response.ok)throw Error(result.message||"Labyrinth action failed.");setLabyrinth(result.status);setLabyrinthNotice(successText);}
     catch(error){setLabyrinthNotice(error.message);}
-    finally{setLabyrinthBusy(false);}
+    finally{endLabyrinthWork(revision);}
   };
   if(!data)return <div><p>{label(notice)||t("Loading events…","Зареждане на събитията…")}</p></div>;
   return <div style={{color:"#eef6ff",padding:12,minWidth:0}}>
@@ -448,7 +514,7 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
     {labyrinthOpen&&createPortal(<div role="dialog" aria-modal="true" aria-label={t("Cyber Knight Labyrinth","Лабиринтът на Cyber Knight")} style={{position:"fixed",inset:0,zIndex:99999,background:"#02050df2",overflowY:"auto",padding:"clamp(8px,2vw,28px)"}}>
       <div style={{maxWidth:1400,margin:"auto",minHeight:"100%"}}>
           <section style={{position:"relative",border:"1px solid #896da9",borderRadius:14,padding:16,background:"linear-gradient(145deg,#11101b,#282035)",color:"#f5edff",minHeight:"100%"}}>
-      <button type="button" onClick={()=>{setLabyrinthOpen(false);setLabyrinthInside(false);}} style={{position:"sticky",top:0,float:"right",zIndex:15,padding:"9px 16px",background:"#a52e41",color:"white",borderRadius:8,fontWeight:900}}>✕ {t("Leave labyrinth","Изход")}</button>
+      <button type="button" disabled={labyrinthBatchProgress!==null} onClick={()=>{setLabyrinthOpen(false);setLabyrinthInside(false);}} style={{position:"sticky",top:0,float:"right",zIndex:15,padding:"9px 16px",background:"#a52e41",color:"white",borderRadius:8,fontWeight:900}}>✕ {t("Leave labyrinth","Изход")}</button>
       <h2 style={{color:"#e1bbff"}}>⚔️ {t("The Labyrinth · Cyber Knight","Лабиринтът · Cyber Knight")}</h2>
       <p>{t("Thirty underground stages, ten battles per stage. Nova’s medicine awaits after chamber 30-10.","30 подземни нива с по 10 битки. Лекарството за Nova те очаква след зала 30-10.")}</p>
       {!labyrinth?<p>{t("Loading…","Зареждане…")}</p>:!labyrinth.unlocked?<p>{t("Unlocks at Cyber Knight level 7.","Отключва се на ниво 7 на Cyber Knight.")} · {labyrinth.knightLevel}/7</p>:<>
@@ -511,6 +577,7 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
         {labyrinth.medicineFound?<p style={{color:"#f8b7d8",fontWeight:800}}>🧪 {t("You found Nova's medicine!","Откри лекарството за Nova!")}</p>:<>
           {labyrinthBattle?<div style={{display:"flex",gap:12,flexWrap:"wrap",marginBottom:12}}>
             <button type="button" disabled={labyrinthBusy} onClick={()=>labyrinthCombat("strike")} style={{padding:"14px 28px",fontWeight:900,fontSize:18,background:"#b65b18",color:"white",borderRadius:10}}>⚔️ {t("ATTACK","АТАКУВАЙ")} · {t("Round","Рунд")} {labyrinthBattle.round+1}</button>
+            <button type="button" disabled={labyrinthBusy} onClick={attackTenTimes} style={{padding:"14px 22px",fontWeight:900,background:"#91501c",color:"white",borderRadius:10}}>{t("10 attacks","10 атаки")}</button>
             {labyrinthBattle.automaticId&&<button type="button" disabled={labyrinthBusy} onClick={()=>replayClearedLabyrinthRoom(labyrinthBattle.room,labyrinthBattle.automaticId)}>{t("Resume automatic battle","Продължи автоматичната битка")}</button>}
             {labyrinthBattle.combatVersion===3&&<>
               <button type="button" disabled={labyrinthBusy||labyrinthBattle.criticalUsed} onClick={()=>labyrinthCombat("critical")} style={{padding:"14px 22px",fontWeight:900,background:"#c43c2e",color:"white",borderRadius:10}}>💥 {t("Critical Hit","Критичен удар")}{labyrinthBattle.criticalUsed?" ✓":""}</button>
@@ -521,7 +588,7 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
           {labyrinthBattle&&<div style={{marginTop:12}}><p style={{color:"#e6cda7"}}>{t("You can leave this battle to replay an easier cleared room. The attempt is not refunded.","Можеш да напуснеш тази битка и да повториш по-лесна вече премината зала. Опитът не се връща.")}</p><button type="button" disabled={labyrinthBusy} onClick={()=>labyrinthCombat("retreat")} style={{padding:"9px 16px",background:"#6d4050",color:"white",borderRadius:8}}>{t("Leave battle","Напусни битката")}</button></div>}
           {labyrinth.room>1&&<div style={{marginTop:12}}>
             <label htmlFor="labyrinth-replay-room">{t("Repeat a cleared room","Преиграй премината зала")}: </label>
-            <select id="labyrinth-replay-room" defaultValue={Math.max(1,labyrinth.room-1)} onChange={e=>{e.currentTarget.dataset.room=e.target.value;}} style={{padding:7,background:"#28213b",color:"white"}}>
+            <select id="labyrinth-replay-room" disabled={labyrinthBatchProgress!==null} defaultValue={Math.max(1,labyrinth.room-1)} onChange={e=>{e.currentTarget.dataset.room=e.target.value;}} style={{padding:7,background:"#28213b",color:"white"}}>
               {Array.from({length:Math.min(300,labyrinth.room-1)},(_,i)=><option key={i+1} value={i+1}>{Math.ceil((i+1)/10)}-{i%10+1}</option>)}
             </select>
             <button type="button" disabled={labyrinthBusy||!!labyrinthBattle||(labyrinth.missionsToday>=labyrinth.missionsPerDay&&!labyrinth.bonusBattles)} onClick={()=>labyrinthCombat("start",Number(document.getElementById("labyrinth-replay-room")?.value)||1)} style={{marginLeft:8,padding:"8px 14px"}}>{t("Manual battle","Ръчна битка")}</button>
@@ -529,6 +596,7 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
           </div>}
         </>}
         <p>💚 {labyrinth.dailyRewardClaimed?t("Today's green crystal collected.","Днешният зелен кристал е получен."):t("Your first battle today awards a green crystal.","Първата битка за деня носи зелен кристал.")}</p>
+        {labyrinthBatchProgress!==null&&<p role="status">{t("Attacks completed","Изпълнени атаки")} · {labyrinthBatchProgress}/10</p>}
         {labyrinthNotice&&<p role="status" style={{fontWeight:700,color:"#f2d58f"}}>{label(labyrinthNotice)}</p>}
         {(labyrinth.combatLog||[]).length>0&&<details><summary>{t("Last battle · turn-by-turn report","Последна битка · доклад по рундове")}</summary><div style={{maxHeight:260,overflowY:"auto"}}>{labyrinth.combatLog.map((entry,i)=><p key={i} style={{margin:"4px 0",fontSize:12}}>{(entry.round??entry.turn)!=null&&<>{t("Round","Рунд")} {entry.round??entry.turn} · </>}{entry.actor==="knight"?"Cyber Knight":t("Monster","Чудовище")}: −{entry.damage} · 🛡️ {Number(entry.knightHp).toLocaleString(locale)} {t("HP","живот")} · 👾 {Number(entry.monsterHp).toLocaleString(locale)} {t("HP","живот")}</p>)}</div></details>}
       </>}
