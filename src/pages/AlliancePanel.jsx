@@ -222,7 +222,7 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
     {Number.isSafeInteger(Number(exchangeAmount))&&Number(exchangeAmount)>0&&Number(exchangeAmount)%5===0&&<p>{t("You receive","Получаваш")}: {Number(exchangeAmount)*0.8} {localLabel(exchangeTo)} · {t("Alliance donation","Дарение за алианса")}: {Number(exchangeAmount)*0.2} {localLabel(exchangeFrom)}</p>}
     <h4>{t("Alliance Market","Пазар на алианса")}</h4>
     <div className="alliance-market-grid">{Object.entries(marketProducts).map(([item,{label,bg,cost}])=><article className="alliance-market-card" key={item}>
-      <MarketArt name={"market-"+item}/>
+      <MarketArt name={"market-"+(item==="rename_commander"?"protocol_reset":item)}/>
       <strong>{t(label,bg)}</strong>
       <span>{cost.toLocaleString(locale)} {t("AP","АТ")}</span>
       <button disabled={busy||(state.economy?.points||0)<cost} onClick={()=>action("market/buy",{item})}>{localLabel("Buy")}</button>

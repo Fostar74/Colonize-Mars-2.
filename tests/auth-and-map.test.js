@@ -104,6 +104,40 @@ test("logins repair missing records, preserve progress, and survive a restart",a
     db.prepare("UPDATE game_progress SET resources=? WHERE user_id=?").run('{"Gold":123,"Iron":4,"Water":5,"Solar":6}',userId);
     assert.equal((await login(first.username)).gameProgress.resources.Gold,123);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM game_progress WHERE user_id=?").get(userId).n,1);
+
+    const token=repaired.token;
+    await request("/alliance/create",{token,body:{userId,name:"Rename Fleet"}});
+    db.prepare("INSERT INTO alliance_wallets(user_id,points) VALUES (?,20000) ON CONFLICT(user_id) DO UPDATE SET points=excluded.points").run(userId);
+    const bought=await request("/alliance/market/buy",{token,body:{userId,item:"rename_commander"}});
+    assert.equal(bought.inventory.items.rename_commander,1);
+    assert.equal(bought.economy.points,0);
+    const buyAgain=()=>request("/alliance/market/buy",{token,body:{userId,item:"rename_commander"}},400);
+    await buyAgain();
+    const rename=(username,code,confirmed=true,id=userId)=>request("/inventory/use-item",{
+      token,body:{userId:id,item:"rename_commander",amount:1,username,confirmed}
+    },code);
+    await rename("newpilot",409);
+    await rename("explorer",400);
+    await rename("bad@name",400);
+    await rename("CommanderNova",400,false);
+    await rename("CommanderNova",403,true,legacyId);
+    assert.equal((await request("/inventory/"+userId,{token})).items.rename_commander,1);
+    const before=db.prepare("SELECT email,password FROM users WHERE id=?").get(userId);
+    const renameResult=await rename("CommanderNova",200);
+    assert.equal(renameResult.inventory.items.rename_commander,undefined);
+    assert.equal(renameResult.username,"CommanderNova");
+    assert.deepEqual(db.prepare("SELECT email,password FROM users WHERE id=?").get(userId),before);
+    assert.equal((await request("/profile/"+userId,{token})).username,"CommanderNova");
+    await rename("DifferentName",400);
+    await request("/register",{body:{...first,email:"another@example.test",username:"EXPLORER"}},409);
+    for(const identifier of ["CommanderNova",first.email]){
+      const account=await login(identifier);
+      assert.equal(account.userId,userId);
+      assert.deepEqual(account.gameProgress.castle,{username:"CommanderNova",...position});
+      assert.equal(account.gameProgress.resources.Gold,123);
+      assert.equal(account.gameProgress.army.Railgunner,7);
+      assert.equal((await request("/alliance/"+userId,{token:account.token})).alliance.name,"Rename Fleet");
+    }
   }finally{
     if(child)await stop();
     db?.close();

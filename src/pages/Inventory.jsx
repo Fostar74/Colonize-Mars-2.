@@ -1,4 +1,5 @@
 import marketProducts from "../shared/allianceMarket";
+import ChangeUsername from "../shared/ChangeUsername";
 import { useLanguage } from "../language";
 import React,{useEffect,useState,useCallback,useRef} from "react";
 import unitEconomy from "../shared/unitEconomy";
@@ -12,6 +13,7 @@ const names=["Gold","Iron","Water","Solar"];
 const headers=()=>({Authorization:"Bearer "+sessionStorage.getItem("authToken")});
 const resourceIcons={Gold:goldIcon,Iron:ironIcon,Water:waterIcon,Solar:solarIcon};
 const marketItems=[
+  {id:"rename_commander",label:marketProducts.rename_commander.label,bulgarianLabel:marketProducts.rename_commander.bg,icon:marketItemIcon},
   {id:"protocol_reset",label:"Protocol Reset",description:"Refunds all allocated Commander Protocol points. You can use it after active combat missions end.",bulgarianLabel:"Нулиране на протоколите",bulgarianDescription:"Възстановява всички разпределени точки за командирски протоколи. Можеш да го използваш след края на активните бойни мисии.",icon:marketItemIcon},
   {id:"landing",label:"Mars Landing Token (1 token)",description:"Adds one Mars Landing Token to your account.",bulgarianLabel:"Жетон за кацане на Марс (1 жетон)",bulgarianDescription:"Добавя жетон за кацане на Марс към акаунта ти.",icon:marketItemIcon},
   {id:"landing_pack",label:marketProducts.landing_pack.label,bulgarianLabel:marketProducts.landing_pack.bg,
@@ -122,7 +124,14 @@ export default function Inventory(){
         </div>})}
       </div>
       {!Object.values(reserve.items||{}).some(count=>count>0)&&<p>{t("No alliance market items in inventory.","Нямаш предмети от алиансния пазар в инвентара.")}</p>}
-      {selectedItem&&(()=>{const item=marketItems.find(entry=>entry.id===selectedItem),count=Number(reserve.items?.[selectedItem]||0);if(!item||count<1)return null;const amount=Number(itemAmount),bulkAlien=item.id==="alien_attempt";return <section style={{...card,marginTop:14,border:"1px solid #83e6ff"}}>
+      {selectedItem&&(()=>{const item=marketItems.find(entry=>entry.id===selectedItem),count=Number(reserve.items?.[selectedItem]||0);if(!item||count<1)return null;
+        if(item.id==="rename_commander")return <section style={{...card,marginTop:14,border:"1px solid #83e6ff"}}>
+          <h3>{t(item.label,item.bulgarianLabel)}</h3>
+          <ChangeUsername api={api} eligible consumeItem onCancel={()=>setSelectedItem(null)} onChanged={result=>{
+            setReserve(result.inventory);setSelectedItem(null);setMessage(t("Username changed.","Потребителското име е променено."));
+          }}/>
+        </section>;
+        const amount=Number(itemAmount),bulkAlien=item.id==="alien_attempt";return <section style={{...card,marginTop:14,border:"1px solid #83e6ff"}}>
         <div style={{display:"flex",alignItems:"center",gap:12}}>
           <img src={item.icon} alt="" width="72" height="72" style={{objectFit:"contain"}}/>
           <div><h3 style={{margin:"0 0 6px"}}>{t(item.label,item.bulgarianLabel)}</h3><div>{t(item.description,item.bulgarianDescription)}</div></div>

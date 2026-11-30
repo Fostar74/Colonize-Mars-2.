@@ -417,6 +417,7 @@ const labelsBg = {
   "Invalid username or password.": "Невалидно потребителско име, имейл или парола.",
   "Username and password required.": "Въведи потребителско име или имейл и парола.",
   "Email is already registered.": "Вече има акаунт с този имейл.",
+  "Choose a different username.": "Избери различно потребителско име.",
   "Username is already taken.": "Това потребителско име вече е заето.",
   "Email or username already exists.": "Имейлът или потребителското име вече се използва.",
   "Internal server error during registration.": "Възникна грешка при регистрацията. Опитай отново.",
