@@ -104,10 +104,12 @@ export default function usePlayerNotifications(api, userId) {
     void refresh();
     const timer = window.setInterval(refresh, 10000);
     window.addEventListener("online", refresh);
+    window.addEventListener("game-progress-updated", refresh);
     return () => {
       active = false;
       window.clearInterval(timer);
       window.removeEventListener("online", refresh);
+      window.removeEventListener("game-progress-updated", refresh);
     };
   }, [acknowledge, endpoint, key, userId]);
 

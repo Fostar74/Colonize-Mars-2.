@@ -1625,6 +1625,11 @@ class DatabaseManager {
 
   listPlayerNotifications(userId){
     const notifications=db.prepare("SELECT id,kind,alliance_name AS allianceName,created_at AS createdAt FROM player_notifications WHERE recipient_id=? AND read_at IS NULL ORDER BY (kind='espionage_report') DESC,id LIMIT 20").all(userId);
+    const gathering=db.prepare(`SELECT id,kind,alliance_name AS allianceName,created_at AS createdAt
+      FROM player_notifications WHERE recipient_id=? AND read_at IS NULL
+      AND kind IN ('gathering_return','alliance_mine_recalled') ORDER BY id LIMIT 20`).all(userId);
+    const included=new Set(notifications.map(row=>row.id));
+    notifications.push(...gathering.filter(row=>!included.has(row.id)));
     const allianceUnreadIds=db.prepare(`SELECT receipt.id FROM alliance_message_receipts receipt
       JOIN player_messages message ON message.id=receipt.message_id
       JOIN alliance_members member ON member.user_id=receipt.recipient_id AND member.alliance_id=message.alliance_id
@@ -4640,6 +4645,14 @@ Rewards are distributed per participating player, not once per alliance. / На�
     }).immediate();
   }
 
+  recordGatheringReturn(userId,mine,resource,amount,units,returnedAt,reason,source="resource") {
+    db.prepare(`INSERT INTO resource_gathering_reports(user_id,mine_id,resource,amount,units,returned_at,reason,x,y,source)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(userId,mine.id,resource,amount,units,returnedAt,reason,mine.x,mine.y,source);
+    const kind=reason==="alliance_recall"?"alliance_mine_recalled":"gathering_return";
+    db.prepare("INSERT INTO player_notifications(recipient_id,kind,alliance_name,created_at) VALUES (?,?,?,?)")
+      .run(userId,kind,resource+" · "+amount,returnedAt);
+  }
+
   returnAllianceMineMarch(mine, march, reason, now) {
     const claimed = db.prepare("UPDATE alliance_mine_marches SET returned_at=? WHERE id=? AND returned_at IS NULL").run(now,march.id);
     if (!claimed.changes) return;
@@ -4651,10 +4664,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       current.resources[mine.resource] = (Number(current.resources[mine.resource])||0)+march.gathered;
       db.prepare("UPDATE game_progress SET resources=?,last_saved=CURRENT_TIMESTAMP WHERE user_id=?")
         .run(JSON.stringify(current.resources),march.user_id);
-      db.prepare(`INSERT INTO resource_gathering_reports(user_id,mine_id,resource,amount,units,returned_at,reason,x,y,source)
-        VALUES (?,?,?,?,?,?,?,?,?,'alliance')`).run(march.user_id,mine.id,mine.resource,march.gathered,march.units,now,reason,mine.x,mine.y);
-      db.prepare("INSERT INTO player_notifications(recipient_id,kind,alliance_name,created_at) VALUES (?,?,?,?)")
-        .run(march.user_id,reason==="alliance_recall"?"alliance_mine_recalled":"gathering_return",mine.resource+" · "+march.gathered,now);
+      this.recordGatheringReturn(march.user_id,mine,mine.resource,march.gathered,march.units,now,reason,"alliance");
     }
   }
 
@@ -4779,10 +4789,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
         db.prepare("UPDATE game_progress SET resources=?,last_saved=CURRENT_TIMESTAMP WHERE user_id=?")
           .run(JSON.stringify(current.resources),mine.claimed_by);
         db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),mine.claimed_by);
-        db.prepare("INSERT INTO resource_gathering_reports(user_id,mine_id,resource,amount,units,returned_at,reason,x,y) VALUES (?,?,?,?,?,?,?,?,?)")
-          .run(mine.claimed_by,mine.id,mine.resource,collectedLimit,mine.gathering_units||"{}",finishAt,depleted?"depleted":"cargo_full",mine.x,mine.y);
-        db.prepare("INSERT INTO player_notifications(recipient_id,kind,alliance_name,created_at) VALUES (?, 'gathering_return', ?, ?)")
-          .run(mine.claimed_by,key+" · "+collectedLimit.toLocaleString(),now);
+        this.recordGatheringReturn(mine.claimed_by,mine,key,collectedLimit,mine.gathering_units||"{}",finishAt,depleted?"depleted":"cargo_full");
         if(!depleted){
           db.prepare("UPDATE resource_mines SET amount=?,claimed_by=NULL,launched_at=NULL,arrives_at=NULL,origin_x=NULL,origin_y=NULL,gathering_started_at=NULL,gathering_rate=NULL,gathering_units='{}' WHERE id=?")
             .run(Math.max(0,Number(mine.amount)-collectedLimit),mine.id);
@@ -4894,11 +4901,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       for(const [unit,count] of Object.entries(returnedUnits))current.army[unit]=(Number(current.army[unit])||0)+Number(count||0);
       db.prepare("UPDATE game_progress SET resources=?,last_saved=CURRENT_TIMESTAMP WHERE user_id=?").run(JSON.stringify(current.resources),userId);
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
-      db.prepare("INSERT INTO resource_gathering_reports(user_id,mine_id,resource,amount,units,returned_at,reason,x,y) VALUES (?,?,?,?,?,?,?,?,?)")
-        .run(userId,mine.id,mine.resource,gathered,JSON.stringify(returnedUnits),now,"recalled",mine.x,mine.y);
-      const displayResource=resourceKey||mine.resource;
-      db.prepare("INSERT INTO player_notifications(recipient_id,kind,alliance_name,created_at) VALUES (?, 'gathering_return', ?, ?)")
-        .run(userId,displayResource+" · "+gathered.toLocaleString(),now);
+      this.recordGatheringReturn(userId,mine,resourceKey||mine.resource,gathered,JSON.stringify(returnedUnits),now,"recalled");
       db.prepare(`UPDATE resource_mines SET amount=?,claimed_by=NULL,launched_at=NULL,arrives_at=NULL,origin_x=NULL,origin_y=NULL,
         gathering_started_at=NULL,gathering_rate=NULL,gathering_units='{}' WHERE id=? AND claimed_by=?`).run(Math.max(0,Number(mine.amount)-gathered),mine.id,userId);
       return {success:true,returnedUnits,resource:resourceKey,amountCollected:gathered,...this.getMapResources(userId)};

@@ -3,6 +3,18 @@ import {fireEvent,render,screen,within} from "@testing-library/react";
 import {MemoryRouter} from "react-router-dom";
 import {LanguageProvider} from "../language";
 import ReportsPanel from "./ReportsPanel";
+import {gatheringReportNoticeText,isGatheringReportNotice} from "../shared/gatheringReports";
+
+test("economic alerts identify both return types and localize the credited resource",()=>{
+  const notice={kind:"gathering_return",allianceName:"Gold · 1500"};
+  const bg={t:(en,bg)=>bg,label:()=> "Злато",locale:"bg-BG"};
+  const en={t:en=>en,label:value=>value,locale:"en-US"};
+  expect(isGatheringReportNotice(notice)).toBe(true);
+  expect(isGatheringReportNotice({kind:"alliance_mine_recalled"})).toBe(true);
+  expect(isGatheringReportNotice({kind:"alliance_mine_started"})).toBe(false);
+  expect(gatheringReportNoticeText(notice,bg)).toContain("Злато · "+(1500).toLocaleString("bg-BG"));
+  expect(gatheringReportNoticeText(notice,en)).toContain("Gold · 1,500");
+});
 
 test.each([
   ["en","Report pages","Next","Previous","Economy"],

@@ -12,7 +12,8 @@ test("mine officers recall only their arrived gatherers and tutorial indicators 
   const db=new SQLite(process.env.DATABASE_PATH);
   const realNow=Date.now;
   const now=realNow();
-  Date.now=()=>now;
+  let currentTime=now;
+  Date.now=()=>currentTime;
   try{
     const unit="Explorer Trooper";
     const create=name=>game.createUser(name+"@example.test",name,"fixture").userId;
@@ -60,6 +61,36 @@ test("mine officers recall only their arrived gatherers and tutorial indicators 
     assert.equal(gold(leader),leaderGold+2);
     assert.equal(gold(member),memberGold+3);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM resource_gathering_reports").get().n,2);
+
+    currentTime=now+4600;
+    const travellerGold=gold(travelling);
+    const travellerArmy=troops(travelling);
+    const notifications=db.prepare("INSERT INTO player_notifications(recipient_id,kind,created_at) VALUES (?,'game_message',?)");
+    for(let i=0;i<21;i++)notifications.run(travelling,now);
+    assert.ok(game.withdrawAllianceMine(travelling,mine).success);
+    assert.equal(game.withdrawAllianceMine(travelling,mine).success,undefined);
+    assert.equal(gold(travelling),travellerGold+2);
+    assert.equal(troops(travelling),travellerArmy+1);
+    const manual=game.getResourceGatheringReports(travelling,-1);
+    assert.equal(manual.length,1);
+    assert.deepEqual([manual[0].source,manual[0].reason,manual[0].resource,manual[0].amount,manual[0].returnedAt],
+      ["alliance","recalled","Gold",2,currentTime]);
+    const notice=game.listPlayerNotifications(travelling).notifications.filter(row=>row.kind==="gathering_return");
+    assert.equal(notice.length,1);
+    assert.equal(notice[0].allianceName,"Gold · 2");
+    assert.equal(game.markPlayerNotificationRead(travelling,notice[0].id).success,true);
+    assert.equal(game.getResourceGatheringReports(travelling,-1).length,1);
+
+    const outsiderGold=gold(outsider);
+    currentTime=now+100000;
+    game.settleAllianceMines();
+    game.settleAllianceMines();
+    const automatic=game.getResourceGatheringReports(outsider,-1);
+    assert.equal(gold(outsider),outsiderGold+50);
+    assert.equal(automatic.length,1);
+    assert.deepEqual([automatic[0].source,automatic[0].reason,automatic[0].resource,automatic[0].amount],
+      ["alliance","cargo_full","Gold",50]);
+    assert.equal(game.listPlayerNotifications(outsider).notifications.filter(row=>row.kind==="gathering_return").length,1);
 
     const buildings={"Gold Synthesizer":3,"Iron Driller":3,"Water Extractor":3,"Solar Array":3};
     assert.deepEqual(game.claimableTutorialRewards(leader),[]);
