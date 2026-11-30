@@ -613,6 +613,7 @@ function Game() {
   const [showInformation,setShowInformation]=useState(false);
   const [earthDefender,setEarthDefender]=useState(false);
   const [avatarVersion,setAvatarVersion]=useState(null);
+  const [ownStaffTest,setOwnStaffTest]=useState(null);
   const [avatarId,setAvatarId]=useState(()=>sessionStorage.getItem("avatarId")||"pilot-m");
   const [showAvatarPicker,setShowAvatarPicker]=useState(false);
   const [avatarSaving,setAvatarSaving]=useState(false);
@@ -844,7 +845,7 @@ function Game() {
     finally { setAvatarSaving(false); }
   };
 
-  const playerAction=player=><button type="button" onClick={async ()=>{
+  const playerAction=player=><button type="button" style={player.staffTest?{color:"#ff7770",fontWeight:700}:undefined} onClick={async ()=>{
     setPlayerMenu(player);
     setGiftOpen(false);
     setPlayerNotice("");
@@ -928,7 +929,7 @@ function Game() {
       try { setResources(JSON.parse(savedResources)); } catch (_) {}
     }
     fetch(api+"/profile/"+encodeURIComponent(sessionStorage.getItem("userId")),{headers:{Authorization:"Bearer "+sessionStorage.getItem("authToken")},cache:"no-store"})
-      .then(response=>response.ok?response.json():null).then(profile=>{if(profile?.username)sessionStorage.setItem("username",profile.username);setCanChangeUsername(profile?.canChangeUsername===true);setEarthDefender(profile?.earthDefender===true);setAvatarVersion(profile?.avatarVersion||null);if(profile?.avatarId){setAvatarId(profile.avatarId);sessionStorage.setItem("avatarId",profile.avatarId);}}).catch(()=>{});
+      .then(response=>response.ok?response.json():null).then(profile=>{if(profile?.username)sessionStorage.setItem("username",profile.username);setCanChangeUsername(profile?.canChangeUsername===true);setEarthDefender(profile?.earthDefender===true);setOwnStaffTest(profile?.staffTest||null);setAvatarVersion(profile?.avatarVersion||null);if(profile?.avatarId){setAvatarId(profile.avatarId);sessionStorage.setItem("avatarId",profile.avatarId);}}).catch(()=>{});
     const saved = sessionStorage.getItem("castle");
     if (saved) {
       const castle = JSON.parse(saved);
@@ -1079,7 +1080,7 @@ function Game() {
           </label>{" "}
           <ChangeUsername api={api} eligible={canChangeUsername} onChanged={()=>setCanChangeUsername(false)} />
           {earthDefender&&<p>{t("Defender of the Earth","Защитник на Земята")}</p>}
-          <button type="button" onClick={()=>{setShowAvatarPicker(value=>!value);setAvatarNotice("");}}>{t("Player avatar","Аватар на играча")} · <PlayerAvatar player={{id:sessionStorage.getItem("userId"),avatarId,avatarVersion}} size={26} /></button>{" "}
+          <button type="button" onClick={()=>{setShowAvatarPicker(value=>!value);setAvatarNotice("");}}>{t("Player avatar","Аватар на играча")} · <PlayerAvatar player={{id:sessionStorage.getItem("userId"),avatarId,avatarVersion,staffTest:ownStaffTest}} size={26} /></button>{" "}
           <button type="button" onClick={()=>setShowInformation(true)}>{t("Information","Информация")}</button>{" "}
           <button onClick={logout}>{t("Log Out","Изход")}</button>
           {showAvatarPicker&&<section aria-label={t("Choose an avatar","Избери аватар")} style={{marginTop:12,padding:12,background:"#111820",border:"1px solid #59768a",borderRadius:10,width:"min(92vw, 560px)",boxSizing:"border-box"}}>
@@ -1168,7 +1169,7 @@ function Game() {
         <div className="popup-content" style={{display:"flex",flexDirection:"column",gap:12,alignContent:"flex-start",padding:16,boxSizing:"border-box"}}>
           <section style={{display:"flex",alignItems:"center",gap:14,background:"#172c3d",border:"1px solid #547188",borderRadius:12,padding:16}}>
             <PlayerAvatar player={playerMenu} size={78} />
-            <div><h2 style={{margin:"0 0 6px"}}>{t("Player profile","Профил на играча")}</h2><strong style={{fontSize:20}}>{playerMenu.username}</strong>{playerMenu.earthDefender&&<div>{t("Defender of the Earth","Защитник на Земята")}</div>}<div>{(()=>{const avatar=AVATARS.find(item=>item.id===playerMenu.avatarId)||AVATARS.find(item=>item.id==="pilot-m");return t(avatar.role,avatar.roleBg);})()}</div></div>
+            <div><h2 style={{margin:"0 0 6px"}}>{t("Player profile","Профил на играча")}</h2><strong style={{fontSize:20,color:playerMenu.staffTest?"#ff7770":undefined}}>{playerMenu.username}</strong>{playerMenu.staffTest&&<div style={{color:"#a9edff"}}>🛡 {t("Permanent staff test shield","Постоянен администраторски щит")}</div>}{playerMenu.earthDefender&&<div>{t("Defender of the Earth","Защитник на Земята")}</div>}<div>{(()=>{const avatar=AVATARS.find(item=>item.id===playerMenu.avatarId)||AVATARS.find(item=>item.id==="pilot-m");return playerMenu.staffTest?t("Game administrator","Администратор на играта"):t(avatar.role,avatar.roleBg);})()}</div></div>
           </section>
           <div style={{display:"flex",gap:18,flexWrap:"wrap"}}>
             <span>{t("Alliance","Алианс")}: {playerMenu.alliance||"—"}</span>

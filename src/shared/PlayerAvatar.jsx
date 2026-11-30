@@ -28,7 +28,10 @@ function ImageOrFallback({src,fallback}) {
 export default function PlayerAvatar({player={},size=38}) {
   let src;
   let fallback = (AVATARS.find(avatar=>avatar.id===player.avatarId) || AVATARS.find(avatar=>avatar.id==="pilot-m")).icon;
-  if (player.npc) {
+  if (player.staffTest==="male"||player.staffTest==="female") {
+    src=process.env.PUBLIC_URL+"/staff/"+player.staffTest+".webp";
+    fallback=player.staffTest==="female"?"👩‍🚀":"👨‍🚀";
+  } else if (player.npc) {
     const id = player.commanderId ?? player.id;
     const emperor = player.emperor || id===10;
     const name = emperor ? "./emperor.webp" : "./commander-"+String(id).padStart(2,"0")+".webp";
@@ -40,6 +43,7 @@ export default function PlayerAvatar({player={},size=38}) {
   }
   return <span aria-hidden="true" style={{width:size,height:size,flex:"0 0 "+size+"px",display:"inline-grid",
     placeItems:"center",verticalAlign:"middle",overflow:"hidden",borderRadius:"50%",fontSize:size*0.57,
+    border:player.staffTest?"2px solid #fa706b":undefined,boxSizing:"border-box",
     background:"radial-gradient(circle at 35% 30%,#718a9c,#263443 72%)"}}>
     <ImageOrFallback key={src || "fallback"} src={src} fallback={fallback} />
   </span>;

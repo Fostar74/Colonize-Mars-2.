@@ -659,16 +659,16 @@ function Map() {
       const abandoned=!!c.abandoned;
       ctx.save();
       const protectedUntil=Number(c.protected_until||c.protectedUntil||0);
-      if(protectedUntil>Date.now()){
+      if(c.staffTest||protectedUntil>Date.now()){
         ctx.fillStyle="rgba(135,225,255,0.20)";
         ctx.strokeStyle="rgba(194,246,255,0.95)";
         ctx.lineWidth=2;
         ctx.beginPath();ctx.arc(sx,sy,markerSize*.62,0,Math.PI*2);ctx.fill();ctx.stroke();
       }
       ctx.beginPath();ctx.arc(sx,sy,markerSize*.54,0,Math.PI*2);
-      ctx.fillStyle=isOwn?"rgba(22,92,79,.85)":"rgba(8,24,48,.8)";
+      ctx.fillStyle=c.staffTest?"#442832":isOwn?"rgba(22,92,79,.85)":"rgba(8,24,48,.8)";
       ctx.fill();
-      ctx.strokeStyle=isOwn?"#67ffd0":"#a8d8ff";
+      ctx.strokeStyle=c.staffTest?"#ff7770":isOwn?"#67ffd0":"#a8d8ff";
       ctx.lineWidth=isOwn?3:2;ctx.stroke();
       if(hqIcon){
         ctx.drawImage(hqIcon,sx-markerSize/2,sy-markerSize/2,markerSize,markerSize);
@@ -677,12 +677,18 @@ function Map() {
           ctx.beginPath();ctx.arc(sx,sy,markerSize*.54,0,Math.PI*2);ctx.fill();
         }
       }
-      ctx.font=isOwn?"bold 15px Arial":"14px Arial";
+      if(c.staffTest){
+        const plateWidth=Math.max(40,markerSize*.76),plateHeight=Math.max(13,markerSize*.23);
+        ctx.fillStyle="#8c292f";ctx.fillRect(sx-plateWidth/2,sy+markerSize*.40-plateHeight/2,plateWidth,plateHeight);
+        ctx.fillStyle="#fff5f0";ctx.font="bold "+Math.max(10,markerSize*.15)+"px Arial";ctx.textAlign="center";
+        ctx.fillText("ADMIN",sx,sy+markerSize*.40+plateHeight*.3);
+      }
+      ctx.font=isOwn||c.staffTest?"bold 15px Arial":"14px Arial";
       ctx.textAlign="center";
       ctx.lineWidth=3;ctx.strokeStyle="rgba(0,0,0,.9)";
       const name=`${isOwn?"★ ":""}${c.username} (${c.x}:${c.y})${abandoned?" · Необитаема":""}`;
       ctx.strokeText(name,sx,sy+markerSize*.8);
-      ctx.fillStyle=isOwn?"#aaffdb":"white";
+      ctx.fillStyle=c.staffTest?"#ff7770":isOwn?"#aaffdb":"white";
       ctx.fillText(name,sx,sy+markerSize*.8);
       ctx.restore();
     });
@@ -789,6 +795,7 @@ function Map() {
   const levelGapBlocked=selectedTarget?.type==="castle"&&ownBase&&hasPvpLevelGap(
     playerLevelFromXp(ownBase.player_xp),playerLevelFromXp(selectedTarget.player_xp),selectedTarget.abandoned);
   const targetIsOwn=selectedTarget?.type==="castle"&&selectedTarget.username===ownUsername;
+  const staffCombatBlocked=selectedTarget?.type==="castle"&&Boolean(selectedTarget.staffTest||ownBase?.staffTest);
   const sameAllianceTarget=selectedTarget?.type==="castle"&&ownBase?.alliance_id&&selectedTarget.alliance_id&&String(ownBase.alliance_id)===String(selectedTarget.alliance_id);
   // Reinforcements are available only to verified members of the same alliance.
   const canSupport=Boolean(sameAllianceTarget);
@@ -821,7 +828,7 @@ function Map() {
       } catch(err){setMarchNotice(err.message);} finally{setMarchLoading(false);}
   };
   const chooseAction = (type) => {
-    if (!selectedTarget) return;
+    if (!selectedTarget||(staffCombatBlocked&&(type==="Attack"||type==="Espionage"))) return;
     setMarchNotice("");
     setMarchDraft(null);
     setMarchHistoryOpen(false);
@@ -1443,7 +1450,10 @@ function Map() {
               {" · "}{t("Level", "Ниво")} {selectedTarget.level}{" · "}{selectedTarget.x}:{selectedTarget.y}</p>
             <p>{selectedTarget.emperor ? t("Inferno Overlord","Inferno Overlord") : t("Inferno Knight","Inferno Knight")} · {t("Level", "Ниво")} {selectedTarget.knightLevel}</p>
           </section>}
-          {selectedTarget?.type !== "orangeEmpire" && <p style={{color:"#c0d2e3"}}>{selectedTarget?.type==="alien"?t("Alien Stronghold · Level ","Извънземна крепост · Ниво ")+selectedTarget.level:selectedTarget?.type==="mothership"?t("Attack the Alien Command Ship · Global Event","Атака срещу командния кораб на извънземните · Глобално събитие"):selectedTarget?.type==="castle"?t("Player Base","База на играч")+" · "+selectedTarget.username:selectedTarget?.type==="mine"?({gold:t("Gold Mine","Златна мина"),iron:t("Iron Mine","Желязна мина"),water:t("Water Mine","Водна мина"),solar:t("Solar Mine","Соларна мина")}[selectedTarget.resource]||t("Resource Mine","Ресурсна мина")):selectedTarget?.type==="allianceMine"?localLabel("Alliance Mine"):localLabel("Open Sector")} {t("· Coordinates","· Координати")} {selectedTarget?.x}:{selectedTarget?.y}</p>}
+          {selectedTarget?.staffTest&&<section style={{display:"flex",alignItems:"center",gap:10,color:"#ff7770"}}>
+            <PlayerAvatar player={selectedTarget} size={44}/><strong>{selectedTarget.username} · ADMIN</strong>
+          </section>}
+          {selectedTarget?.type !== "orangeEmpire" && <p style={{color:selectedTarget?.staffTest?"#ff7770":"#c0d2e3"}}>{selectedTarget?.type==="alien"?t("Alien Stronghold · Level ","Извънземна крепост · Ниво ")+selectedTarget.level:selectedTarget?.type==="mothership"?t("Attack the Alien Command Ship · Global Event","Атака срещу командния кораб на извънземните · Глобално събитие"):selectedTarget?.type==="castle"?t("Player Base","База на играч")+" · "+selectedTarget.username:selectedTarget?.type==="mine"?({gold:t("Gold Mine","Златна мина"),iron:t("Iron Mine","Желязна мина"),water:t("Water Mine","Водна мина"),solar:t("Solar Mine","Соларна мина")}[selectedTarget.resource]||t("Resource Mine","Ресурсна мина")):selectedTarget?.type==="allianceMine"?localLabel("Alliance Mine"):localLabel("Open Sector")} {t("· Coordinates","· Координати")} {selectedTarget?.x}:{selectedTarget?.y}</p>}
           {selectedTarget?.type==="field"&&allianceMine?.canPlace&&!marchDraft&&<section>
             <label>{t("Mine resource","Ресурс на мината")}{" "}
               <select value={mineResource} onChange={event=>setMineResource(event.target.value)}>
@@ -1501,7 +1511,7 @@ function Map() {
                 const field=selectedTarget?.type==="field",own=targetIsOwn,alien=selectedTarget?.type==="alien";
                 const mothership=selectedTarget?.type==="mothership";
                 const shielded=(Number(selectedTarget?.protected_until||selectedTarget?.protectedUntil||0)>Date.now()||Number(selectedTarget?.beginner_protection_remaining_ms||0)>0);
-                const blocked=(shielded||levelGapBlocked)&&(type==="Attack"||type==="Espionage");
+                const blocked=(shielded||levelGapBlocked||staffCombatBlocked)&&(type==="Attack"||type==="Espionage");
                 const allowed=!blocked&&(type==="Attack"?(alien||mothership||(selectedTarget?.type==="castle"&&!own&&!sameAllianceTarget)): type==="Support"?!field&&!alien&&!own&&canSupport:
                   type==="Espionage"?!field&&!own:
                   type==="Patrol"?field:
@@ -1515,12 +1525,13 @@ function Map() {
                 </button>;
               })}
             </div>
-            {selectedTarget?.type==="castle"&&!targetIsOwn&&(Number(selectedTarget?.protected_until||selectedTarget?.protectedUntil||0)>Date.now()||Number(selectedTarget?.beginner_protection_remaining_ms||0)>0)&&<p role="status" style={{color:"#c4f4ff",background:"rgba(41,117,145,.35)",padding:10,borderRadius:7}}>{t("This player has active protection (beginner protection or Plasma Shield). Attacks are blocked until it expires.","Този играч има активна защита (начална или плазмен щит). Атаките са блокирани до изтичането ѝ.")}</p>}
+            {staffCombatBlocked&&<p role="status" style={{color:"#a9edff"}}>🛡 {t("Permanent staff test shield. Player attacks and espionage are blocked.","Постоянен администраторски щит. Атаките и шпионажът между играчи са блокирани.")}</p>}
+            {!staffCombatBlocked&&selectedTarget?.type==="castle"&&!targetIsOwn&&(Number(selectedTarget?.protected_until||selectedTarget?.protectedUntil||0)>Date.now()||Number(selectedTarget?.beginner_protection_remaining_ms||0)>0)&&<p role="status" style={{color:"#c4f4ff",background:"rgba(41,117,145,.35)",padding:10,borderRadius:7}}>{t("This player has active protection (beginner protection or Plasma Shield). Attacks are blocked until it expires.","Този играч има активна защита (начална или плазмен щит). Атаките са блокирани до изтичането ѝ.")}</p>}
             {selectedTarget?.type==="castle"&&!!selectedTarget.abandoned&&<p role="status" style={{color:"#d1d1d1"}}>{t("Abandoned base — inactive for 7+ days. The PvP level difference limit does not apply.","Необитаема база — неактивна от поне 7 дни. Ограничението за разлика в нивата не важи.")}</p>}
-            {levelGapBlocked&&<p role="status">{t("Attacks and espionage require a level difference of less than 6.","Атаката и шпионажът изискват разлика по-малка от 6 нива.")}</p>}
+            {!staffCombatBlocked&&levelGapBlocked&&<p role="status">{t("Attacks and espionage require a level difference of less than 6.","Атаката и шпионажът изискват разлика по-малка от 6 нива.")}</p>}
             {targetIsOwn && <p>{t("This is your own base. Choose another destination.","Това е твоята база. Избери друга цел.")}</p>}
-            {sameAllianceTarget&&<p role="status">{t("You cannot attack a member of your alliance.","Не можеш да атакуваш член на своя алианс.")}</p>}
-            {selectedTarget?.type==="castle"&&!targetIsOwn&&(campaign.tradeModuleLevel||0)<3 ? <p style={{fontSize:12,color:"#ffdc9c"}}>{t("Inter-base trade unlocks when your Cargo Depot reaches level 3.","Междубазовата търговия се отключва, когато Товарното депо достигне ниво 3.")}</p> : selectedTarget?.type==="alien" || selectedTarget?.type==="mothership" || (selectedTarget?.type==="castle"&&!targetIsOwn) ? <p style={{fontSize:12,color:"#b2c8d8"}}>{t("Select Attack to launch a combat mission.","Избери „Атака“, за да започнеш бойна мисия.")}</p> : <p style={{fontSize:12,color:"#b2c8d8"}}>{t("Unavailable mission types require their own gameplay systems. Select an available type to continue to troop selection from your only base.","Наличните мисии позволяват избор на войски от базата ти.")}</p>}
+            {!staffCombatBlocked&&sameAllianceTarget&&<p role="status">{t("You cannot attack a member of your alliance.","Не можеш да атакуваш член на своя алианс.")}</p>}
+            {selectedTarget?.type==="castle"&&!targetIsOwn&&(campaign.tradeModuleLevel||0)<3 ? <p style={{fontSize:12,color:"#ffdc9c"}}>{t("Inter-base trade unlocks when your Cargo Depot reaches level 3.","Междубазовата търговия се отключва, когато Товарното депо достигне ниво 3.")}</p> : selectedTarget?.type==="alien" || selectedTarget?.type==="mothership" || (selectedTarget?.type==="castle"&&!targetIsOwn&&!staffCombatBlocked) ? <p style={{fontSize:12,color:"#b2c8d8"}}>{t("Select Attack to launch a combat mission.","Избери „Атака“, за да започнеш бойна мисия.")}</p> : <p style={{fontSize:12,color:"#b2c8d8"}}>{t("Unavailable mission types require their own gameplay systems. Select an available type to continue to troop selection from your only base.","Наличните мисии позволяват избор на войски от базата ти.")}</p>}
           </div>}
           {marchLoading && <p>{t("Loading your army...","Зареждане на армията…")}</p>}
           {marchDraft && <div>
