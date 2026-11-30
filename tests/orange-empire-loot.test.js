@@ -6,6 +6,7 @@ const {join} = require("node:path");
 const {spawnSync} = require("node:child_process");
 const SQLite = require("better-sqlite3");
 const {calculateCargoCapacity} = require("../database/pvpLoot");
+const {commanderXpThresholds} = require("../src/shared/playerTargeting");
 
 const folder = mkdtempSync(join(tmpdir(),"orange-empire-loot-"));
 process.env.DATABASE_PATH = join(folder,"game.sqlite");
@@ -21,7 +22,7 @@ test("home-base loot observes PvP protection and cargo, then survives restart an
   const human = (name,army={}) => {
     const {userId,position} = game.createUser(name+"@example.test",name,"fixture");
     sql.prepare("UPDATE users SET created_at='2020-01-01' WHERE id=?").run(userId);
-    game.awardPlayerXp(userId,39000);
+    game.awardPlayerXp(userId,commanderXpThresholds.at(-1));
     game.runtime(userId);
     sql.prepare("UPDATE game_progress SET resources=? WHERE user_id=?").run(JSON.stringify(starting),userId);
     sql.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(army),userId);
