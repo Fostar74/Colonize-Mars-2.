@@ -168,6 +168,7 @@ const labelsBg = {
   "Invalid Orange Empire attack.": "Невалидна атака на Orange Empire.",
   "Invalid alien base level.": "Невалидно ниво на извънземната база.",
   "Invalid alliance role.": "Невалидна роля в алианса.",
+  "The battle changed. Review its current state.": "Битката се промени. Провери текущото ѝ състояние.",
   "Invalid battle action.": "Невалидно действие в битка.",
   "Invalid donation resource.": "Невалиден ресурс за дарение.",
   "Invalid equipment slot.": "Невалиден слот за екипировка.",
