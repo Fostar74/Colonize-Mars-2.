@@ -60,6 +60,10 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
   </div>;
   
   const [clock,setClock]=useState(Date.now);
+  useEffect(()=>{
+    const timer=window.setInterval(()=>setClock(Date.now()),1000);
+    return()=>window.clearInterval(timer);
+  },[]);
   const [sharing,setSharing]=useState(null);
   const [shareScope,setShareScope]=useState("alliance");
   const [recipientQuery,setRecipientQuery]=useState("");
