@@ -21,6 +21,12 @@ export function writePending(key, ids) {
 export default function usePlayerNotifications(api, userId) {
   const [notifications, setNotifications] = useState([]);
   const [allianceUnreadIds,setAllianceUnreadIds]=useState([]);
+  const [pendingAllianceApplications,setPendingAllianceApplications]=useState(0);
+  const applicationsRevision=useRef(0);
+  const applyPendingAllianceApplications=useCallback(count=>{
+    applicationsRevision.current++;
+    setPendingAllianceApplications(count);
+  },[]);
   const key = "colonize-mars-pending-notification-reads:" + userId;
   const pending = useRef(null);
   const hidden = useRef(new Set());
@@ -77,6 +83,7 @@ export default function usePlayerNotifications(api, userId) {
     const refresh = async () => {
       if (polling) return;
       polling = true;
+      const applicationsAtStart=applicationsRevision.current;
       for (const id of readPending(key)) pending.current.add(id);
       for (const id of pending.current) {
         hidden.current.add(id);
@@ -93,6 +100,9 @@ export default function usePlayerNotifications(api, userId) {
         const data = await response.json();
         if (!active) return;
         setAllianceUnreadIds(Array.isArray(data.allianceUnreadIds)?data.allianceUnreadIds:[]);
+        if(applicationsAtStart===applicationsRevision.current){
+          setPendingAllianceApplications(Number(data.pendingAllianceApplications)||0);
+        }
         const unique = new Map(data.notifications.map(item => [item.id, item]));
         setNotifications([...unique.values()].filter(item => !hidden.current.has(item.id)));
       } catch {
@@ -113,5 +123,5 @@ export default function usePlayerNotifications(api, userId) {
     };
   }, [acknowledge, endpoint, key, userId]);
 
-  return {notifications, dismiss, allianceUnreadIds};
+  return {notifications,dismiss,allianceUnreadIds,pendingAllianceApplications,applyPendingAllianceApplications};
 }

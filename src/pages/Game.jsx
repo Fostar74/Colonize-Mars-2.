@@ -12,7 +12,7 @@ import StructurePanel from "./StructurePanel";
 import BattleSimulator from "./BattleSimulator";
 import CyberKnightPanel from "./CyberKnightPanel";
 import Quests from "./Quests";
-import AlliancePanel from "./AlliancePanel";
+import AlliancePanel,{AllianceNavigation} from "./AlliancePanel";
 import Rankings from "./Rankings";
 import MessagePanel from "./MessagePanel";
 import PlayerTalents from "./PlayerTalents";
@@ -687,7 +687,8 @@ function Game() {
       window.removeEventListener("game-progress-updated",refresh);
     };
   },[api,notificationUserId,sideQuestEndpoint]);
-  const {notifications,dismiss:dismissNotification,allianceUnreadIds}=usePlayerNotifications(api,notificationUserId);
+  const {notifications,dismiss:dismissNotification,allianceUnreadIds,pendingAllianceApplications,
+    applyPendingAllianceApplications}=usePlayerNotifications(api,notificationUserId);
   const {unreadCount:allianceUnread,markDisplayed:markAllianceMessagesDisplayed}=useAllianceMessageReads(api,notificationUserId,allianceUnreadIds);
   const allianceBadge=showAlliance&&allianceTab==="messages"?0:allianceUnread;
   const openAlliance=(tab="members",target=null)=>{
@@ -1058,9 +1059,8 @@ function Game() {
           setShowHospital(true);
         }}>{t("Hospital","Болница")}{hospitalWoundedCount>0&&<span className="reports-badge">{hospitalWoundedCount}</span>}</button>
         <button onClick={() => navigate("/map")}>{t("Map","Карта")}</button>
-        <button className="messages-nav-button" onClick={()=>openAlliance(allianceUnread?"messages":"members")}>
-          {t("Alliance","Алианс")}{allianceBadge>0&&<span className="messages-badge">{allianceBadge}</span>}
-        </button>
+        <AllianceNavigation messageCount={allianceBadge} applicationCount={pendingAllianceApplications}
+          openAlliance={tab=>openAlliance(tab||(allianceUnread?"messages":"members"))}/>
         <button onClick={()=>setShowRankings(true)}>{t("Rankings","Класиране")}</button>
         <button className={messageNotifications.length?"messages-nav-button messages-unread":""} onClick={()=>setMessageRecipient("")}>{t("Messages","Съобщения")}{messageNotifications.length>0&&<span className="messages-badge">{messageNotifications.length}</span>}</button>
         <button className={reportBadge>0?"reports-nav-button reports-unread":""} onClick={openReports}>{t("Reports","Доклади")}{reportBadge>0&&<span className="reports-badge" title={t("Unread military and espionage reports","Непрочетени военни доклади и шпионажи")}>{reportBadge}</span>}{economyBadge>0&&<span className="reports-badge reports-badge-economy" title={t("Unread economic reports","Непрочетени икономически доклади")}>{economyBadge}</span>}</button>
@@ -1157,7 +1157,7 @@ function Game() {
 
       {showTalents&&<div className="popup"><div className="popup-header"><span>{t("COMMANDER PROTOCOLS","ПРОТОКОЛИ НА КОМАНДИРА")}</span><button className="close-button" onClick={()=>setShowTalents(false)}>X</button></div><div className="popup-content"><PlayerTalents/></div></div>}
       {showEvents&&<div className="popup" style={{zIndex:1004}}><div className="popup-header"><span>{t("EVENTS","СЪБИТИЯ")}</span><button className="close-button" onClick={()=>setShowEvents(false)}>X</button></div><div className="popup-content"><EventsPanel initialLabyrinth={openLabyrinthFromMission} onOpenInventory={()=>{setShowEvents(false);setShowInventory(true);}}/></div></div>}
-      {showAlliance&&<div className={allianceTab==="messages"?"popup":"popup alliance-command-popup"}><div className="popup-header"><span>{t("ALLIANCE","АЛИАНС")}</span><button className="close-button" onClick={()=>setShowAlliance(false)}>X</button></div><div className="popup-content"><AlliancePanel key={supportTarget?.id || "alliance"} supportTarget={supportTarget} playerAction={playerAction} tab={allianceTab} setTab={setAllianceTab} markMessagesDisplayed={markAllianceMessagesDisplayed}/></div></div>}
+      {showAlliance&&<div className={allianceTab==="messages"?"popup":"popup alliance-command-popup"}><div className="popup-header"><span>{t("ALLIANCE","АЛИАНС")}</span><button className="close-button" onClick={()=>setShowAlliance(false)}>X</button></div><div className="popup-content"><AlliancePanel key={supportTarget?.id || "alliance"} supportTarget={supportTarget} playerAction={playerAction} tab={allianceTab} setTab={setAllianceTab} markMessagesDisplayed={markAllianceMessagesDisplayed} onApplicationsResolved={applyPendingAllianceApplications}/></div></div>}
       {showRankings&&<div className="popup"><div className="popup-header"><span>{t("RANKINGS","КЛАСИРАНЕ")}</span><button className="close-button" onClick={()=>setShowRankings(false)}>X</button></div><div className="popup-content"><Rankings playerAction={playerAction}/></div></div>}
       {messageRecipient!==null&&<div className="popup" style={{zIndex:1002}}>
         <div className="popup-header"><span>{t("MESSAGES","СЪОБЩЕНИЯ")}</span><button className="close-button" onClick={()=>setMessageRecipient(null)}>X</button></div>

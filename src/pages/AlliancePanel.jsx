@@ -8,7 +8,7 @@ import AllianceResearch from "./AllianceResearch";
 import { useLanguage } from "../language";
 import LinkifiedText from "../shared/LinkifiedText";
 import "./AllianceVisual.css";
-import React,{useEffect,useState,useCallback} from "react";
+import React,{useEffect,useState,useCallback,useRef} from "react";
 const artPath=(name)=>process.env.PUBLIC_URL+"/alliance-art/"+name+".webp";
 const sectionArt={members:"members",applications:"applications",research:"research",market:"market",mine:"mine",reinforcements:"members"};
 const resources=["Gold","Iron","Water","Solar"];
@@ -28,7 +28,22 @@ function MarketArt({name,alt=""}){
 const api=(process.env.REACT_APP_API_URL||(window.location.hostname==="localhost"?"http://localhost:3001":window.location.origin)).replace(/\/$/,"");
 const getUserId=()=>sessionStorage.getItem("userId");
 const headers=()=>({"Content-Type":"application/json",Authorization:"Bearer "+sessionStorage.getItem("authToken")});
-export default function AlliancePanel({supportTarget,playerAction,tab,setTab,markMessagesDisplayed}){
+export function AllianceNavigation({messageCount,applicationCount,openAlliance}) {
+  const {locale,t}=useLanguage();
+  const count=applicationCount.toLocaleString(locale);
+  const applicationLabel=t("Pending membership applications","Чакащи кандидатури за членство")+" ("+count+")";
+  return <div className="alliance-navigation">
+    <button type="button" className="messages-nav-button" onClick={()=>openAlliance()}>
+      {t("Alliance","Алианс")}{messageCount>0&&<span className="messages-badge">{messageCount}</span>}
+    </button>
+    {applicationCount>0&&<button type="button" className="alliance-applications-button" title={applicationLabel}
+      aria-label={applicationLabel} onClick={()=>openAlliance("applications")}>
+      <span className="messages-badge">{count}</span>
+    </button>}
+  </div>;
+}
+
+export default function AlliancePanel({supportTarget,playerAction,tab,setTab,markMessagesDisplayed,onApplicationsResolved}){
   const {locale, t , label: localLabel} = useLanguage();
   const navigate=useNavigate();
  const playerName=player=>playerAction ? playerAction(player) : player.username;
@@ -49,10 +64,11 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
  const [loadError,setLoadError]=useState(""),[state,setState]=useState(null),[name,setName]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[description,setDescription]=useState("");
  const [exchangeFrom,setExchangeFrom]=useState("Gold"),[exchangeTo,setExchangeTo]=useState("Iron"),[exchangeAmount,setExchangeAmount]=useState("100");
  const [crystalKind,setCrystalKind]=useState("green"),[crystalAmount,setCrystalAmount]=useState("");
- const refresh=useCallback(async()=>{try{if(!getUserId()||!sessionStorage.getItem("authToken"))throw Error("Session missing. Please log in again.");const r=await fetch(api+"/alliance/"+encodeURIComponent(getUserId()),{headers:headers(),cache:"no-store"});const d=await r.json().catch(()=>null);if(!r.ok)throw Error((d&&d.message)||(r.status===401?"Session expired. Please log in again.":"Alliance unavailable (HTTP "+r.status+")."));setState(d);setLoadError("");}catch(e){setLoadError(e.message);}},[]);
+ const stateRevision=useRef(0);
+ const refresh=useCallback(async()=>{const revision=++stateRevision.current;try{if(!getUserId()||!sessionStorage.getItem("authToken"))throw Error("Session missing. Please log in again.");const r=await fetch(api+"/alliance/"+encodeURIComponent(getUserId()),{headers:headers(),cache:"no-store"});const d=await r.json().catch(()=>null);if(!r.ok)throw Error((d&&d.message)||(r.status===401?"Session expired. Please log in again.":"Alliance unavailable (HTTP "+r.status+")."));if(revision===stateRevision.current){setState(d);setLoadError("");}}catch(e){if(revision===stateRevision.current)setLoadError(e.message);}},[]);
  useEffect(()=>{refresh();const t=setInterval(refresh,10000);return()=>clearInterval(t);},[refresh]);
  useEffect(()=>{if(state?.alliance)setDescription(state.alliance.description||"");},[state?.alliance?.id,state?.alliance?.description]);
- const action=async(path,extra={})=>{setBusy(true);setMessage("");try{const r=await fetch(api+"/alliance/"+path,{method:"POST",headers:headers(),body:JSON.stringify({userId:getUserId(),...extra})});const d=await r.json();if(!r.ok)throw Error(d.message||"Action failed");setMessage(d.message||(path==="help"?"Construction accelerated! +1 wheel token.":path==="request-help"?"Alliance help requested.":path==="market/buy"?"Purchase added to your Inventory.":"Success!"));await refresh();}catch(e){setMessage(e.message);}finally{setBusy(false);}};
+ const action=async(path,extra={})=>{setBusy(true);setMessage("");try{const r=await fetch(api+"/alliance/"+path,{method:"POST",headers:headers(),body:JSON.stringify({userId:getUserId(),...extra})});const d=await r.json();if(!r.ok)throw Error(d.message||"Action failed");setMessage(d.message||(path==="help"?"Construction accelerated! +1 wheel token.":path==="request-help"?"Alliance help requested.":path==="market/buy"?"Purchase added to your Inventory.":"Success!"));if(path==="application"){stateRevision.current++;setState(d);setLoadError("");onApplicationsResolved?.(d.pendingAllianceApplications);}else await refresh();}catch(e){setMessage(e.message);}finally{setBusy(false);}};
  const recallAllArmies=async()=>{
    if(busy||!window.confirm(t("Recall all armies currently gathering at this alliance mine?","Да върнем ли всички армии, които добиват в тази алиансна мина?")))return;
    setBusy(true);
