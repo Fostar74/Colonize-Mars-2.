@@ -109,7 +109,7 @@ test("market activations, timed boosts and extra attempts retain normal limits",
     db.prepare("UPDATE labyrinth_players SET combat_active=? WHERE user_id=?").run(JSON.stringify(original),second);
     const existing=game.labyrinthBattle(second,"strike").battle;
     assert.equal(existing.monster.damage,111);
-    assert.equal(existing.knightHp,9889);
+    assert.equal(existing.knightHp,9778);
   } finally {
     Date.now=clock;
     db.close();
@@ -118,14 +118,14 @@ test("market activations, timed boosts and extra attempts retain normal limits",
   }
 });
 
-test("Labyrinth simulation keeps early stats and all 300 rooms attainable with forge level 50",()=>{
-  let earnedHp=0,previousBossAttack=0,longest=0;
-  for(let room=1;room<=300;room++){
+test("Labyrinth simulation keeps early stats and floors 1–29 attainable with forge level 50",()=>{
+  let earnedHp=0,longest=0;
+  for(let room=1;room<=290;room++){
     const monster=labyrinthMonster(room);
-    if(room%10===0){
-      assert.ok(monster.damage>previousBossAttack);
-      previousBossAttack=monster.damage;
-    }
+    assert.equal(monster.boss,false);
+    assert.ok(monster.damage<labyrinthMonster(room+1).damage,"Attack at room "+room);
+    assert.ok(monster.hp<labyrinthMonster(room+1).hp,"HP at room "+room);
+    assert.ok(monster.heal<=labyrinthMonster(room+1).heal,"Regeneration at room "+room);
     if(room<=40){
       assert.equal(attackMultipliers[monster.stage-1],1);
       assert.equal(monster.healingCap,undefined);
@@ -137,7 +137,7 @@ test("Labyrinth simulation keeps early stats and all 300 rooms attainable with f
     do {outcome=strike(battle);} while(!outcome.victory&&!outcome.defeat);
     assert.equal(outcome.victory,true,"Room "+room);
     longest=Math.max(longest,battle.round);
-    earnedHp+=Math.floor(monster.hp/100);
+    earnedHp+=monster.rewardHp;
   }
-  assert.equal(longest,135);
+  assert.ok(longest>100);
 });

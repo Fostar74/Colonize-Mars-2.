@@ -543,14 +543,14 @@ router.get("/events/:userId",requireSession,(req,res)=>{
 router.post("/events/labyrinth/battle",requireSession,(req,res)=>{
   try{
     const action=String(req.body.action||"status");
-    if(!["status","start","strike","attack","critical","regen"].includes(action))return res.status(400).json({message:"Invalid battle action."});
+    if(!["status","start","strike","attack","critical","regen","retreat"].includes(action))return res.status(400).json({message:"Invalid battle action."});
     const result=db.labyrinthBattle(Number(req.body.userId),action,{room:req.body.room});
     if(result.error)return res.status(400).json({message:result.error});
     res.json(result);
   }catch(error){console.error("Labyrinth combat:",error);res.status(500).json({message:"Labyrinth combat unavailable."});}
 });
 router.post("/events/labyrinth/mission",requireSession,(req,res)=>{
-  try{const result=db.runLabyrinthMission(Number(req.body.userId),{room:Number(req.body.room)});if(result.error)return res.status(400).json({message:result.error});res.json(result);}
+  try{const result=db.runLabyrinthMission(Number(req.body.userId),{room:Number(req.body.room),automaticId:req.body.automaticId});if(result.error)return res.status(400).json({message:result.error});res.json(result);}
   catch(error){console.error("Labyrinth mission:",error);res.status(500).json({message:"Labyrinth mission failed."});}
 });
 router.post("/events/labyrinth/move",requireSession,(req,res)=>{

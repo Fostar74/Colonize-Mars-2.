@@ -4,29 +4,57 @@ const attackMultipliers = [
   1.96,1.92,1.88,1.84,1.80,1.76,1.72,1.68,1.64,1.60,
   1.56,1.52,1.48,1.44,1.40,1.36,1.32,1.28,1.24,1.20,
 ];
-const roundLimit=Infinity;
 const COMBAT_VERSION=3;
 const BALANCE={knightHealMaxPercent:50,knightHealMinRatio:0.92,knightHealMaxRatio:0.99,monsterHealCapFromStage:6,monsterHealCapMultiplier:0.85,monsterHealSoftCapRatio:0.80};
 function knightHealSoftCapRatio(stage){return Math.min(0.99,0.92+(stage-1)*(0.07/24));}
 
+function originalAttack(stage,chamber){
+  const base=Math.round((65+chamber*17)*(stage===1?1:8*Math.pow(1.22,stage-2)));
+  return Math.round(base*attackMultipliers[stage-1]);
+}
+
 function labyrinthMonster(room,version=COMBAT_VERSION) {
   const stage=Math.max(1,Math.min(30,Math.ceil(room/10)));
   const chamber=((room-1)%10)+1;
-  const boss=chamber===10;
-  const hp=1000+(chamber-1)*500+(boss?4500:0)+(stage-1)*10000;
-  const baseDamage=Math.round((65+chamber*17)*(stage===1?1:8*Math.pow(1.22,stage-2)));
-  const damage=Math.round(baseDamage*attackMultipliers[stage-1]);
+  const boss=stage===30&&chamber===10;
+  const hp=1000+(chamber-1)*500+(stage-1)*10000+(boss?4500:0);
+  const originalDamage=originalAttack(stage,chamber);
+  // Preserve the opening attack of each floor and lower intermediate values
+  // only where the old curve would overshoot the next floor's opening attack.
+  const floorStart=originalAttack(stage,1);
+  const nextFloorStart=originalAttack(Math.min(30,stage+1),1);
+  const ceiling=floorStart+Math.floor((nextFloorStart-floorStart)*(chamber-1)/10);
+  const damage=stage===30?originalDamage:Math.min(originalDamage,ceiling);
+  const rewardHp=Math.floor((hp+(chamber===10&&!boss?4500:0))/100);
   const heal=stage<4?0:Math.min(15,2+Math.floor((stage-4)/3)*2+(boss?1:0));
   const names=["Spore Mutant","Xeno Stalker","Plasma Beast","Cave Reaper","Void Sentinel","Alien Warden","Abyss Predator","Crystal Devourer","Nightmare Guardian","Alien Overlord"];
   // Avoid a regeneration equilibrium that even level-50 equipment cannot overcome.
   // The reference kit deals 1,500 damage and halves both enemy HP and healing.
   const ref=2*Math.floor(1500-Math.ceil(hp/2)/135);
   const healingCap=version>=2?(stage>=6?Math.max(1,Math.floor(ref*0.85)):undefined):(stage>=10?ref:undefined);
-  return {room,stage,chamber,boss,name:names[chamber-1],hp,damage,heal,healingCap};
+  return {room,stage,chamber,boss,name:names[chamber===10&&!boss?7:chamber-1],hp,damage,heal,healingCap,rewardHp};
+}
+
+function adjustedMonsterHp(monster,knight){
+  return Math.max(1,Math.round(monster.hp*(1-(knight.enemyHpReduction||0)/100)));
+}
+
+function updateFormerBoss(active){
+  if(!active?.monster?.boss||active.room>=291)return active;
+  const monster=labyrinthMonster(active.room);
+  const monsterMaxHp=adjustedMonsterHp(monster,active.knight);
+  const monsterHp=active.monsterHp>0
+    ? Math.max(1,Math.min(monsterMaxHp,Math.ceil(active.monsterHp*monsterMaxHp/active.monsterMaxHp)))
+    : 0;
+  return {...active,monster,monsterMaxHp,monsterHp};
+}
+
+function counterattackPower(monster,knight){
+  return Math.max(1,Math.round(monster.damage*2*(1-(knight.enemyAttackReduction||0)/100)));
 }
 
 function createBattle(monster,knight,startedAt) {
-  const monsterMaxHp=Math.max(1,Math.round(monster.hp*(1-knight.enemyHpReduction/100)));
+  const monsterMaxHp=adjustedMonsterHp(monster,knight);
   return {room:monster.room,monster,knight,knightHp:knight.maxHp,monsterHp:monsterMaxHp,monsterMaxHp,round:0,log:[],startedAt,combatVersion:COMBAT_VERSION,criticalUsed:false,regenUsed:false};
 }
 
@@ -37,19 +65,23 @@ function strikeV1(active) {
   active.monsterHp=Math.max(0,active.monsterHp-damage);
   active.log.push({round:active.round,actor:"knight",damage,knightHp:active.knightHp,monsterHp:active.monsterHp});
   if(active.monsterHp>0){
-    const monsterDamage=Math.max(1,Math.round(monster.damage*2*(1-knight.enemyAttackReduction/100)));
-    active.knightHp=Math.max(0,active.knightHp-monsterDamage);
-    if(active.knightHp>0&&knight.healing>0)
-      active.knightHp=Math.min(knight.maxHp,active.knightHp+Math.floor((knight.maxHp-active.knightHp)*knight.healing/100));
-    active.log.push({round:active.round,actor:"monster",damage:monsterDamage,knightHp:active.knightHp,monsterHp:active.monsterHp});
+    const monsterDamage=Math.min(active.knightHp,counterattackPower(monster,knight));
+    active.knightHp-=monsterDamage;
+    const knightRegen=active.knightHp>0&&knight.healing>0
+      ? Math.floor((knight.maxHp-active.knightHp)*knight.healing/100) : 0;
+    active.knightHp+=knightRegen;
+    let monsterRegen=0;
     if(active.knightHp>0&&monster.heal>0){
       const missing=active.monsterMaxHp-active.monsterHp;
-      const mitigation=1-knight.enemyHealingReduction/100;
+      const mitigation=1-(knight.enemyHealingReduction||0)/100;
       const healing=monster.healingCap==null
         ? Math.floor(missing*Math.max(0,monster.heal*mitigation)/100)
         : Math.floor(Math.min(missing*monster.heal/100,monster.healingCap)*mitigation);
-      active.monsterHp=Math.min(active.monsterMaxHp,active.monsterHp+Math.max(0,healing));
+      // Older snapshots can otherwise heal an entire strike indefinitely.
+      monsterRegen=Math.max(0,Math.min(healing,Math.floor(damage*BALANCE.monsterHealSoftCapRatio),missing));
+      active.monsterHp+=monsterRegen;
     }
+    active.log.push({round:active.round,actor:"monster",damage:monsterDamage,regen:monsterRegen,knightRegen,knightHp:active.knightHp,monsterHp:active.monsterHp});
   }
   return {victory:active.monsterHp<=0,defeat:active.knightHp<=0};
 }
@@ -61,7 +93,7 @@ function strikeV2(active){
   active.monsterHp-=damage;
   active.log.push({round:active.round,actor:"knight",damage,regen:0,knightHp:active.knightHp,monsterHp:active.monsterHp});
   if(active.monsterHp<=0)return {victory:true,defeat:false};
-  const incoming=Math.max(1,Math.round(monster.damage*2*(1-(knight.enemyAttackReduction||0)/100)));
+  const incoming=counterattackPower(monster,knight);
   const monsterDamage=Math.min(active.knightHp,incoming);
   active.knightHp-=monsterDamage;
   let knightRegen=0,monsterRegen=0;
@@ -86,7 +118,7 @@ function strikeV3(active,action="attack"){
   else{if(action==="critical")active.criticalUsed=true;damage=Math.min(active.monsterHp,Math.max(1,Math.round(knight.attack*(action==="critical"?2:1))));active.monsterHp-=damage;}
   active.log.push({round:active.round,actor:"knight",action,damage,heal,regen:0,knightHp:active.knightHp,monsterHp:active.monsterHp});
   if(active.monsterHp<=0)return {victory:true,defeat:false};
-  const incoming=Math.max(1,Math.round(monster.damage*2*(1-(knight.enemyAttackReduction||0)/100)));
+  const incoming=counterattackPower(monster,knight);
   const monsterDamage=Math.min(active.knightHp,incoming);
   active.knightHp-=monsterDamage;
   let knightRegen=0,monsterRegen=0;
@@ -100,5 +132,10 @@ function strikeV3(active,action="attack"){
   active.log.push({round:active.round,actor:"monster",damage:monsterDamage,regen:monsterRegen,knightRegen,knightHp:active.knightHp,monsterHp:active.monsterHp});
   return {victory:false,defeat:active.knightHp<=0};
 }
-function strike(active,action="attack"){if(active.combatVersion===3)return strikeV3(active,action);if(action!=="attack")return {error:"Special abilities require a new battle."};return active.combatVersion===2?strikeV2(active):strikeV1(active);}
-module.exports={attackMultipliers,roundLimit,COMBAT_VERSION,BALANCE,knightHealSoftCapRatio,labyrinthMonster,createBattle,strike,strikeV1,strikeV2,strikeV3};
+function strike(active,action="attack"){
+  if(active.monsterHp<=0||active.knightHp<=0)return {victory:active.monsterHp<=0,defeat:active.knightHp<=0};
+  if(active.combatVersion===3)return strikeV3(active,action);
+  if(action!=="attack")return {error:"Special abilities require a new battle."};
+  return active.combatVersion===2?strikeV2(active):strikeV1(active);
+}
+module.exports={attackMultipliers,COMBAT_VERSION,BALANCE,knightHealSoftCapRatio,labyrinthMonster,createBattle,updateFormerBoss,counterattackPower,strike,strikeV1,strikeV2,strikeV3};

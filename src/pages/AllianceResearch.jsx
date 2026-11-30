@@ -49,7 +49,7 @@ export default function AllianceResearch({ economy, role, busy, start }) {
           const previous = rows[index - 1];
           const offset = parent ? previous.indexOf(parent) - (previous.length - 1) / 2 - column + (entries.length - 1) / 2 : 0;
           const angle = Math.atan(offset * 11.75 / 2);
-          return <article className="alliance-research-node" key={kind} style={parent ? { "--parent-angle": `${-angle}rad` } : undefined}>
+          return <article className="alliance-research-node" key={kind} style={parent ? { "--parent-angle": `${-angle}rad`, "--parent-offset": -offset } : undefined}>
             <h4><span aria-hidden="true">{branch === "attack" ? "⚔" : branch === "health" ? "🛡" : "⚙"} </span>{title(entry)}</h4>
             {entry.unit ? ["attack", "health"].map(stat => {
               const statLevel = bonuses[research.combatKey(stat, entry.unit)] || 0;
