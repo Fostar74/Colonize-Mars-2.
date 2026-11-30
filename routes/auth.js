@@ -57,13 +57,13 @@ function requireAuthenticatedPlayer(req, res, next) {
   if (!session) return res.status(401).json({ message: "Please log in again." });
   const requestedId = req.params.userId ?? req.body?.userId;
   if (String(requestedId) !== String(session.userId)) return res.status(403).json({ message: "Access denied." });
+  db.markPlayerActive(session.userId);
   next();
 }
 
 function requireSession(req, res, next) {
   requireAuthenticatedPlayer(req, res, () => {
     db.advanceCampaignTimeline();
-    db.markPlayerActive(Number(req.params.userId ?? req.body?.userId));
     next();
   });
 }

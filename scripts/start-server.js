@@ -58,7 +58,8 @@ async function start() {
   }
 
   // Render mounts /var/data at service startup. Do not import server.js, which initializes and migrates SQLite, before verification.
-  try{await runBackup("predeploy");}
+  let startupBackup;
+  try{startupBackup=await runBackup("predeploy");}
   catch(error){
     console.error("Startup blocked before SQLite migrations because the predeploy backup failed");
     await notify();
@@ -67,7 +68,7 @@ async function start() {
   require("../server");
   if(process.env.RENDER==="true"){
     const {startUntouchedAccountCleanup}=require("./untouched-account-cleanup");
-    startUntouchedAccountCleanup({databasePath:process.env.DATABASE_PATH||"/var/data/colonize_mars.db",backup:runBackup});
+    startUntouchedAccountCleanup({databasePath:process.env.DATABASE_PATH||"/var/data/colonize_mars.db",backup:runBackup,startupBackup});
   }
 
   let running=false;

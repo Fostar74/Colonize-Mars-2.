@@ -1,3 +1,4 @@
+const {initializeAccountCleanup}=require("./untouchedAccounts");
 const {campaignFormation}=require("../src/shared/campaignArmy");
 const {gamingUsername,usernameMessage,emailUsername,legacyAliasId,legacyAlias}=require("../src/shared/playerUsername");
 const invasionBattle = require("./invasionBattle");
@@ -172,6 +173,7 @@ function initializeDatabase() {
     db.exec("CREATE TABLE IF NOT EXISTS player_activity (user_id INTEGER PRIMARY KEY REFERENCES users(id), last_seen_at INTEGER NOT NULL)");
     if(!db.prepare("PRAGMA table_info(player_activity)").all().some(column=>column.name==="last_login_at"))
       db.exec("ALTER TABLE player_activity ADD COLUMN last_login_at INTEGER");
+    initializeAccountCleanup(db);
 
     db.exec("CREATE TABLE IF NOT EXISTS beginner_protection_forfeits (user_id INTEGER PRIMARY KEY REFERENCES users(id), forfeited_at INTEGER NOT NULL)");
     db.exec("CREATE TABLE IF NOT EXISTS player_profiles (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, avatar_id TEXT NOT NULL DEFAULT 'pilot-m')");
@@ -461,7 +463,7 @@ function initializeDatabase() {
     if (!db.prepare("PRAGMA table_info(alliance_help)").all().some(c=>c.name==="job_key")) db.exec("ALTER TABLE alliance_help ADD COLUMN job_key TEXT");
     db.exec("CREATE TABLE IF NOT EXISTS alliance_help_clicks (request_id INTEGER NOT NULL REFERENCES alliance_help(id), helper_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(request_id,helper_id))");
     const missingTradeMessages=db.prepare(`SELECT t.id,t.sender_id,t.recipient_id,t.resources,t.traded_at,s.username AS sender_name
-      FROM interbase_trades t JOIN users s ON s.id=t.sender_id
+      FROM interbase_trades t JOIN player_history_names s ON s.id=t.sender_id
       LEFT JOIN trade_message_notifications n ON n.trade_id=t.id WHERE n.trade_id IS NULL ORDER BY t.id`).all();
     for(const trade of missingTradeMessages){
       writeTradeNotification(trade.id,trade.sender_id,trade.recipient_id,trade.sender_name,JSON.parse(trade.resources),trade.traded_at);
@@ -556,15 +558,15 @@ class DatabaseManager {
       `),
 
       findByEmail: db.prepare(`
-        SELECT * FROM users WHERE email = ? COLLATE NOCASE ORDER BY (email = ?) DESC, id
+        SELECT * FROM users WHERE email = ? COLLATE NOCASE AND id NOT IN (SELECT user_id FROM retired_accounts) ORDER BY (email = ?) DESC, id
       `),
 
       findByUsername: db.prepare(`
-        SELECT * FROM users WHERE username = ? COLLATE NOCASE
+        SELECT * FROM users WHERE username = ? COLLATE NOCASE AND id NOT IN (SELECT user_id FROM retired_accounts)
       `),
 
       findById: db.prepare(`
-        SELECT * FROM users WHERE id = ?
+        SELECT * FROM users WHERE id = ? AND id NOT IN (SELECT user_id FROM retired_accounts)
       `),
     };
 
@@ -688,6 +690,7 @@ class DatabaseManager {
         (user_id, castle_data, resources, structures) VALUES (?, ?, ?, ?)`)
         .run(userId, JSON.stringify({ username, ...position }),
           JSON.stringify({ Gold: 10000, Iron: 10000, Water: 10000, Solar: 10000 }), JSON.stringify({}));
+      this.markPlayerActive(userId);
       return { success: true, userId, position };
     }).immediate();
   }
@@ -708,7 +711,8 @@ class DatabaseManager {
     return db.transaction(()=>{
       db.prepare("DELETE FROM login_sessions WHERE expires_at<=?").run(now);
       return db.prepare(`INSERT INTO login_sessions(token_hash,user_id,expires_at)
-        SELECT ?,id,? FROM users WHERE id=? AND password=COALESCE(?,password)`)
+        SELECT ?,id,? FROM users WHERE id=? AND password=COALESCE(?,password)
+        AND id NOT IN (SELECT user_id FROM retired_accounts)`)
         .run(tokenHash,expiresAt,userId,verifiedPasswordHash ?? null).changes === 1;
     })();
   }
@@ -1468,7 +1472,7 @@ class DatabaseManager {
   searchReportRecipients(userId,query){
     const term=String(query||"").trim();
     if(term.length<3||term.length>32)return [];
-    const rows=db.prepare("SELECT id,username FROM users WHERE id<>? ORDER BY username").all(userId);
+    const rows=db.prepare("SELECT id,username FROM users WHERE id<>? AND id NOT IN (SELECT user_id FROM retired_accounts) ORDER BY username").all(userId);
     const search=term.toLowerCase();
     return rows.map(row=>emailUsername(row.username)?{...row,username:legacyAlias(row.id)}:row)
       .filter(row=>row.username.toLowerCase().includes(search)).slice(0,15);
@@ -1488,7 +1492,7 @@ class DatabaseManager {
         if(!row)return {error:"Battle report not found."};
         const result=JSON.parse(row.result||"{}"),data=JSON.parse(row.army||"{}");
         attachment={type:"player",id:row.id};
-        const names=db.prepare("SELECT id,username FROM users WHERE id IN (?,?)").all(row.attacker_id,row.defender_id);
+        const names=db.prepare("SELECT id,username FROM player_history_names WHERE id IN (?,?)").all(row.attacker_id,row.defender_id);
         const name=id=>names.find(x=>x.id===id)?.username||"Unknown";
         body="⚔️ Battle report / Боен доклад #"+row.id+"\n"+name(row.attacker_id)+" → "+name(row.defender_id)+" ("+(data.target?.x??"?")+":"+(data.target?.y??"?")+")\n"+(result.victory?"Victory / Победа":"Defeat / Поражение")+" · Rounds / Рундове: "+(result.rounds??0)+"\nAttackers / Нападатели: "+formatArmy(data.units)+"\nAttacker survivors / Оцелели нападатели: "+formatArmy(result.survivors)+"\nDefender survivors / Оцелели защитници: "+formatArmy(result.defenderSurvivors)+"\nLoot / Плячка: "+Object.entries(result.loot||{}).map(([k,v])=>k+": "+v).join(", ");
         for(const round of result.report||[])for(const side of ["attacker","defender"]){
@@ -1562,7 +1566,7 @@ class DatabaseManager {
       const messages=db.prepare(`SELECT m.id,m.body,m.battle_report_type IS NOT NULL AS hasBattleReport,m.sent_at AS sentAt,m.sender_id AS senderId,
         sender.username AS sender,m.message_type AS messageType,p.avatar_id AS senderAvatarId,avatar.version AS senderAvatarVersion,
         CASE WHEN receipt.read_at IS NULL THEN receipt.id END AS unreadId
-        FROM player_messages m JOIN users sender ON sender.id=m.sender_id
+        FROM player_messages m JOIN player_history_names sender ON sender.id=m.sender_id
         LEFT JOIN player_profiles p ON p.user_id=m.sender_id LEFT JOIN player_avatar_images avatar ON avatar.user_id=m.sender_id
         LEFT JOIN alliance_message_receipts receipt ON receipt.message_id=m.id AND receipt.recipient_id=@userId
         WHERE m.alliance_id=@allianceId AND m.recipient_id IS NULL AND (
@@ -1577,7 +1581,7 @@ class DatabaseManager {
       CASE WHEN m.message_type='system' THEN 'Game System' ELSE sender.username END AS sender,recipient.username AS recipient,
       sp.avatar_id AS senderAvatarId,sa.version AS senderAvatarVersion,
       rp.avatar_id AS recipientAvatarId,ra.version AS recipientAvatarVersion FROM player_messages m
-      JOIN users sender ON sender.id=m.sender_id LEFT JOIN users recipient ON recipient.id=m.recipient_id
+      JOIN player_history_names sender ON sender.id=m.sender_id LEFT JOIN player_history_names recipient ON recipient.id=m.recipient_id
       LEFT JOIN player_profiles sp ON sp.user_id=m.sender_id LEFT JOIN player_avatar_images sa ON sa.user_id=m.sender_id
       LEFT JOIN player_profiles rp ON rp.user_id=m.recipient_id LEFT JOIN player_avatar_images ra ON ra.user_id=m.recipient_id
       WHERE ${filter} ORDER BY m.id DESC LIMIT 50`).all(...params);
@@ -1645,11 +1649,11 @@ class DatabaseManager {
 
   rankings(userId){
     const earthWinner = earthChapter.winner(db);
-    const players=db.prepare("SELECT u.id,u.username,COALESCE(a.name,'') AS alliance,COALESCE(r.xp,0) AS points,COALESCE(p.avatar_id,'pilot-m') AS avatarId,avatar.version AS avatarVersion FROM users u LEFT JOIN alliance_members m ON m.user_id=u.id LEFT JOIN alliances a ON a.id=m.alliance_id LEFT JOIN player_talents r ON r.user_id=u.id LEFT JOIN player_profiles p ON p.user_id=u.id LEFT JOIN player_avatar_images avatar ON avatar.user_id=u.id ORDER BY points DESC,u.username COLLATE NOCASE").all();
+    const players=db.prepare("SELECT u.id,u.username,COALESCE(a.name,'') AS alliance,COALESCE(r.xp,0) AS points,COALESCE(p.avatar_id,'pilot-m') AS avatarId,avatar.version AS avatarVersion FROM users u LEFT JOIN alliance_members m ON m.user_id=u.id LEFT JOIN alliances a ON a.id=m.alliance_id LEFT JOIN player_talents r ON r.user_id=u.id LEFT JOIN player_profiles p ON p.user_id=u.id LEFT JOIN player_avatar_images avatar ON avatar.user_id=u.id WHERE u.id NOT IN (SELECT user_id FROM retired_accounts) ORDER BY points DESC,u.username COLLATE NOCASE").all();
     const alliances=db.prepare("SELECT a.id,a.name,a.description,u.username AS leader,COUNT(m.user_id) AS memberCount,COALESCE(SUM(r.xp),0) AS points FROM alliances a JOIN users u ON u.id=a.leader_id LEFT JOIN alliance_members m ON m.alliance_id=a.id LEFT JOIN player_talents r ON r.user_id=m.user_id GROUP BY a.id ORDER BY points DESC,memberCount DESC,a.name COLLATE NOCASE").all();
     const member=db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
     const pending=new Set(db.prepare("SELECT alliance_id FROM alliance_applications WHERE user_id=?").all(userId).map(a=>a.alliance_id));
-    const cyberKnights=db.prepare("SELECT u.id,u.username,COALESCE(ar.knight_level,1) AS knightLevel,COALESCE(ar.prestige,0) AS prestige,p.avatar_id AS avatarId,avatar.version AS avatarVersion FROM users u LEFT JOIN alien_rewards ar ON ar.user_id=u.id LEFT JOIN player_profiles p ON p.user_id=u.id LEFT JOIN player_avatar_images avatar ON avatar.user_id=u.id ORDER BY knightLevel DESC,prestige DESC,u.username COLLATE NOCASE").all();
+    const cyberKnights=db.prepare("SELECT u.id,u.username,COALESCE(ar.knight_level,1) AS knightLevel,COALESCE(ar.prestige,0) AS prestige,p.avatar_id AS avatarId,avatar.version AS avatarVersion FROM users u LEFT JOIN alien_rewards ar ON ar.user_id=u.id LEFT JOIN player_profiles p ON p.user_id=u.id LEFT JOIN player_avatar_images avatar ON avatar.user_id=u.id WHERE u.id NOT IN (SELECT user_id FROM retired_accounts) ORDER BY knightLevel DESC,prestige DESC,u.username COLLATE NOCASE").all();
     for(const row of players)row.commanderLevel=this.playerLevel(row.points);
     for(const row of [...players,...cyberKnights]) if(row.id===earthWinner?.userId) row.earthDefender=true;
     if(process.env.ORANGE_EMPIRE_ENABLED==="true"){
@@ -2740,8 +2744,8 @@ class DatabaseManager {
   getPlayerMissions(userId,limit=20) {
     return db.prepare(`SELECT m.*,a.username AS attacker_name,d.username AS defender_name
       FROM player_missions m
-      JOIN users a ON a.id=m.attacker_id
-      JOIN users d ON d.id=m.defender_id
+      JOIN player_history_names a ON a.id=m.attacker_id
+      JOIN player_history_names d ON d.id=m.defender_id
       WHERE (m.attacker_id=@userId OR m.defender_id=@userId) AND (
         (m.attacker_id=@userId AND m.returned_at IS NULL)
         OR (m.defender_id=@userId AND m.resolved_at IS NULL)
@@ -3164,7 +3168,7 @@ class DatabaseManager {
     const event=db.prepare("SELECT * FROM mothership_events WHERE id=?").get(eventId);
     if(!event||event.rewards_distributed||Date.now()<event.ends_at)return;
     if(db.prepare("SELECT 1 FROM mothership_attacks WHERE event_id=? AND resolved_at IS NULL LIMIT 1").get(eventId))return;
-    const rankings=db.prepare("SELECT a.user_id,u.username,SUM(a.damage) AS damage,COUNT(*) AS attacks FROM mothership_attacks a JOIN users u ON u.id=a.user_id WHERE a.event_id=? GROUP BY a.user_id ORDER BY damage DESC,MIN(a.launched_at),a.user_id").all(eventId);
+    const rankings=db.prepare("SELECT a.user_id,u.username,SUM(a.damage) AS damage,COUNT(*) AS attacks FROM mothership_attacks a JOIN player_history_names u ON u.id=a.user_id WHERE a.event_id=? GROUP BY a.user_id ORDER BY damage DESC,MIN(a.launched_at),a.user_id").all(eventId);
     const participants=db.prepare("SELECT DISTINCT user_id FROM mothership_attacks WHERE event_id=?").all(eventId);
     for(const {user_id} of participants){
       const current=this.syncGame(user_id);if(!current)continue;
@@ -3200,7 +3204,7 @@ class DatabaseManager {
     const leaderboard=rankings.length?rankings.map((row,index)=>`${index+1}. ${row.username} — ${Number(row.damage||0).toLocaleString()} damage · ${row.attacks} attacks / ${index+1}. ${row.username} — ${Number(row.damage||0).toLocaleString()} щети · ${row.attacks} атаки`).join("\n"):"No attacks were recorded. / Няма отчетени атаки.";
     const insertMessage=db.prepare("INSERT INTO player_messages(sender_id,recipient_id,alliance_id,body,sent_at,message_type) VALUES (?,?,NULL,?,?, 'system')");
     const notify=db.prepare("INSERT INTO player_notifications(recipient_id,kind,alliance_name,created_at) VALUES (?, 'game_message', '', ?)");
-    for(const {id:userId} of db.prepare("SELECT id FROM users").all()){
+    for(const {id:userId} of db.prepare("SELECT id FROM users WHERE id NOT IN (SELECT user_id FROM retired_accounts)").all()){
       const rank=rankings.findIndex(row=>row.user_id===userId)+1;
       const personal=rank?`Your rank: ${rank}. / Твоето място: ${rank}.`:"You did not participate. / Не участва.",
         winnerReward=rank>0&&rank<=10?"Green crystal ×1, 3 random Rare Cyber Knight equipment pieces with 3 bonuses each, +20 Cyber Knight missions. / Зелен кристал ×1, 3 случайни редки предмета за Киберрицаря с по 3 бонуса и +20 мисии на Киберрицаря.":"",
@@ -3422,7 +3426,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const displaySeason=test?(test.run?.week_start??novaInvasionTestStart):window.startsAt;
     const myRun=test?test.run:alliance?db.prepare("SELECT id,status FROM saturday_invasion_runs WHERE week_start=? AND alliance_id=?").get(window.startsAt,alliance.id):null;
     const alliances=db.prepare("SELECT a.id,a.name,r.status,COALESCE(SUM(m.score),0) AS score,COUNT(DISTINCT m.user_id) AS participants,SUM(CASE WHEN m.eliminated=1 THEN 1 ELSE 0 END) AS eliminated FROM saturday_invasion_runs r JOIN alliances a ON a.id=r.alliance_id LEFT JOIN saturday_invasion_members m ON m.run_id=r.id WHERE r.week_start=? GROUP BY a.id,r.status ORDER BY score DESC,a.name COLLATE NOCASE").all(displaySeason).map((row,index)=>({...row,rank:index+1}));
-    const players=db.prepare("SELECT u.id AS userId,u.username,m.score,m.waves,m.eliminated,m.defeats,m.support_only AS supportOnly,m.next_attack_at AS nextAttackAt,json_remove(m.last_battle,'$.report','$.owners','$.knights') AS lastBattleJson,r.status AS runStatus,r.alliance_id,a.name AS alliance FROM saturday_invasion_members m JOIN users u ON u.id=m.user_id JOIN saturday_invasion_runs r ON r.id=m.run_id JOIN alliances a ON a.id=r.alliance_id WHERE r.week_start=? ORDER BY m.score DESC,u.username COLLATE NOCASE").all(displaySeason).map((row,index)=>({...row,lastBattle:row.lastBattleJson?JSON.parse(row.lastBattleJson):null,rank:index+1}));
+    const players=db.prepare("SELECT u.id AS userId,u.username,m.score,m.waves,m.eliminated,m.defeats,m.support_only AS supportOnly,m.next_attack_at AS nextAttackAt,json_remove(m.last_battle,'$.report','$.owners','$.knights') AS lastBattleJson,r.status AS runStatus,r.alliance_id,a.name AS alliance FROM saturday_invasion_members m JOIN player_history_names u ON u.id=m.user_id JOIN saturday_invasion_runs r ON r.id=m.run_id JOIN alliances a ON a.id=r.alliance_id WHERE r.week_start=? ORDER BY m.score DESC,u.username COLLATE NOCASE").all(displaySeason).map((row,index)=>({...row,lastBattle:row.lastBattleJson?JSON.parse(row.lastBattleJson):null,rank:index+1}));
     if(myRun){
       const points=db.prepare(`SELECT CAST(json_extract(owner.value,'$.userId') AS INTEGER) AS userId,
         report.wave,SUM(CAST(json_extract(owner.value,'$.points') AS INTEGER)) AS points
@@ -3484,8 +3488,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const event=db.prepare("SELECT * FROM mothership_events WHERE week_start=?").get(weekStart);
     this.resolveMothershipAttacks(event.id);
     this.settleMothershipRewards(event.id);
-    const attacks=db.prepare("SELECT a.id,a.user_id,u.username,a.origin_x,a.origin_y,a.launched_at,a.arrives_at,a.resolved_at,a.damage,a.xp FROM mothership_attacks a JOIN users u ON u.id=a.user_id WHERE a.event_id=? ORDER BY a.id").all(event.id);
-    const rankings=db.prepare("SELECT a.user_id,u.username,SUM(a.damage) AS damage,COUNT(*) AS attacks FROM mothership_attacks a JOIN users u ON u.id=a.user_id WHERE a.event_id=? GROUP BY a.user_id ORDER BY damage DESC,MIN(a.launched_at),a.user_id LIMIT 10").all(event.id);
+    const attacks=db.prepare("SELECT a.id,a.user_id,u.username,a.origin_x,a.origin_y,a.launched_at,a.arrives_at,a.resolved_at,a.damage,a.xp FROM mothership_attacks a JOIN player_history_names u ON u.id=a.user_id WHERE a.event_id=? ORDER BY a.id").all(event.id);
+    const rankings=db.prepare("SELECT a.user_id,u.username,SUM(a.damage) AS damage,COUNT(*) AS attacks FROM mothership_attacks a JOIN player_history_names u ON u.id=a.user_id WHERE a.event_id=? GROUP BY a.user_id ORDER BY damage DESC,MIN(a.launched_at),a.user_id LIMIT 10").all(event.id);
     const myLaunches=db.prepare("SELECT id,army,formation FROM mothership_attacks WHERE user_id=? AND event_id=? AND resolved_at IS NULL").all(userId,event.id);
     for(const launch of myLaunches){
       const attack=attacks.find(row=>row.id===launch.id);
@@ -4980,7 +4984,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
 
   getAllUsers() {
     try {
-      return db.prepare("SELECT * FROM users ORDER BY id").all();
+      return db.prepare("SELECT * FROM users WHERE id NOT IN (SELECT user_id FROM retired_accounts) ORDER BY id").all();
     } catch (error) {
       throw error;
     }
@@ -5012,7 +5016,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
 
   getUserCount() {
     try {
-      const result = db.prepare("SELECT COUNT(*) as count FROM users").get();
+      const result = db.prepare("SELECT COUNT(*) as count FROM users WHERE id NOT IN (SELECT user_id FROM retired_accounts)").get();
       return result.count;
     } catch (error) {
       throw error;
