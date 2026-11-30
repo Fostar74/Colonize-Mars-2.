@@ -667,6 +667,7 @@ const labelsBg = {
   "Plasma Shield activated for 24 hours.": "Плазменият щит е активиран за 24 часа.",
   "Army Attack boost activated for 1 hour.": "Бонусът към атаката на армията е активен за 1 час.",
   "Army Health boost activated for 1 hour.": "Бонусът към живота на армията е активен за 1 час.",
+  "Invalid activation request.": "Невалидна заявка за активиране.",
   "Enter a valid item quantity.": "Въведи валиден брой предмети.",
   "Invalid mobilization request.": "Невалидна заявка за мобилизация.",
   "This side quest reward is unavailable.": "Наградата от тази странична мисия не е достъпна.",
