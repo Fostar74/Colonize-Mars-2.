@@ -144,6 +144,60 @@ test("logins repair missing records, preserve progress, and survive a restart",a
   }
 });
 
+
+test("attack population cap applies with and without Cyber Knight before troops are reserved",()=>{
+  const game=new Game(), sql=new SQLite(process.env.DATABASE_PATH);
+  try{
+    const attacker=game.createUser("cap-attacker@example.test","CapAttacker","fixture");
+    const defender=game.createUser("cap-defender@example.test","CapDefender","fixture");
+    const id=attacker.userId;
+    sql.prepare("UPDATE users SET created_at=datetime('now','-9 days') WHERE id IN (?,?)").run(id,defender.userId);
+    const setArmy=sql.prepare("UPDATE game_runtime SET army=? WHERE user_id=?");
+    const getArmy=()=>JSON.parse(sql.prepare("SELECT army FROM game_runtime WHERE user_id=?").get(id).army);
+    const marches=()=>sql.prepare("SELECT COUNT(*) AS n FROM player_missions WHERE attacker_id=?").get(id).n;
+    const target={...defender.position,username:"CapDefender"};
+    game.runtime(id);
+    for(const withKnight of [false,true]){
+      setArmy.run(JSON.stringify({"Mech Walker":10001}),id);
+      const before=marches();
+      assert.match(game.launchPlayerAttack(id,{"Mech Walker":10001},null,target,withKnight,true).error,/50,000 population/);
+      assert.equal(getArmy()["Mech Walker"],10001);
+      assert.equal(marches(),before);
+      const attack=game.launchPlayerAttack(id,{"Mech Walker":10000},null,target,withKnight,true);
+      assert.ok(attack.missionId,JSON.stringify(attack));
+      assert.equal(getArmy()["Mech Walker"],1);
+      assert.equal(marches(),before+1);
+    }
+  }finally{
+    sql.close();
+  }
+});
+
+test("full report history contains older espionage and gathering reports",()=>{
+  const game=new Game(), sql=new SQLite(process.env.DATABASE_PATH);
+  try{
+    const {userId}=game.createUser("report-history@example.test","ReportHistory","fixture");
+    const scout=sql.prepare(`INSERT INTO player_scout_missions
+      (user_id,target_user_id,quantity,origin,target,launched_at,arrives_at,returns_at,report,returned_at)
+      VALUES (?, ?, 1, '{}', '{}', 1, 2, 3, '{}', 3)`);
+    const gather=sql.prepare(`INSERT INTO resource_gathering_reports
+      (user_id,mine_id,resource,amount,returned_at,reason,source) VALUES (?,1,'gold',1,3,'depleted','resource')`);
+    for(let i=0;i<52;i++){
+      scout.run(userId,userId);
+      gather.run(userId);
+    }
+    assert.equal(game.getPlayerScoutMissions(userId).length,30);
+    assert.equal(game.getResourceGatheringReports(userId).length,50);
+    const history=game.getAlienCampaign(userId,true);
+    for(const reports of [history.playerScoutMissions,history.gatheringReports]){
+      assert.equal(reports.length,52);
+      assert.ok(reports[0].id>reports.at(-1).id);
+    }
+  }finally{
+    sql.close();
+  }
+});
+
 test("inactive bases ignore only the level gap and their visible marker selects the true coordinates",()=>{
   const game=new Game(), sql=new SQLite(process.env.DATABASE_PATH);
   try{

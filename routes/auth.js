@@ -501,14 +501,15 @@ router.get("/app-version",requireSession,(req,res)=>res.set("Cache-Control","no-
 router.get("/reports/:userId",requireSession,(req,res)=>{
   try{
     const userId=Number(req.params.userId);
-    const campaign=db.getAlienCampaign(userId);
+    const reportHistory=req.query.history==="1";
+    const campaign=db.getAlienCampaign(userId,reportHistory);
     const playerMissions=campaign.playerMissions||[];
     const now=Date.now();
     const recentSince=now-20000;
     const shieldImpacts=playerMissions.filter(mission=>mission.incoming&&mission.resolved_at>=recentSince&&
       mission.result&&!mission.result.shielded&&!mission.result.error).map(mission=>"player:"+mission.id);
     for(const id of db.getRecentInvasionImpacts(userId,recentSince))shieldImpacts.push("invasion:"+id);
-    res.json({...campaign,incomingPlayerBattles:db.getIncomingPlayerBattles(userId),orangeEmpireAttacks:db.getOrangeEmpireCombat(userId).orangeEmpireAttacks||[],mothershipReports:db.getMothershipReports(userId),orangeEmpireReports:db.getOrangeEmpireReports(userId),shieldImpacts,
+    res.json({...campaign,incomingPlayerBattles:db.getIncomingPlayerBattles(userId),orangeEmpireAttacks:db.getOrangeEmpireCombat(userId).orangeEmpireAttacks||[],mothershipReports:db.getMothershipReports(userId,reportHistory?-1:50),orangeEmpireReports:db.getOrangeEmpireReports(userId),shieldImpacts,
       unreadIncoming:playerMissions.filter(mission=>mission.incoming&&!mission.result&&!mission.returned_at&&Number(mission.arrives_at)>now).length});
   }catch(error){console.error("Report inbox:",error);res.status(500).json({message:"Reports unavailable."});}
 });

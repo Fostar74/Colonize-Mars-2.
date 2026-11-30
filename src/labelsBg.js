@@ -39,6 +39,7 @@ const labelsBg = {
   "Plasma Weapon": "Плазмено оръжие",
   "Plasma Armor": "Плазмена броня",
   "Plasma Gloves": "Плазмени ръкавици",
+  "An attack can contain at most 50,000 population.": "Една атака може да включва най-много 50 000 популация.",
   "A march can contain at most 50,000 troops.": "Един поход може да включва най-много 50 000 войници.",
   "A player base is unavailable.": "Базата на играча е недостъпна.",
   "A simulation can include at most 50,000 troops.": "Една симулация може да включва най-много 50 000 войници.",

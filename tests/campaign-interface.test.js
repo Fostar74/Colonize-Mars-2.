@@ -19,7 +19,7 @@ test("the slider allocates all 17 available units proportionally at each shortcu
 test("campaign limits retain their existing basis and cap proportional and individual selections",()=>{
   const army=Object.fromEntries(units.map(unit=>[unit,50000]));
   for(const [type,target,basis] of [
-    ["Attack",{type:"castle"},"troops"],["Attack",{type:"alien"},"population"],
+    ["Attack",{type:"castle"},"population"],["Attack",{type:"alien"},"population"],
     ["Gather",{type:"mine"},"troops"],["Gather",{type:"allianceMine"},"population"],
     ["Support",{type:"castle",playerAttackId:1},"population"],
   ]){
