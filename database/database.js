@@ -1,5 +1,6 @@
 const {initializeReportReads,unreadReports,readReports}=require("./reportReads");
 const applicationManagerRoles=["Leader","Co-Leader","Diplomat"];
+const {staffFields,staffCombatBlocked,staffCombatMessage,officialAllianceProfile}=require("./staffTesting");
 const {initializeAccountCleanup}=require("./untouchedAccounts");
 const {campaignFormation}=require("../src/shared/campaignArmy");
 const {gamingUsername,usernameMessage,emailUsername,legacyAliasId,legacyAlias}=require("../src/shared/playerUsername");
@@ -1661,7 +1662,10 @@ class DatabaseManager {
     const pending=new Set(db.prepare("SELECT alliance_id FROM alliance_applications WHERE user_id=?").all(userId).map(a=>a.alliance_id));
     const cyberKnights=db.prepare("SELECT u.id,u.username,COALESCE(ar.knight_level,1) AS knightLevel,COALESCE(ar.prestige,0) AS prestige,p.avatar_id AS avatarId,avatar.version AS avatarVersion FROM users u LEFT JOIN alien_rewards ar ON ar.user_id=u.id LEFT JOIN player_profiles p ON p.user_id=u.id LEFT JOIN player_avatar_images avatar ON avatar.user_id=u.id WHERE u.id NOT IN (SELECT user_id FROM retired_accounts) ORDER BY knightLevel DESC,prestige DESC,u.username COLLATE NOCASE").all();
     for(const row of players)row.commanderLevel=this.playerLevel(row.points);
-    for(const row of [...players,...cyberKnights]) if(row.id===earthWinner?.userId) row.earthDefender=true;
+    for(const row of [...players,...cyberKnights]){
+      Object.assign(row,staffFields(row.id));
+      if(row.id===earthWinner?.userId)row.earthDefender=true;
+    }
     if(process.env.ORANGE_EMPIRE_ENABLED==="true"){
       const npcs=db.prepare("SELECT id,state FROM orange_empire_commanders ORDER BY id").all().map(row=>{
         const state=JSON.parse(row.state);
@@ -1674,7 +1678,7 @@ class DatabaseManager {
       cyberKnights.sort((a,b)=>b.knightLevel-a.knightLevel||b.prestige-a.prestige||a.username.localeCompare(b.username));
       alliances.sort((a,b)=>b.points-a.points||b.memberCount-a.memberCount||a.name.localeCompare(b.name));
     }
-    return {players,earthWinner,canInvite:["Leader","Co-Leader"].includes(member?.role),alliances:alliances.map(a=>({...a,pending:pending.has(a.id),joined:!!member})),cyberKnights};
+    return {players,earthWinner,canInvite:["Leader","Co-Leader"].includes(member?.role),alliances:alliances.map(a=>({...officialAllianceProfile(a),pending:pending.has(a.id),joined:!!member})),cyberKnights};
   }
   inviteToAlliance(userId, targetId){
     if(!Number.isSafeInteger(targetId)||targetId<1||targetId===userId)return {error:"Invalid player."};
@@ -1706,7 +1710,7 @@ class DatabaseManager {
   allianceDirectory(userId){
     const alliances=db.prepare("SELECT a.id,a.name,u.username AS leader,(SELECT COUNT(*) FROM alliance_members m WHERE m.alliance_id=a.id) AS memberCount FROM alliances a JOIN users u ON u.id=a.leader_id ORDER BY memberCount DESC,a.name COLLATE NOCASE").all();
     const pending=db.prepare("SELECT alliance_id FROM alliance_applications WHERE user_id=?").all(userId).map(x=>x.alliance_id);
-    return {alliances:alliances.map(a=>({...a,pending:pending.includes(a.id)}))};
+    return {alliances:alliances.map(a=>({...officialAllianceProfile(a),pending:pending.includes(a.id)}))};
   }
   allianceJobKey(job){return job?String(job.startedAt??(job.endsAt-job.duration)):null;}
   allianceRequestMatches(h,job){
@@ -2027,6 +2031,8 @@ class DatabaseManager {
     if(typeof description!=="string"||description.trim().length>600)return {error:"Alliance profile message must be 600 characters or fewer."};
     const membership=db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
     if(!membership||!["Leader","Co-Leader"].includes(membership.role))return {error:"Only the leader or co-leader can edit the alliance profile."};
+    const alliance=db.prepare("SELECT id,name FROM alliances WHERE id=?").get(membership.alliance_id);
+    if(alliance&&officialAllianceProfile(alliance).officialAdministration)return {error:"The official alliance profile is managed by the game."};
     const clean=description.trim();
     db.prepare("UPDATE alliances SET description=? WHERE id=?").run(clean,membership.alliance_id);
     return {description:clean};
@@ -2044,6 +2050,7 @@ class DatabaseManager {
       return {alliance:null,requests:[],invitations,...this.allianceDirectory(userId)};
     }
     const members=db.prepare("SELECT u.id,u.username,m.role,p.avatar_id AS avatarId,avatar.version AS avatarVersion FROM alliance_members m JOIN users u ON u.id=m.user_id LEFT JOIN player_profiles p ON p.user_id=u.id LEFT JOIN player_avatar_images avatar ON avatar.user_id=u.id WHERE m.alliance_id=? ORDER BY CASE WHEN m.role='Leader' THEN 0 WHEN m.role='Co-Leader' THEN 1 ELSE 2 END,u.username").all(membership.id);
+    for(const row of members)Object.assign(row,staffFields(row.id));
     if(membership.role==="Leader"){
       const activity=db.prepare(`SELECT a.user_id,a.last_seen_at,a.last_login_at FROM player_activity a
         JOIN alliance_members m ON m.user_id=a.user_id WHERE m.alliance_id=?`).all(membership.id);
@@ -2068,7 +2075,7 @@ class DatabaseManager {
     const bank=db.prepare("SELECT green_balance,red_balance FROM alliance_crystal_bank WHERE alliance_id=?").get(membership.id)||{green_balance:0,red_balance:0};
     const crystals={green:Number(db.prepare("SELECT balance FROM player_green_crystals WHERE user_id=?").get(userId)?.balance||0),red:Number(db.prepare("SELECT balance FROM player_red_crystals WHERE user_id=?").get(userId)?.balance||0)};
     const economy=this.allianceEconomy(userId,membership.id);
-    return {alliance:{...membership,capacity:research.allianceCapacity(economy.bonuses)},allianceMine:this.getAllianceMine(userId),members,applications,pendingAllianceApplications:applications.length,requests,helpHistory,helpStats,reinforcements,crystals,crystalBank:{green:Number(bank.green_balance||0),red:Number(bank.red_balance||0)},economy,...this.allianceDirectory(userId)};
+    return {alliance:{...officialAllianceProfile(membership),capacity:research.allianceCapacity(economy.bonuses)},allianceMine:this.getAllianceMine(userId),members,applications,pendingAllianceApplications:applications.length,requests,helpHistory,helpStats,reinforcements,crystals,crystalBank:{green:Number(bank.green_balance||0),red:Number(bank.red_balance||0)},economy,...this.allianceDirectory(userId)};
   }
   createAlliance(userId,name){
     if(typeof name!=="string"||name.trim().length<3||name.trim().length>32)return {error:"Alliance name must be 3–32 characters."};
@@ -2348,6 +2355,7 @@ class DatabaseManager {
     if(!targetCoords||typeof targetCoords.username!=="string")return {error:"Choose a player base."};
     const target=db.prepare("SELECT u.id,u.username,b.x,b.y FROM users u JOIN base_positions b ON b.user_id=u.id WHERE u.username=? AND b.x=? AND b.y=?").get(this.findPublicPlayer(targetCoords.username)?.username??targetCoords.username,targetCoords.x,targetCoords.y);
     if(!target||target.id===userId)return {error:"Invalid scouting target."};
+    if(staffCombatBlocked(userId,target.id))return {error:staffCombatMessage};
     if(this.levelGapBlocked(this.pvpPlayerLevel(userId),this.pvpPlayerLevel(target.id),target.id))return {error:"Espionage requires a level difference of less than 6."};
     if(this.beginnerProtectionUntil(target.id))return {error:"This player has seven-day beginner protection."};
     if(db.prepare("SELECT 1 FROM alliance_market_buffs WHERE user_id=? AND kind='protection' AND expires_at>?").get(target.id,Date.now()))return {error:"Target is protected by a Plasma Shield."};
@@ -2369,6 +2377,11 @@ class DatabaseManager {
   settlePlayerScoutMissions(userId,now,army) {
     const due=db.prepare("SELECT * FROM player_scout_missions WHERE user_id=? AND returned_at IS NULL AND arrives_at<=? ORDER BY arrives_at,id").all(userId,now);
     for(const mission of due){
+      if(!mission.report&&staffCombatBlocked(userId,mission.target_user_id)){
+        mission.report=JSON.stringify({cancelled:true,scoutedAt:mission.arrives_at,survivors:mission.quantity,error:staffCombatMessage});
+        db.prepare("UPDATE player_scout_missions SET report=? WHERE id=?").run(mission.report,mission.id);
+        db.prepare("INSERT INTO player_notifications(recipient_id,kind,created_at) VALUES (?,'espionage_report',?)").run(userId,mission.arrives_at);
+      }
       if(!mission.report){
         // Bring the target's economy current at arrival. Defer their own
         // scout reports to the timeline to avoid re-entering reciprocal missions.
@@ -2464,6 +2477,7 @@ class DatabaseManager {
       LEFT JOIN alliance_members m ON m.user_id=u.id
       WHERE u.username=? AND b.x=? AND b.y=?`).get(this.findPublicPlayer(targetCoords.username)?.username??targetCoords.username,targetCoords.x,targetCoords.y);
     if (!target) return {error:"Player base not found at those coordinates."};
+    if(staffCombatBlocked(userId,target.id))return {error:staffCombatMessage};
     if (target.id === userId) return {error:"You cannot attack your own base."};
     const attackerLevel=this.pvpPlayerLevel(userId),defenderLevel=this.pvpPlayerLevel(target.id);
     if(this.levelGapBlocked(attackerLevel,defenderLevel,target.id))return {error:"PvP attacks require a level difference of less than 6 (your level: "+attackerLevel+", target: "+defenderLevel+")."};
@@ -2609,7 +2623,7 @@ class DatabaseManager {
         continue;
       }
       const shield=db.prepare("SELECT expires_at FROM alliance_market_buffs WHERE user_id=? AND kind='protection' AND expires_at>?").get(mission.defender_id,at);
-      if(shield||this.beginnerProtectionUntil(mission.defender_id,at)){
+      if(staffCombatBlocked(mission.attacker_id,mission.defender_id)||shield||this.beginnerProtectionUntil(mission.defender_id,at)){
         const travelMs=Math.max(1000,mission.arrives_at-mission.launched_at);
         const shielded={victory:false,rounds:0,report:[],survivors:data.units||{},defenderInitial:defender.army||{},defenderSurvivors:defender.army||{},
           defendersRemaining:Object.values(defender.army||{}).reduce((sum,count)=>sum+Number(count||0),0),
@@ -4986,7 +5000,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       LEFT JOIN player_activity act ON act.user_id=u.id
       LEFT JOIN beginner_protection_forfeits f ON f.user_id=u.id
       ORDER BY u.id
-    `).all(Date.now(),Date.now(),Date.now());
+    `).all(Date.now(),Date.now(),Date.now()).map(row=>({...row,...staffFields(row.user_id)}));
   }
 
   getAllUsers() {
@@ -5052,7 +5066,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
     db.prepare("INSERT OR IGNORE INTO player_profiles (user_id, avatar_id) VALUES (?, 'pilot-m')").run(Number(userId));
     const profile = db.prepare(`SELECT p.avatar_id AS avatarId,a.version AS avatarVersion FROM player_profiles p
       LEFT JOIN player_avatar_images a ON a.user_id=p.user_id WHERE p.user_id=?`).get(Number(userId));
-    return earthChapter.winner(db)?.userId===Number(userId) ? {...profile,earthDefender:true} : profile;
+    const publicProfile={...profile,...staffFields(userId)};
+    return earthChapter.winner(db)?.userId===Number(userId) ? {...publicProfile,earthDefender:true} : publicProfile;
   }
 
   setPlayerAvatar(userId, avatarId) {

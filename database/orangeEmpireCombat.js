@@ -1,3 +1,4 @@
+const {staffTestIdentity}=require("./staffTesting");
 const allianceDefense = require("./allianceDefense");
 const {combatEnabled, eligibleHumanTarget, validAttackArmy} = require("./orangeEmpire");
 const tactics = require("./orangeEmpireTactics");
@@ -43,7 +44,7 @@ function schedule(db, game, now) {
           SELECT 1 FROM orange_empire_attacks a WHERE a.player_id=t.user_id
             AND (a.result IS NULL OR (a.week_start=? AND a.slot=?)))
         ORDER BY t.xp DESC,t.user_id`).all(commanderXpThresholds[maxPlayerLevel - 1],weekStart,slot)
-        .filter(player=>eligibleHumanTarget({isHuman:true,xp:player.xp,protectedUntil:game.beginnerProtectionUntil(player.id,now)},now));
+        .filter(player=>!staffTestIdentity(player.id)&&eligibleHumanTarget({isHuman:true,xp:player.xp,protectedUntil:game.beginnerProtectionUntil(player.id,now)},now));
       const queue = db.prepare("INSERT INTO orange_empire_dispatch_queue(day_start,position,player_id) VALUES (?,?,?)");
       eligible.forEach((player,index)=>queue.run(launchDay,index,player.id));
     }
@@ -66,7 +67,7 @@ function schedule(db, game, now) {
     const stationMembership = db.prepare(`SELECT 1 FROM alliance_space_stations s
       JOIN alliance_members m ON m.alliance_id=s.alliance_id WHERE m.user_id=?`);
     const commanderFor = candidate=>{
-      if (candidate.x===null || !eligibleHumanTarget({
+      if (candidate.x===null || staffTestIdentity(candidate.id) || !eligibleHumanTarget({
         isHuman:true,xp:candidate.xp,protectedUntil:game.beginnerProtectionUntil(candidate.id,now)
       },now)) return null;
       const {total,blocked}=history.get(weekStart,slot,candidate.id);
@@ -144,7 +145,7 @@ function settleAttack(db, game, attack, now) {
     station.alliance_id === attack.station_alliance_id && station.protection_until <= now &&
     ["building","built"].includes(station.spaceport_status));
   let result = {cancelled:true};
-  if (combatEnabled() && empireGate && stationGate && eligibleHumanTarget({
+  if (combatEnabled() && !staffTestIdentity(attack.player_id) && empireGate && stationGate && eligibleHumanTarget({
     isHuman:true,xp:targetXp,protectedUntil:game.beginnerProtectionUntil(attack.player_id,now)
   },now)) {
     const stationTroops = attack.station_id ? db.prepare(`SELECT d.* FROM alliance_station_defenders d

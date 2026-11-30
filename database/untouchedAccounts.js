@@ -1,5 +1,6 @@
 const {isDeepStrictEqual:equal} = require("node:util");
 const {gamingUsername} = require("../src/shared/playerUsername");
+const {staffTestIdentity}=require("./staffTesting");
 const {playerLevelFromXp} = require("../src/shared/playerTargeting");
 
 const day=86400000;
@@ -117,7 +118,7 @@ function accountBlock(u,checks,excluded,now) {
   if(!u)return "not found";
   const xp=u.talent_id===null?0:u.xp;
   if(xp!==0||playerLevelFromXp(xp)!==1)return "commander progress changed";
-  if(excluded.has(u.id)||gamingUsername(u.username)!==u.username||protectedName.test(u.username)||
+  if(excluded.has(u.id)||staffTestIdentity(u.id)||gamingUsername(u.username)!==u.username||protectedName.test(u.username)||
     typeof u.email!=="string"||!/^\S+@\S+\.\S+$/.test(u.email)||protectedName.test(u.email.split("@")[0])||
     !/^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(u.password))return "protected or uncertain identity";
   if(checks.member.get(u.id,u.id))return "alliance membership";
