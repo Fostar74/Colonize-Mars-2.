@@ -1,4 +1,5 @@
 const {initializeReportReads,unreadReports,readReports}=require("./reportReads");
+const applicationManagerRoles=["Leader","Co-Leader","Diplomat"];
 const {initializeAccountCleanup}=require("./untouchedAccounts");
 const {campaignFormation}=require("../src/shared/campaignArmy");
 const {gamingUsername,usernameMessage,emailUsername,legacyAliasId,legacyAlias}=require("../src/shared/playerUsername");
@@ -1640,7 +1641,10 @@ class DatabaseManager {
       JOIN player_messages message ON message.id=receipt.message_id
       JOIN alliance_members member ON member.user_id=receipt.recipient_id AND member.alliance_id=message.alliance_id
       WHERE receipt.recipient_id=? AND receipt.read_at IS NULL ORDER BY receipt.id`).pluck().all(userId);
-    return {notifications,allianceUnreadIds};
+    const pendingAllianceApplications=db.prepare(`SELECT COUNT(*) FROM alliance_members officer
+      JOIN alliance_applications application ON application.alliance_id=officer.alliance_id
+      WHERE officer.user_id=? AND officer.role IN (?,?,?)`).pluck().get(userId,...applicationManagerRoles);
+    return {notifications,allianceUnreadIds,pendingAllianceApplications};
   }
 
   markPlayerNotificationRead(userId, notificationId){
@@ -2051,7 +2055,9 @@ class DatabaseManager {
           online:record?now-record.last_seen_at<5*60000:null};
       }
     }
-    const applications=db.prepare("SELECT u.id,u.username,a.applied_at FROM alliance_applications a JOIN users u ON u.id=a.user_id WHERE a.alliance_id=? ORDER BY a.applied_at").all(membership.id);
+    const applications=applicationManagerRoles.includes(membership.role)
+      ?db.prepare("SELECT u.id,u.username,a.applied_at FROM alliance_applications a JOIN users u ON u.id=a.user_id WHERE a.alliance_id=? ORDER BY a.applied_at").all(membership.id)
+      :[];
     const requests=db.prepare("SELECT h.id,h.requester_id,h.building_name,h.building_level,h.requested_at,h.job_key,h.job_ends_at,u.username FROM alliance_help h JOIN users u ON u.id=h.requester_id WHERE h.alliance_id=? ORDER BY h.id DESC LIMIT 30").all(membership.id).filter(h=>{
       const job=this.allianceHelpJob(h.requester_id,h);
       return this.allianceRequestMatches(h,job);
@@ -2062,7 +2068,7 @@ class DatabaseManager {
     const bank=db.prepare("SELECT green_balance,red_balance FROM alliance_crystal_bank WHERE alliance_id=?").get(membership.id)||{green_balance:0,red_balance:0};
     const crystals={green:Number(db.prepare("SELECT balance FROM player_green_crystals WHERE user_id=?").get(userId)?.balance||0),red:Number(db.prepare("SELECT balance FROM player_red_crystals WHERE user_id=?").get(userId)?.balance||0)};
     const economy=this.allianceEconomy(userId,membership.id);
-    return {alliance:{...membership,capacity:research.allianceCapacity(economy.bonuses)},allianceMine:this.getAllianceMine(userId),members,applications,requests,helpHistory,helpStats,reinforcements,crystals,crystalBank:{green:Number(bank.green_balance||0),red:Number(bank.red_balance||0)},economy,...this.allianceDirectory(userId)};
+    return {alliance:{...membership,capacity:research.allianceCapacity(economy.bonuses)},allianceMine:this.getAllianceMine(userId),members,applications,pendingAllianceApplications:applications.length,requests,helpHistory,helpStats,reinforcements,crystals,crystalBank:{green:Number(bank.green_balance||0),red:Number(bank.red_balance||0)},economy,...this.allianceDirectory(userId)};
   }
   createAlliance(userId,name){
     if(typeof name!=="string"||name.trim().length<3||name.trim().length>32)return {error:"Alliance name must be 3–32 characters."};
@@ -2098,7 +2104,7 @@ class DatabaseManager {
   allianceApplication(userId,applicantId,accept){
     return db.transaction(()=>{
       const officer=db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
-      if(!officer||!["Leader","Co-Leader","Diplomat"].includes(officer.role))return {error:"You cannot process applications."};
+      if(!officer||!applicationManagerRoles.includes(officer.role))return {error:"You cannot process applications."};
       const application=db.prepare("SELECT 1 FROM alliance_applications WHERE user_id=? AND alliance_id=?").get(applicantId,officer.alliance_id);
       if(!application)return {error:"Application not found."};
       if(accept){
