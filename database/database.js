@@ -9,7 +9,7 @@ const migrateAllianceMines = require("./allianceMineSchema");
 const {hour, constructionTarget, constructionApUnit, firstTime, gatheringStart, cargoFullAt, settleWork} = require("./allianceMineWork");
 const marketProducts = require("../src/shared/allianceMarket");
 const {boostedDuration} = require("./marketBoosts");
-const {labyrinthMonster,createBattle,strike,roundLimit} = require("./labyrinthCombat");
+const {labyrinthMonster,createBattle,updateFormerBoss,strike} = require("./labyrinthCombat");
 const {replenishMissingMines} = require("./externalMines");
 const {placedMapObjects}=require("./mapObjects");
 const {calculateCargoCapacity,calculateLoot,resourceNames,unprotectedResources} = require("./pvpLoot");
@@ -3644,7 +3644,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       if(!status.unlocked)return {error:"Labyrinth is locked."};
       const today=new Date().toISOString().slice(0,10);
       const row=db.prepare("SELECT * FROM labyrinth_players WHERE user_id=?").get(userId);
-      let active;try{active=JSON.parse(row.combat_active||"null");}catch(e){active=null;}
+      let active;try{active=updateFormerBoss(JSON.parse(row.combat_active||"null"));}catch(e){active=null;}
       if(action==="status")return {battle:active,status};
       if(action==="retreat"){
         if(!active)return {error:"No active battle to leave."};
@@ -3662,13 +3662,23 @@ Rewards are distributed per participating player, not once per alliance. / На�
 
         const monster=this.labyrinthMonster(room),knight=this.labyrinthKnight(userId);
         active=createBattle(monster,knight,Date.now());
+        if(options.automatic)active.automaticId=require("crypto").randomUUID();
         db.prepare("UPDATE labyrinth_players SET combat_active=?,missions_today=missions_today+?,bonus_battles=bonus_battles-? WHERE user_id=?").run(JSON.stringify(active),extra?0:1,extra?1:0,userId);
         this.sideQuests.record(userId,"labyrinthStart");
         return {battle:active,status:this.getLabyrinthStatus(userId)};
       }
-      if(!["strike","attack","critical","regen"].includes(action)||!active)return {error:"Start a battle first."};
+      if(!["strike","attack","critical","regen","auto"].includes(action)||!active)return {error:"Start a battle first."};
+      if(action==="auto"&&(!active.automaticId||options.automaticId!==active.automaticId))return {error:"This automatic battle is no longer active."};
       const {monster}=active;
-      const outcome=strike(active,action==="strike"?"attack":action);
+      let outcome;
+      if(action==="auto"){
+        // Persist unfinished fights between requests. This is a work budget,
+        // independent of the round number and the outcome of the fight.
+        for(let step=0;step<64;step++){
+          outcome=strike(active);
+          if(outcome.error||outcome.victory||outcome.defeat)break;
+        }
+      }else outcome=strike(active,action==="strike"?"attack":action);
       if(outcome.error)return {error:outcome.error};
       const {victory,defeat}=outcome;
       if(!victory&&!defeat){
@@ -3677,7 +3687,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       }
       const progress=Math.max(1,Math.min(301,Number(row.combat_room)||1));
       const nextRoom=victory&&active.room===progress?Math.min(301,progress+1):progress;
-      const gainedHp=victory?Math.max(1,Math.floor(monster.hp/100)):0;
+      const gainedHp=victory?Math.max(1,monster.rewardHp??Math.floor(monster.hp/100)):0;
       const completedLevel=victory&&active.room===progress&&monster.chamber===10;
       const finished=nextRoom>300;
       // One random colored crystal for every victory, including replayed rooms.
@@ -3693,11 +3703,14 @@ Rewards are distributed per participating player, not once per alliance. / На�
   }
 
   runLabyrinthMission(userId,options={}){
-    const start=this.labyrinthBattle(userId,"start",options);
-    if(start.error)return start;
-    let result=start;
-    for(let i=0;i<=roundLimit&&result.battle&&!result.error;i++)result=this.labyrinthBattle(userId,"strike");
-    return {...result,success:!result.error,room:start.battle?.room};
+    let automaticId=options.automaticId;
+    if(!automaticId){
+      const start=this.labyrinthBattle(userId,"start",{room:options.room,automatic:true});
+      if(start.error)return start;
+      automaticId=start.battle.automaticId;
+    }
+    const result=this.labyrinthBattle(userId,"auto",{automaticId});
+    return {...result,success:!result.error,room:result.battle?.room??result.monster?.room};
   }
 
   moveLabyrinth(userId,roomId){

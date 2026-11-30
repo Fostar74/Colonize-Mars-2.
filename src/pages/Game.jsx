@@ -322,36 +322,33 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
       .filter(([value],index)=>value||index===3).map(([value,suffix])=>value.toLocaleString(locale)+" "+suffix).join(" ");
   };
   const crystalLabel={yellow:t("yellow","жълт"),blue:t("blue","син"),orange:t("orange","оранжев"),purple:t("purple","лилав")};
-  const runLabyrinthMission=async(room)=>{
+  const replayClearedLabyrinthRoom=async(room,automaticId)=>{
     setLabyrinthBusy(true);setLabyrinthNotice("");
     try{
-      const response=await fetch(api+"/events/labyrinth/mission",{method:"POST",headers,body:JSON.stringify({userId:Number(userId),room})});
-      const result=await response.json();
-      if(!response.ok)throw Error(result.message||"Labyrinth battle failed.");
-      setLabyrinth(result.status);
-      setLabyrinthNotice((result.victory?t("VICTORY","ПОБЕДА"):t("DEFEAT","ЗАГУБА"))+" · "+result.monster.name+" · "+(result.victory?"+ "+Number(result.gainedHp).toLocaleString(locale)+" "+t("HP","живот"):"0 "+t("HP","живот"))+(result.crystalReward?" · "+({yellow:"💛",blue:"💙",orange:"🧡",purple:"💜"}[result.crystalReward]||"💎")+" +1 "+t("crystal","кристал"):"")+(result.greenCrystal?" · 💚 "+t("Daily green crystal","Дневен зелен кристал"):"")+(result.medicineFound?" · 🧪 NOVA!":""));
-    }catch(error){setLabyrinthNotice(error.message);}
-    finally{setLabyrinthBusy(false);}
-  };
-  const replayClearedLabyrinthRoom=async(room)=>{
-    setLabyrinthBusy(true);setLabyrinthNotice("");
-    try{
-      if(labyrinthBattle){
+      if(labyrinthBattle&&!automaticId){
         const leave=await fetch(api+"/events/labyrinth/battle",{method:"POST",headers,body:JSON.stringify({userId:Number(userId),action:"retreat"})});
         const left=await leave.json();
         if(!leave.ok||left.error)throw Error(left.message||left.error||"Could not leave current battle.");
         setLabyrinthBattle(null);
         if(left.status)setLabyrinth(left.status);
       }
-      const response=await fetch(api+"/events/labyrinth/mission",{method:"POST",headers,body:JSON.stringify({userId:Number(userId),room})});
-      const result=await response.json();
-      if(!response.ok||result.error)throw Error(result.message||result.error||"Automatic battle failed.");
-      if(result.status)setLabyrinth(result.status);
-      setLabyrinthBattle(result.battle||null);
+      let result;
+      do{
+        const response=await fetch(api+"/events/labyrinth/mission",{method:"POST",headers,body:JSON.stringify({userId:Number(userId),room,automaticId})});
+        result=await response.json();
+        if(!response.ok||result.error)throw Error(result.message||result.error||t("Automatic battle failed.","Автоматичната битка е неуспешна."));
+        if(result.status)setLabyrinth(result.status);
+        setLabyrinthBattle(result.battle||null);
+        automaticId=result.battle?.automaticId;
+      }while(automaticId);
+      if(!result.victory&&!result.defeat)return;
       setLabyrinthNotice((result.victory?t("VICTORY","ПОБЕДА"):t("DEFEAT","ЗАГУБА"))+" · "+(result.monster?.name||"")+" · "+(result.victory?"+ "+Number(result.gainedHp).toLocaleString(locale)+" "+t("HP","живот"):"0 "+t("HP","живот"))+(result.crystalReward?" · "+({yellow:"💛",blue:"💙",orange:"🧡",purple:"💜"}[result.crystalReward]||"💎")+" +1 "+t("crystal","кристал"):""));
     }catch(error){setLabyrinthNotice(error.message);}
     finally{setLabyrinthBusy(false);}
   };
+  const displayedMonster=labyrinthBattle?.monster||labyrinth?.monster;
+  const lastLabyrinthAction=labyrinthBattle?.log?.findLast(entry=>entry.actor==="knight");
+  const lastLabyrinthCounter=labyrinthBattle?.log?.findLast(entry=>entry.actor==="monster");
   const labyrinthPortrait=(()=>{
     const room=labyrinthBattle?.room||labyrinth?.room||1;
     const stage=Math.ceil(room/10);
@@ -487,22 +484,34 @@ function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
               <img src={labyrinthKnightArt} alt={t("Cyber Knight in plasma armor with blaster","Cyber Knight с плазмена броня и бластер")} style={{width:"min(100%,320px)",height:300,objectFit:"contain",objectPosition:"center",borderRadius:12,maskImage:"linear-gradient(to bottom,#000 70%,transparent 100%)",filter:"drop-shadow(0 0 18px #13b5fc)",animation:labyrinthImpact?"labyrinthHeroStrike .65s ease-out":"none"}} key={"knight"+labyrinthImpact}/>
             </div>
             <div style={{textAlign:"center"}}>
-              <strong>{label(labyrinthBattle?.monster?.name||labyrinth.monster?.name)}</strong>
+              <strong>{label(displayedMonster?.name)}</strong>
+              {displayedMonster&&<div>{t("Base attack","Базова атака")} · {Number(displayedMonster.damage).toLocaleString(locale)}</div>}
               <div style={{background:"#261322",border:"1px solid #e45c78",borderRadius:8,overflow:"hidden",margin:"8px auto",maxWidth:320,height:20}}><div style={{width:Math.max(0,100*(labyrinthBattle?.monsterHp??labyrinth.monster?.hp??1)/(labyrinthBattle?.monsterMaxHp||labyrinth.monster?.hp||1))+"%",height:"100%",background:"linear-gradient(90deg,#b3203e,#ff6c61)",transition:"width .5s"}}/></div>
               <div>{Number(labyrinthBattle?.monsterHp??labyrinth.monster?.hp??0).toLocaleString(locale)} / {Number(labyrinthBattle?.monsterMaxHp||labyrinth.monster?.hp||0).toLocaleString(locale)} {t("HP","живот")}</div>
               <img src={labyrinthPortrait} onError={event=>{const img=event.currentTarget;if(!img.dataset.labyrinthFallback){img.dataset.labyrinthFallback="1";img.src="/labyrinth-monsters/floor-01.webp";}else{img.onerror=null;img.src=labyrinthMonsterArt;}}} alt={label(labyrinth.monster?.name)||t("Alien monster","Извънземно чудовище")} style={{width:"min(100%,290px)",height:280,objectFit:"contain",filter:"drop-shadow(0 0 25px #fa4769)",animation:labyrinthImpact?"labyrinthMonsterHit .65s ease-out":"none"}} key={"monster"+labyrinth.stage+"-"+labyrinth.chamber+"-"+labyrinthImpact}/>
             </div>
           </div>
           <style>{`@keyframes labyrinthBolt{0%{left:0;opacity:0;transform:scale(.5)}15%{opacity:1}85%{opacity:1}100%{left:95%;opacity:0;transform:scale(1.6)}}@keyframes labyrinthCounter{0%{right:0;opacity:0;transform:scale(.5)}15%{opacity:1}85%{opacity:1}100%{right:95%;opacity:0;transform:scale(1.6)}}@keyframes labyrinthHeroStrike{0%{transform:translateX(0)}35%{transform:translateX(25px) scale(1.05)}100%{transform:translateX(0)}}@keyframes labyrinthMonsterHit{0%{transform:translateX(0);filter:brightness(1)}40%{transform:translateX(12px);filter:brightness(2.5)}70%{transform:translateX(-12px)}100%{transform:translateX(0);filter:brightness(1)}}`}</style>
-          {labyrinthBattle?.log?.length>0&&<p style={{background:"#060c1dcc",padding:10,borderRadius:8,textAlign:"center"}}>{t("Last round","Последен рунд")}: {labyrinthBattle.log[labyrinthBattle.log.length-2]?.action==="regen"?"💚 +"+labyrinthBattle.log[labyrinthBattle.log.length-2].heal+" "+t("HP","живот"):"⚔️ −"+(labyrinthBattle.log[labyrinthBattle.log.length-2]?.damage??0)} · {t("Monster counterattack","Контраатака на чудовището")}: −{labyrinthBattle.log[labyrinthBattle.log.length-1]?.actor==="monster"?labyrinthBattle.log[labyrinthBattle.log.length-1].damage:0}</p>}
+          {lastLabyrinthCounter&&<p style={{background:"#060c1dcc",padding:10,borderRadius:8,textAlign:"center"}}>
+            {lastLabyrinthAction&&<>{t("Last action","Последно действие")} · {lastLabyrinthAction.action==="regen"
+              ? t("Regeneration","Регенерация")+" +"+Number(lastLabyrinthAction.heal).toLocaleString(locale)
+              : t("Damage dealt","Нанесена щета")+" "+Number(lastLabyrinthAction.damage).toLocaleString(locale)}<br/></>}
+            {t("Last counterattack","Последна контраатака")} · {t("Damage dealt","Нанесена щета")} {Number(lastLabyrinthCounter.damage).toLocaleString(locale)}
+            {lastLabyrinthCounter.knightRegen>0&&<>
+              {" · "}{t("Knight HP recovered","Възстановен живот на рицаря")} +{Number(lastLabyrinthCounter.knightRegen).toLocaleString(locale)}
+              {" · "}{t("Net HP lost","Нетна загуба на живот")} {Math.max(0,lastLabyrinthCounter.damage-lastLabyrinthCounter.knightRegen).toLocaleString(locale)}
+            </>}
+            {lastLabyrinthCounter.regen>0&&<> · {t("Monster HP recovered","Възстановен живот на чудовището")} +{Number(lastLabyrinthCounter.regen).toLocaleString(locale)}</>}
+          </p>}
         </div>
 
         </>}
         {labyrinthInside&&<>
-        <p style={{color:"#cfbde9"}}>{t("Each victory permanently increases Cyber Knight’s maximum HP by 1% of the monster’s original maximum HP and awards one random colored crystal (yellow, blue, orange or purple). Battles start at full health.","Всяка победа увеличава трайно максималния живот на Cyber Knight с 1% от първоначалния максимален живот на чудовището и дава един случаен цветен кристал (жълт, син, оранжев или лилав). Битките започват с пълен живот.")}</p>
+        <p style={{color:"#cfbde9"}}>{t("Each victory awards a permanent HP bonus and one random colored crystal (yellow, blue, orange or purple). Battles start at full health.","Всяка победа дава постоянен бонус към живота и един случаен цветен кристал (жълт, син, оранжев или лилав). Битките започват с пълен живот.")}</p>
         {labyrinth.medicineFound?<p style={{color:"#f8b7d8",fontWeight:800}}>🧪 {t("You found Nova's medicine!","Откри лекарството за Nova!")}</p>:<>
           {labyrinthBattle?<div style={{display:"flex",gap:12,flexWrap:"wrap",marginBottom:12}}>
             <button type="button" disabled={labyrinthBusy} onClick={()=>labyrinthCombat("strike")} style={{padding:"14px 28px",fontWeight:900,fontSize:18,background:"#b65b18",color:"white",borderRadius:10}}>⚔️ {t("ATTACK","АТАКУВАЙ")} · {t("Round","Рунд")} {labyrinthBattle.round+1}</button>
+            {labyrinthBattle.automaticId&&<button type="button" disabled={labyrinthBusy} onClick={()=>replayClearedLabyrinthRoom(labyrinthBattle.room,labyrinthBattle.automaticId)}>{t("Resume automatic battle","Продължи автоматичната битка")}</button>}
             {labyrinthBattle.combatVersion===3&&<>
               <button type="button" disabled={labyrinthBusy||labyrinthBattle.criticalUsed} onClick={()=>labyrinthCombat("critical")} style={{padding:"14px 22px",fontWeight:900,background:"#c43c2e",color:"white",borderRadius:10}}>💥 {t("Critical Hit","Критичен удар")}{labyrinthBattle.criticalUsed?" ✓":""}</button>
               <button type="button" disabled={labyrinthBusy||labyrinthBattle.regenUsed} onClick={()=>labyrinthCombat("regen")} style={{padding:"14px 22px",fontWeight:900,background:"#2a8f5b",color:"white",borderRadius:10}}>💚 {t("Regeneration","Регенерация")}{labyrinthBattle.regenUsed?" ✓":""}</button>
