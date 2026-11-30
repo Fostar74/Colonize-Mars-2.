@@ -65,6 +65,10 @@ async function start() {
     throw error;
   }
   require("../server");
+  if(process.env.RENDER==="true"){
+    const {startUntouchedAccountCleanup}=require("./untouched-account-cleanup");
+    startUntouchedAccountCleanup({databasePath:process.env.DATABASE_PATH||"/var/data/colonize_mars.db",backup:runBackup});
+  }
 
   let running=false;
   async function daily(){
