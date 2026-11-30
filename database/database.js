@@ -159,6 +159,10 @@ function initializeDatabase() {
       user_id INTEGER PRIMARY KEY REFERENCES users(id),
       previous_username TEXT NOT NULL
     )`);
+    db.exec(`CREATE TABLE IF NOT EXISTS commander_username_aliases (
+      name_key TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE
+    )`);
     db.exec(`CREATE TABLE IF NOT EXISTS login_sessions (
       token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       expires_at INTEGER NOT NULL
@@ -670,7 +674,7 @@ class DatabaseManager {
 
   createUser(email, username, hashedPassword) {
     return db.transaction(() => {
-      if(this.findUserByEmail(email)||this.findUserByUsername(username)){
+      if(this.findUserByEmail(email)||this.usernameTaken(username)){
         const error=new Error("Account identifier already in use");
         error.code="SQLITE_CONSTRAINT_UNIQUE";
         throw error;
@@ -745,17 +749,37 @@ class DatabaseManager {
     return emailUsername(user?.username);
   }
 
-  changeUsername(userId,value) {
+  usernameTaken(name,userId=null) {
+    const key=name.normalize("NFC").toUpperCase().toLowerCase();
+    const alias=db.prepare("SELECT user_id FROM commander_username_aliases WHERE name_key=?").get(key);
+    if(alias&&alias.user_id!==userId)return true;
+    return db.prepare("SELECT id,username FROM users").all().some(user=>
+      user.id!==userId&&user.username.normalize("NFC").toUpperCase().toLowerCase()===key);
+  }
+
+  changeUsername(userId,value,{consumeItem=false}={}) {
     const name=gamingUsername(value);
     if(!name)return {error:usernameMessage,status:400};
     return db.transaction(()=>{
       const user=this.findUserById(userId);
-      if(!user||!this.canChangeUsername(userId))return {error:"This account is not eligible to change its username.",status:403};
-      if(this.findUserByUsername(name))return {error:"Username is already taken.",status:409};
-      db.prepare("INSERT INTO player_username_changes(user_id,previous_username) VALUES (?,?)").run(userId,user.username);
+      if(!user||(!consumeItem&&!this.canChangeUsername(userId)))return {error:"This account is not eligible to change its username.",status:403};
+      const oldKey=user.username.normalize("NFC").toUpperCase().toLowerCase();
+      if(oldKey===name.normalize("NFC").toUpperCase().toLowerCase())return {error:"Choose a different username.",status:400};
+      if(this.usernameTaken(name,userId))return {error:"Username is already taken.",status:409};
+      const inventory=consumeItem?this.getInventory(userId):null;
+      if(consumeItem&&!(inventory.items.rename_commander>0))return {error:"You do not have that many items.",status:400};
+      if(emailUsername(user.username)){
+        db.prepare("INSERT OR IGNORE INTO player_username_changes(user_id,previous_username) VALUES (?,?)").run(userId,user.username);
+      }else{
+        db.prepare("INSERT OR IGNORE INTO commander_username_aliases(name_key,user_id) VALUES (?,?)").run(oldKey,userId);
+      }
       db.prepare("UPDATE users SET username=? WHERE id=?").run(name,userId);
       db.prepare("UPDATE game_progress SET castle_data=json_set(castle_data,'$.username',?) WHERE user_id=?").run(name,userId);
-      return {username:name,canChangeUsername:false};
+      if(inventory){
+        if(--inventory.items.rename_commander===0)delete inventory.items.rename_commander;
+        db.prepare("UPDATE inventory_reserves SET items=? WHERE user_id=?").run(JSON.stringify(inventory.items),userId);
+      }
+      return {username:name,canChangeUsername:false,...(inventory?{inventory}:{})};
     }).immediate();
   }
 
@@ -765,10 +789,17 @@ class DatabaseManager {
   }
 
   findPublicPlayer(name) {
+    if(typeof name!=="string")return undefined;
     const id=legacyAliasId(name);
-    if(id===null)return this.findUserByUsername(name);
-    const user=this.findUserById(id);
-    return emailUsername(user?.username)?user:this.findUserByUsername(name);
+    if(id!==null){
+      const user=this.findUserById(id);
+      return emailUsername(user?.username)||db.prepare("SELECT 1 FROM player_username_changes WHERE user_id=?").get(id)?user:undefined;
+    }
+    const current=this.findUserByUsername(name);
+    if(current)return current;
+    const key=name.normalize("NFC").toUpperCase().toLowerCase();
+    const alias=db.prepare("SELECT user_id FROM commander_username_aliases WHERE name_key=?").get(key);
+    return alias?this.findUserById(alias.user_id):undefined;
   }
 
   findUserByUsername(username) {
@@ -1916,7 +1947,7 @@ class DatabaseManager {
   }
   useInventoryItem(userId,item,amount,requestId){
     const catalog={landing:"token",attack:"buff",health:"buff",protection:"buff",protocol_reset:"reset"};
-    if(item!=="landing"&&!Object.hasOwn(marketProducts,item))return {error:"This item cannot be used."};
+    if(item==="rename_commander"||item!=="landing"&&!Object.hasOwn(marketProducts,item))return {error:"This item cannot be used."};
     const {effect,percent,tokens}=marketProducts[item]||{};
     const bulkAlien=effect==="alien";
     if(effect&&!bulkAlien&&amount!==1)return {error:"Activate one item at a time."};

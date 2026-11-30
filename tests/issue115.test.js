@@ -44,7 +44,8 @@ test("market activations, timed boosts and extra attempts retain normal limits",
     const newPlayer=name=>game.createUser(name+"@example.test",name,"test-hash").userId;
     const user=newPlayer("Market"),second=newPlayer("Parity");
     assert.equal(game.createAlliance(user,"Market Alliance").error,undefined);
-    db.prepare("INSERT INTO alliance_wallets(user_id,points) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET points=excluded.points").run(user,70000);
+    const marketBudget=1000+Object.values(products).reduce((sum,item)=>sum+item.cost,0);
+    db.prepare("INSERT INTO alliance_wallets(user_id,points) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET points=excluded.points").run(user,marketBudget);
     game.getInventory(user);
     db.prepare("UPDATE inventory_reserves SET resources=? WHERE user_id=?").run('{"Gold":500}',user);
     assert.match(game.buyAllianceMarket(user,"gold").error,/Unknown/);
@@ -53,7 +54,7 @@ test("market activations, timed boosts and extra attempts retain normal limits",
       assert.equal(game.buyAllianceMarket(user,item).inventory.items[item],1,item);
     }
     const wallet=db.prepare("SELECT points FROM alliance_wallets WHERE user_id=?");
-    assert.equal(wallet.get(user).points,70000-Object.values(products).reduce((sum,item)=>sum+item.cost,0));
+    assert.equal(wallet.get(user).points,1000);
     assert.equal(game.useInventoryItem(user,"external_10",1).error,undefined);
     assert.equal(game.buyAllianceMarket(user,"external_10").inventory.items.external_10,1);
     assert.match(game.useInventoryItem(user,"external_10",1).error,/already active/);

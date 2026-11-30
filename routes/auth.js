@@ -84,7 +84,7 @@ router.post("/register", async (req, res) => {
       return res.status(409).json({ message: "Email is already registered." });
     }
 
-    const existingUserByUsername = db.findUserByUsername(name);
+    const existingUserByUsername = db.usernameTaken(name);
     if (existingUserByUsername) {
       return res.status(409).json({ message: "Username is already taken." });
     }
@@ -450,6 +450,12 @@ router.post("/inventory/withdraw",requireSession,(req,res)=>{
 router.post("/inventory/use-item",requireSession,(req,res)=>{
   try {
     const {userId,item,amount,requestId}=req.body;
+    if(item==="rename_commander"){
+      if(req.body.confirmed!==true||amount!==1)return res.status(400).json({message:"Confirm the username change first."});
+      const renamed=db.changeUsername(Number(userId),req.body.username,{consumeItem:true});
+      if(renamed.error)return res.status(renamed.status).json({message:renamed.error});
+      return res.json(renamed);
+    }
     const result=db.useInventoryItem(Number(userId),item,item==="alien_attempt"?amount:Number(amount),requestId);
     if(result.error)return res.status(400).json({message:result.error});
     res.json(result);
