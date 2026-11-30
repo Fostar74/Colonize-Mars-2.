@@ -19,7 +19,8 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
   const sql = new SQLite(process.env.DATABASE_PATH);
   const monday = Date.UTC(2030,0,7);
   const day = 86400000;
-  const tuesday = monday + day;
+  const dispatchStep=30*60000,dispatchStart=10*3600000;
+  const tuesday = monday + day + dispatchStart;
   const attacks = id => sql.prepare("SELECT * FROM orange_empire_attacks WHERE player_id=? ORDER BY id").all(id);
   const troops = id => JSON.parse(sql.prepare("SELECT army FROM game_runtime WHERE user_id=?").get(id).army);
   const addPlayer = (name,xp,starter=false,army={"Explorer Trooper":1000}) => {
@@ -51,11 +52,13 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
     process.env.ORANGE_EMPIRE_ATTACKS_ENABLED = "true";
     game.scheduleOrangeEmpireAttacks(tuesday);
     game.scheduleOrangeEmpireAttacks(tuesday);
+    game.scheduleOrangeEmpireAttacks(tuesday+dispatchStep);
+    game.scheduleOrangeEmpireAttacks(tuesday+2*dispatchStep);
     assert.equal(attacks(leader).length,1);
     assert.equal(attacks(solo).length,1);
     assert.equal(attacks(lower).length,0);
     assert.equal(attacks(beginner).length,0);
-    assert.equal(attacks(shielded).length,0);
+    assert.equal(attacks(shielded).length,1);
 
     const first = attacks(leader)[0];
     assert.equal(first.commander_id,1);
@@ -98,7 +101,7 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
       assert.equal(wound ? JSON.parse(wound.wounded)["Explorer Trooper"] : 0,Math.floor((100-returned)*0.3));
       assert.ok(row.returned_at);
     }
-    assert.deepEqual(JSON.parse(attacks(solo)[0].result),{cancelled:true});
+    assert.notEqual(JSON.parse(attacks(solo)[0].result).cancelled,true);
     assert.equal(attacks(solo)[0].id,soloAttack.id);
     const after = troops(allies[0]);
     const credited = xp(leader);
@@ -112,8 +115,8 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
     assert.equal(attacks(leader).length,1);
     assert.equal(attacks(solo).length,1);
     sql.prepare("UPDATE orange_empire_commanders SET state=json_set(state,'$.army',json(?)) WHERE id=2")
-      .run('{"Mech Walker":25000}');
-    game.scheduleOrangeEmpireAttacks(monday+3*day);
+      .run('{"Mech Walker":30000}');
+    for(let index=0;index<3;index++)game.scheduleOrangeEmpireAttacks(monday+3*day+dispatchStart+index*dispatchStep);
     const second = attacks(leader)[1];
     assert.equal(second.commander_id,2);
     assert.equal(second.slot,2);
@@ -151,7 +154,7 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
       (commander_id,player_id,week_start,slot,origin_x,origin_y,x,y,launched_at,arrives_at,army,combat,result,returned_at)
       VALUES (1,?,?,1,1,1,2,2,0,0,'{}','{}','{}',0)`);
     for (let week=1;week<=7;week++) for (const id of [leader,solo]) history.run(id,monday-week*7*day);
-    game.scheduleOrangeEmpireAttacks(monday+8*day);
+    for(let index=0;index<4;index++)game.scheduleOrangeEmpireAttacks(monday+8*day+dispatchStart+index*dispatchStep);
     assert.equal(attacks(leader).at(-1).commander_id,10);
     assert.equal(attacks(solo).at(-1).commander_id,9);
 

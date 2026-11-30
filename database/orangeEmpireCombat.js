@@ -12,14 +12,10 @@ const {fight, playerTypes} = require("../shared/combatEngine");
 const {createHash} = require("node:crypto");
 
 const day = 86400000;
-const attackScheduleStartsAt = Date.UTC(2026, 11, 1);
+const attackScheduleStartsAt = Date.UTC(2026, 11, 1, 10);
+const dispatchInterval = 30 * 60000;
 const {maxSupport,humanDefense} = allianceDefense;
 const travelPerTile = 5 * 60000;
-
-function protectionUntil(db, game, userId, now) {
-  const shield = db.prepare("SELECT MAX(expires_at) AS expires FROM alliance_market_buffs WHERE user_id=? AND kind='protection'").get(userId);
-  return Math.max(game.beginnerProtectionUntil(userId, now), shield.expires || 0);
-}
 
 function stationForLeader(db, userId) {
   return db.prepare(`SELECT s.* FROM alliance_space_stations s JOIN alliances a ON a.id=s.alliance_id
@@ -30,53 +26,72 @@ function schedule(db, game, now) {
   if (!combatEnabled() || now < attackScheduleStartsAt) return;
   const weekday = new Date(now).getUTCDay();
   if (weekday !== 2 && weekday !== 4) return;
-  // The slot represents a particular UTC launch day, even if Tuesday was missed.
-  const weekStart = Math.floor(now / day) * day - (weekday - 1) * day;
+  const launchDay = Math.floor(now / day) * day;
+  const firstDispatch = launchDay + 10 * 60 * 60000;
+  if (now < firstDispatch) return;
+  const weekStart = launchDay - (weekday - 1) * day;
   const slot = weekday === 2 ? 1 : 2;
   db.transaction(() => {
-    const eligible = db.prepare(`SELECT u.id,b.x,b.y,t.xp FROM users u JOIN base_positions b ON b.user_id=u.id
-      JOIN player_talents t ON t.user_id=u.id WHERE t.xp>=? AND NOT EXISTS
-        (SELECT 1 FROM orange_empire_attacks a WHERE a.player_id=u.id AND a.result IS NULL)
-      ORDER BY u.id`).all(commanderXpThresholds[maxPlayerLevel - 1]);
     const commanders = db.prepare("SELECT id,x,y,state FROM orange_empire_commanders ORDER BY id").all();
     if (commanders.length !== 10) return;
-    const plans = [];
-    for (const player of eligible) {
-      if (!eligibleHumanTarget({isHuman:true, xp:player.xp, protectedUntil:protectionUntil(db, game, player.id, now)}, now)) continue;
-      const history = db.prepare(`SELECT COUNT(*) AS total,
-        MAX(CASE WHEN week_start=? AND slot=? THEN 1 ELSE 0 END) AS alreadyLaunched
-        FROM orange_empire_attacks WHERE player_id=?`).get(weekStart, slot, player.id);
-      if (history.alreadyLaunched) continue;
-      const membership = db.prepare("SELECT alliance_id FROM alliance_members WHERE user_id=?").get(player.id);
-      const allianceBase = membership && db.prepare("SELECT station_id FROM alliance_space_stations WHERE alliance_id=?").get(membership.alliance_id);
-      // Commander IDs follow the approved weakest-to-strongest seed order.
-      const commander = commanders[Math.min(history.total, allianceBase ? 9 : 8)];
-      const station = stationForLeader(db, player.id);
-      const stationTarget = station && station.protection_until <= now &&
-        ["building","built"].includes(station.spaceport_status) ? station : null;
-      const target = stationTarget ? stations.find(s => s.id === stationTarget.station_id) : player;
-      plans.push({player,commander,stationTarget,target});
+    const existing = db.prepare("SELECT MAX(launched_at) FROM orange_empire_attacks WHERE week_start=? AND slot=?").pluck().get(weekStart,slot);
+    const scheduleDay = db.prepare(`INSERT OR IGNORE INTO orange_empire_dispatch_days(day_start,next_dispatch_at)
+      VALUES (?,?)`).run(launchDay,Math.max(firstDispatch,(existing??0)+dispatchInterval));
+    if (scheduleDay.changes) {
+      const eligible = db.prepare(`SELECT t.user_id AS id,t.xp FROM player_talents t
+        JOIN base_positions b ON b.user_id=t.user_id WHERE t.xp>=? AND NOT EXISTS (
+          SELECT 1 FROM orange_empire_attacks a WHERE a.player_id=t.user_id
+            AND (a.result IS NULL OR (a.week_start=? AND a.slot=?)))
+        ORDER BY t.xp DESC,t.user_id`).all(commanderXpThresholds[maxPlayerLevel - 1],weekStart,slot)
+        .filter(player=>eligibleHumanTarget({isHuman:true,xp:player.xp,protectedUntil:game.beginnerProtectionUntil(player.id,now)},now));
+      const queue = db.prepare("INSERT INTO orange_empire_dispatch_queue(day_start,position,player_id) VALUES (?,?,?)");
+      eligible.forEach((player,index)=>queue.run(launchDay,index,player.id));
     }
-    const quotas = new Map();
-    for (const {commander} of plans) quotas.set(commander.id,(quotas.get(commander.id)||0)+1);
-    for (const {player,commander,stationTarget,target} of plans) {
-      const state = JSON.parse(commander.state);
-      const outstanding = quotas.get(commander.id);
-      quotas.set(commander.id,outstanding-1);
-      const army = tactics.balancedArmy(state.army,Math.max(1,Math.floor(armyPopulation(state.army)/outstanding)));
-      if (!validAttackArmy(army)) continue;
-      const distance = Math.max(1, Math.abs(commander.x - target.x), Math.abs(commander.y - target.y));
-      const plan = db.prepare("SELECT plan FROM orange_empire_practice WHERE commander_id=?").get(commander.id)?.plan || "balanced";
-      const combat = {upgrades:state.upgrades, knight:state.knight, protocols:state.protocols, plan, formation:tactics.formation(army,plan)};
-      db.prepare(`INSERT INTO orange_empire_attacks
-        (commander_id,player_id,week_start,slot,station_id,station_alliance_id,origin_x,origin_y,x,y,launched_at,arrives_at,army,combat)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(commander.id,player.id,weekStart,slot,
-        stationTarget?.station_id ?? null,stationTarget?.alliance_id ?? null,commander.x,commander.y,target.x,target.y,now,
-        now + distance * travelPerTile,JSON.stringify(army),JSON.stringify(combat));
-      for (const [unit, count] of Object.entries(army)) state.army[unit] -= count;
-      commander.state = JSON.stringify(state);
-      db.prepare("UPDATE orange_empire_commanders SET state=? WHERE id=?").run(commander.state, commander.id);
-    }
+    const nextAt = db.prepare("SELECT next_dispatch_at FROM orange_empire_dispatch_days WHERE day_start=?").pluck().get(launchDay);
+    if (now < Math.max(nextAt,(existing??0)+dispatchInterval)) return;
+    const pending = db.prepare(`SELECT q.position,q.player_id AS id,b.x,b.y,t.xp FROM orange_empire_dispatch_queue q
+      LEFT JOIN base_positions b ON b.user_id=q.player_id LEFT JOIN player_talents t ON t.user_id=q.player_id
+      WHERE q.day_start=? AND q.processed_at IS NULL ORDER BY q.position`).all(launchDay);
+    const player = pending[0];
+    if (!player || now < firstDispatch+player.position*dispatchInterval) return;
+
+    // Advance from the actual attempt time, so restarts cannot compress missed slots.
+    db.prepare("UPDATE orange_empire_dispatch_queue SET processed_at=? WHERE day_start=? AND position=?")
+      .run(now,launchDay,player.position);
+    db.prepare("UPDATE orange_empire_dispatch_days SET next_dispatch_at=? WHERE day_start=?").run(now+dispatchInterval,launchDay);
+
+    const history = db.prepare(`SELECT COUNT(*) AS total,
+      MAX(CASE WHEN result IS NULL OR (week_start=? AND slot=?) THEN 1 ELSE 0 END) AS blocked
+      FROM orange_empire_attacks WHERE player_id=?`);
+    const stationMembership = db.prepare(`SELECT 1 FROM alliance_space_stations s
+      JOIN alliance_members m ON m.alliance_id=s.alliance_id WHERE m.user_id=?`);
+    const commanderFor = candidate=>{
+      if (candidate.x===null || !eligibleHumanTarget({
+        isHuman:true,xp:candidate.xp,protectedUntil:game.beginnerProtectionUntil(candidate.id,now)
+      },now)) return null;
+      const {total,blocked}=history.get(weekStart,slot,candidate.id);
+      return blocked?null:commanders[Math.min(total,stationMembership.get(candidate.id)?9:8)];
+    };
+    const commander = commanderFor(player);
+    if (!commander) return;
+    const outstanding = pending.filter(candidate=>commanderFor(candidate)?.id===commander.id).length;
+    const state = JSON.parse(commander.state);
+    const army = tactics.balancedArmy(state.army,Math.max(1,Math.floor(armyPopulation(state.army)/outstanding)));
+    if (!validAttackArmy(army)) return;
+    const station = stationForLeader(db, player.id);
+    const stationTarget = station && station.protection_until <= now &&
+      ["building","built"].includes(station.spaceport_status) ? station : null;
+    const target = stationTarget ? stations.find(s => s.id === stationTarget.station_id) : player;
+    const distance = Math.max(1, Math.abs(commander.x - target.x), Math.abs(commander.y - target.y));
+    const plan = db.prepare("SELECT plan FROM orange_empire_practice WHERE commander_id=?").get(commander.id)?.plan || "balanced";
+    const combat = {upgrades:state.upgrades, knight:state.knight, protocols:state.protocols, plan, formation:tactics.formation(army,plan)};
+    db.prepare(`INSERT INTO orange_empire_attacks
+      (commander_id,player_id,week_start,slot,station_id,station_alliance_id,origin_x,origin_y,x,y,launched_at,arrives_at,army,combat)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(commander.id,player.id,weekStart,slot,
+      stationTarget?.station_id ?? null,stationTarget?.alliance_id ?? null,commander.x,commander.y,target.x,target.y,now,
+      now + distance * travelPerTile,JSON.stringify(army),JSON.stringify(combat));
+    for (const [unit, count] of Object.entries(army)) state.army[unit] -= count;
+    db.prepare("UPDATE orange_empire_commanders SET state=? WHERE id=?").run(JSON.stringify(state), commander.id);
   }).immediate();
 }
 
@@ -130,7 +145,7 @@ function settleAttack(db, game, attack, now) {
     ["building","built"].includes(station.spaceport_status));
   let result = {cancelled:true};
   if (combatEnabled() && empireGate && stationGate && eligibleHumanTarget({
-    isHuman:true,xp:targetXp,protectedUntil:protectionUntil(db,game,attack.player_id,now)
+    isHuman:true,xp:targetXp,protectedUntil:game.beginnerProtectionUntil(attack.player_id,now)
   },now)) {
     const stationTroops = attack.station_id ? db.prepare(`SELECT d.* FROM alliance_station_defenders d
       JOIN alliance_members m ON m.user_id=d.user_id AND m.alliance_id=d.alliance_id

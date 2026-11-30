@@ -84,6 +84,14 @@ function migrate(db) {
     );
     CREATE INDEX IF NOT EXISTS orange_empire_attack_arrivals ON orange_empire_attacks(arrives_at) WHERE result IS NULL;
     CREATE INDEX IF NOT EXISTS orange_empire_attack_returns ON orange_empire_attacks(returns_at) WHERE returned_at IS NULL;
+    CREATE TABLE IF NOT EXISTS orange_empire_dispatch_days (
+      day_start INTEGER PRIMARY KEY, next_dispatch_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS orange_empire_dispatch_queue (
+      day_start INTEGER NOT NULL REFERENCES orange_empire_dispatch_days(day_start),
+      position INTEGER NOT NULL, player_id INTEGER NOT NULL, processed_at INTEGER,
+      PRIMARY KEY(day_start,position), UNIQUE(day_start,player_id)
+    );
     CREATE TABLE IF NOT EXISTS orange_empire_support (
       id INTEGER PRIMARY KEY,
       attack_id INTEGER NOT NULL REFERENCES orange_empire_attacks(id),
