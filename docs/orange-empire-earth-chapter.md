@@ -14,4 +14,4 @@ Player-versus-player and Orange Empire battles award the sum of shared training 
 
 The existing seven-day alliance spaceport project is the completion milestone for the Mars spaceship. There is no separate spaceship project. The completion and award are atomic. The earliest scheduled completion wins, with the lower station ID breaking an exact tie. The winning alliance member with the highest stored player XP at settlement receives the permanent Defender of the Earth title. Tied XP goes to the lower player ID. The winner and title persist if the holder later leaves the alliance or the alliance renames. Stations already marked built before this change lack the timestamps needed to reconstruct a historical race, so the award applies to the first recorded completion.
 
-Production keeps `ORANGE_EMPIRE_ATTACKS_ENABLED=false`.
+Production enables `ORANGE_EMPIRE_ATTACKS_ENABLED` for the Tuesday and Thursday UTC launch windows, beginning 2026-12-01 at 00:00 UTC.

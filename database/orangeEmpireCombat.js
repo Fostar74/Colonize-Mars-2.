@@ -3,7 +3,7 @@ const {combatEnabled, eligibleHumanTarget, validAttackArmy} = require("./orangeE
 const tactics = require("./orangeEmpireTactics");
 const {calculateCargoCapacity,calculateLoot} = require("./pvpLoot");
 const {xpForKills,awardHuman} = require("./combatXp");
-const {maxPlayerLevel} = require("../src/shared/playerTargeting");
+const {commanderXpThresholds, maxPlayerLevel} = require("../src/shared/playerTargeting");
 const {defaultFormation} = require("../src/shared/formations");
 const {armyPopulation} = require("../src/shared/unitProfiles");
 const {equipmentCombatBonuses} = require("../src/shared/cyberKnightEquipment");
@@ -12,6 +12,7 @@ const {fight, playerTypes} = require("../shared/combatEngine");
 const {createHash} = require("node:crypto");
 
 const day = 86400000;
+const attackScheduleStartsAt = Date.UTC(2026, 11, 1);
 const {maxSupport,humanDefense} = allianceDefense;
 const travelPerTile = 5 * 60000;
 
@@ -26,23 +27,26 @@ function stationForLeader(db, userId) {
 }
 
 function schedule(db, game, now) {
-  if (!combatEnabled()) return;
+  if (!combatEnabled() || now < attackScheduleStartsAt) return;
+  const weekday = new Date(now).getUTCDay();
+  if (weekday !== 2 && weekday !== 4) return;
+  // The slot represents a particular UTC launch day, even if Tuesday was missed.
+  const weekStart = Math.floor(now / day) * day - (weekday - 1) * day;
+  const slot = weekday === 2 ? 1 : 2;
   db.transaction(() => {
-    const date = new Date(now);
-    const weekStart = Math.floor(now / day) * day - ((date.getUTCDay() + 6) % 7) * day;
-    const availableSlots = now >= weekStart + 3 * day ? 2 : 1;
     const eligible = db.prepare(`SELECT u.id,b.x,b.y,t.xp FROM users u JOIN base_positions b ON b.user_id=u.id
       JOIN player_talents t ON t.user_id=u.id WHERE t.xp>=? AND NOT EXISTS
         (SELECT 1 FROM orange_empire_attacks a WHERE a.player_id=u.id AND a.result IS NULL)
-      ORDER BY u.id`).all((maxPlayerLevel - 1) * 1000);
+      ORDER BY u.id`).all(commanderXpThresholds[maxPlayerLevel - 1]);
     const commanders = db.prepare("SELECT id,x,y,state FROM orange_empire_commanders ORDER BY id").all();
     if (commanders.length !== 10) return;
     const plans = [];
     for (const player of eligible) {
       if (!eligibleHumanTarget({isHuman:true, xp:player.xp, protectedUntil:protectionUntil(db, game, player.id, now)}, now)) continue;
-      const history = db.prepare(`SELECT COUNT(*) AS total, COALESCE(MAX(CASE WHEN week_start=? THEN slot END),0) AS used
-        FROM orange_empire_attacks WHERE player_id=?`).get(weekStart, player.id);
-      if (history.used >= availableSlots) continue;
+      const history = db.prepare(`SELECT COUNT(*) AS total,
+        MAX(CASE WHEN week_start=? AND slot=? THEN 1 ELSE 0 END) AS alreadyLaunched
+        FROM orange_empire_attacks WHERE player_id=?`).get(weekStart, slot, player.id);
+      if (history.alreadyLaunched) continue;
       const membership = db.prepare("SELECT alliance_id FROM alliance_members WHERE user_id=?").get(player.id);
       const allianceBase = membership && db.prepare("SELECT station_id FROM alliance_space_stations WHERE alliance_id=?").get(membership.alliance_id);
       // Commander IDs follow the approved weakest-to-strongest seed order.
@@ -51,11 +55,11 @@ function schedule(db, game, now) {
       const stationTarget = station && station.protection_until <= now &&
         ["building","built"].includes(station.spaceport_status) ? station : null;
       const target = stationTarget ? stations.find(s => s.id === stationTarget.station_id) : player;
-      plans.push({player,commander,slot:history.used+1,stationTarget,target});
+      plans.push({player,commander,stationTarget,target});
     }
     const quotas = new Map();
     for (const {commander} of plans) quotas.set(commander.id,(quotas.get(commander.id)||0)+1);
-    for (const {player,commander,slot,stationTarget,target} of plans) {
+    for (const {player,commander,stationTarget,target} of plans) {
       const state = JSON.parse(commander.state);
       const outstanding = quotas.get(commander.id);
       quotas.set(commander.id,outstanding-1);
@@ -299,4 +303,4 @@ function reports(db,userId,limit=20,includeReplay=false) {
     });
 }
 
-module.exports = {schedule, sendSupport, settle, mapAttacks, reports};
+module.exports = {attackScheduleStartsAt, schedule, sendSupport, settle, mapAttacks, reports};

@@ -4,6 +4,8 @@ const {mkdtempSync,rmSync} = require("node:fs");
 const {tmpdir} = require("node:os");
 const {join} = require("node:path");
 const SQLite = require("better-sqlite3");
+const {commanderXpThresholds} = require("../src/shared/playerTargeting");
+const maxXp = commanderXpThresholds.at(-1);
 const {armyPopulation} = require("../src/shared/unitProfiles");
 
 const directory = mkdtempSync(join(tmpdir(),"orange-empire-combat-"));
@@ -17,6 +19,7 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
   const sql = new SQLite(process.env.DATABASE_PATH);
   const monday = Date.UTC(2030,0,7);
   const day = 86400000;
+  const tuesday = monday + day;
   const attacks = id => sql.prepare("SELECT * FROM orange_empire_attacks WHERE player_id=? ORDER BY id").all(id);
   const troops = id => JSON.parse(sql.prepare("SELECT army FROM game_runtime WHERE user_id=?").get(id).army);
   const addPlayer = (name,xp,starter=false,army={"Explorer Trooper":1000}) => {
@@ -29,11 +32,11 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
     return id;
   };
   try {
-    const leader = addPlayer("Leader",39000,false,{"Explorer Trooper":900000});
-    const solo = addPlayer("Solo",39000,false,{});
-    const lower = addPlayer("Lower",38999);
-    const beginner = addPlayer("Beginner",39000,true);
-    const shielded = addPlayer("Shielded",39000);
+    const leader = addPlayer("Leader",maxXp,false,{"Explorer Trooper":900000});
+    const solo = addPlayer("Solo",maxXp,false,{});
+    const lower = addPlayer("Lower",maxXp-1);
+    const beginner = addPlayer("Beginner",maxXp,true);
+    const shielded = addPlayer("Shielded",maxXp);
     sql.prepare("INSERT INTO alliance_market_buffs(user_id,kind,expires_at) VALUES (?,'protection',?)").run(shielded,monday+30*day);
     game.createAlliance(leader,"Defenders");
     const allianceId = game.allianceState(leader).alliance.id;
@@ -46,8 +49,8 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
     assert.equal(attacks(leader).length,0);
     assert.deepEqual(game.getOrangeEmpireCombat(leader),{});
     process.env.ORANGE_EMPIRE_ATTACKS_ENABLED = "true";
-    game.scheduleOrangeEmpireAttacks(monday);
-    game.scheduleOrangeEmpireAttacks(monday);
+    game.scheduleOrangeEmpireAttacks(tuesday);
+    game.scheduleOrangeEmpireAttacks(tuesday);
     assert.equal(attacks(leader).length,1);
     assert.equal(attacks(solo).length,1);
     assert.equal(attacks(lower).length,0);
@@ -60,20 +63,20 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
     assert.equal(first.arrives_at-first.launched_at,300000*Math.max(1,Math.abs(first.x-first.origin_x),Math.abs(first.y-first.origin_y)));
     assert.ok(armyPopulation(JSON.parse(first.army))<=50000);
     assert.ok(game.getOrangeEmpireCombat(allies[0]).orangeEmpireAttacks.some(attack=>attack.id===first.id));
-    assert.match(game.sendOrangeEmpireSupport(solo,first.id,{"Explorer Trooper":100},monday).error,/ally/);
+    assert.match(game.sendOrangeEmpireSupport(solo,first.id,{"Explorer Trooper":100},tuesday).error,/ally/);
     assert.match(game.sendOrangeEmpireSupport(allies[0],first.id,{"Explorer Trooper":100},first.arrives_at-1).error,/late/);
     for (const ally of allies.slice(0,3)) {
-      assert.ok(game.sendOrangeEmpireSupport(ally,first.id,{"Explorer Trooper":100},monday).missionId);
+      assert.ok(game.sendOrangeEmpireSupport(ally,first.id,{"Explorer Trooper":100},tuesday).missionId);
       assert.equal(troops(ally)["Explorer Trooper"],900);
     }
-    assert.match(game.sendOrangeEmpireSupport(allies[3],first.id,{"Explorer Trooper":100},monday).error,/slot/);
+    assert.match(game.sendOrangeEmpireSupport(allies[3],first.id,{"Explorer Trooper":100},tuesday).error,/slot/);
 
     const setEliteSnapshot = id => sql.prepare("UPDATE orange_empire_attacks SET combat=json_set(combat,'$.protocols',json(?),'$.knight.equippedItems',json('{}')) WHERE id=?")
       .run('{"Battle Command":3}',id);
     setEliteSnapshot(first.id);
     const soloAttack = attacks(solo)[0];
-    sql.prepare("INSERT INTO alliance_market_buffs(user_id,kind,expires_at) VALUES (?,'protection',?)").run(solo,monday+day);
-    game.advanceCampaignTimeline(monday+day);
+    sql.prepare("INSERT INTO alliance_market_buffs(user_id,kind,expires_at) VALUES (?,'protection',?)").run(solo,monday+2*day);
+    game.advanceCampaignTimeline(monday+2*day);
     const resolved = JSON.parse(attacks(leader)[0].result);
     assert.equal(resolved.victory,false);
     assert.ok(resolved.defenderSurvivors["Explorer Trooper"]>50000);
@@ -84,7 +87,7 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
     assert.deepEqual(desertions.filter(event=>event.contingentId!==undefined).map(event=>event.deserted),[6,6,6]);
     assert.deepEqual(game.getOrangeEmpireReports(leader).find(report=>report.id===first.id).result.report[0].events,desertions);
     const xp = id=>sql.prepare("SELECT xp FROM player_talents WHERE user_id=?").get(id).xp;
-    assert.equal(xp(leader),39000+resolved.combatXp.defender);
+    assert.equal(xp(leader),maxXp+resolved.combatXp.defender);
     assert.ok(sql.prepare("SELECT 1 FROM orange_empire_lessons WHERE lesson='plan:balanced'").get());
     for (const row of sql.prepare("SELECT * FROM orange_empire_support WHERE attack_id=?").all(first.id)) {
       const returned = JSON.parse(row.army)["Explorer Trooper"];
@@ -99,7 +102,7 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
     assert.equal(attacks(solo)[0].id,soloAttack.id);
     const after = troops(allies[0]);
     const credited = xp(leader);
-    game.advanceCampaignTimeline(monday+day);
+    game.advanceCampaignTimeline(monday+2*day);
     assert.deepEqual(troops(allies[0]),after);
     assert.equal(xp(leader),credited);
 
@@ -148,12 +151,12 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
       (commander_id,player_id,week_start,slot,origin_x,origin_y,x,y,launched_at,arrives_at,army,combat,result,returned_at)
       VALUES (1,?,?,1,1,1,2,2,0,0,'{}','{}','{}',0)`);
     for (let week=1;week<=7;week++) for (const id of [leader,solo]) history.run(id,monday-week*7*day);
-    game.scheduleOrangeEmpireAttacks(monday+7*day);
+    game.scheduleOrangeEmpireAttacks(monday+8*day);
     assert.equal(attacks(leader).at(-1).commander_id,10);
     assert.equal(attacks(solo).at(-1).commander_id,9);
 
     delete process.env.ORANGE_EMPIRE_ATTACKS_ENABLED;
-    game.advanceCampaignTimeline(monday+8*day);
+    game.advanceCampaignTimeline(monday+9*day);
     assert.deepEqual(JSON.parse(attacks(leader).at(-1).result),{cancelled:true});
     assert.ok(attacks(leader).at(-1).returned_at);
   } finally {

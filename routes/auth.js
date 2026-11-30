@@ -6,6 +6,8 @@ const router = express.Router();
 const bcrypt = require("bcrypt");
 const {maxBytes,normalizeAvatar} = require("../database/playerAvatars");
 const DatabaseManager = require("../database/database");
+const {combatEnabled:orangeEmpireCombatEnabled}=require("../database/orangeEmpire");
+const {attackScheduleStartsAt}=require("../database/orangeEmpireCombat");
 
 const db = new DatabaseManager();
 router.use((req,res,next)=>{
@@ -34,6 +36,9 @@ const eventSettlementTimer=setInterval(()=>{
   finally{settlingEndedEvents=false;}
 },15000);
 if(typeof eventSettlementTimer.unref==="function")eventSettlementTimer.unref();
+console.info("Orange Empire attack scheduler:",orangeEmpireCombatEnabled()?"enabled":"disabled",
+  "(Orange Empire preview "+(process.env.ORANGE_EMPIRE_ENABLED==="true"?"enabled":"disabled")+")",
+  "launches on Tuesday and Thursday UTC from",new Date(attackScheduleStartsAt).toISOString());
 if (process.env.ORANGE_EMPIRE_ENABLED === "true") {
   const advanceOrangeEmpire = () => {
     try { db.advanceOrangeEmpire(); db.scheduleOrangeEmpireAttacks(); }

@@ -7,7 +7,7 @@ const {spawn, spawnSync} = require("node:child_process");
 const {once} = require("node:events");
 const SQLite = require("better-sqlite3");
 const {touchesTile} = require("../src/shared/mapSpacing");
-const {maxPlayerLevel} = require("../src/shared/playerTargeting");
+const {commanderXpThresholds} = require("../src/shared/playerTargeting");
 const {buildingMaxLevel} = require("../src/shared/unitEconomy");
 const {profileFor} = require("../src/shared/unitProfiles");
 const {eligibleHumanTarget, validAttackArmy} = require("../database/orangeEmpire");
@@ -160,7 +160,7 @@ test("opt-in map, idempotent placement, bounded development and persisted NPC-on
 
 test("future NPC targeting requires a max-level human outside protection and a valid march population", () => {
   const now = 100;
-  const maxXp = (maxPlayerLevel - 1) * 1000;
+  const maxXp = commanderXpThresholds.at(-1);
   assert.equal(eligibleHumanTarget({isHuman:true, xp:maxXp - 1}, now), false);
   assert.equal(eligibleHumanTarget({isHuman:false, xp:maxXp}, now), false);
   assert.equal(eligibleHumanTarget({isHuman:true, xp:maxXp, protectedUntil:now + 1}, now), false);
