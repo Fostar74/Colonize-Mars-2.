@@ -1,6 +1,6 @@
 import marketProducts from "../shared/allianceMarket";
 import { useLanguage } from "../language";
-import React,{useEffect,useState,useCallback} from "react";
+import React,{useEffect,useState,useCallback,useRef} from "react";
 import unitEconomy from "../shared/unitEconomy";
 import goldIcon from "../images/gold.png";
 import ironIcon from "../images/iron.png";
@@ -20,7 +20,7 @@ const marketItems=[
   {id:"health",label:"Army Health +10% (1h)",description:"Increases army health for one hour.",bulgarianLabel:"Живот на армията +10% (1 ч.)",bulgarianDescription:"Увеличава живота на армията за един час.",icon:marketItemIcon},
   {id:"protection",label:"Plasma Shield (24h)",description:"Surrounds your base with a protective plasma bubble for 24 hours.",bulgarianLabel:"Плазмен щит (24 ч.)",bulgarianDescription:"Обгръща базата ти със защитен плазмен балон за 24 часа.",icon:marketItemIcon},
   ...Object.entries(marketProducts).filter(([,item])=>item.effect).map(([id,item])=>({
-    id,label:item.label,bulgarianLabel:item.bg,icon:marketItemIcon,single:true,
+    id,label:item.label,bulgarianLabel:item.bg,icon:marketItemIcon,single:item.effect!=="alien",
     description:item.percent
       ? "Lasts eight hours. Only the strongest active bonus for this activity applies."
       : "Adds one attempt after the regular daily attempts are used. Normal access requirements still apply.",
@@ -39,6 +39,8 @@ export default function Inventory(){
   const [busy,setBusy]=useState(false);
   const [selectedItem,setSelectedItem]=useState(null);
   const [itemAmount,setItemAmount]=useState("1");
+  const pendingAlienActivation=useRef(null);
+  const activatingAlien=useRef(false);
   const userId=sessionStorage.getItem("userId");
   const refresh=useCallback(async()=>{
     if(!userId)return;
@@ -64,20 +66,34 @@ export default function Inventory(){
     }catch(e){setMessage(e.message);}finally{setBusy(false);}
   };
   const activateItem=async(item,amount)=>{
+    const bulkAlien=item==="alien_attempt";
+    if(bulkAlien){
+      if(activatingAlien.current)return;
+      if(pendingAlienActivation.current?.amount!==amount){
+        pendingAlienActivation.current={amount,requestId:crypto.randomUUID()};
+      }
+      activatingAlien.current=true;
+    }
     setBusy(true);setMessage("");
     try{
-      const r=await fetch(api+"/inventory/use-item",{method:"POST",headers:{...headers(),"Content-Type":"application/json"},body:JSON.stringify({userId,item,amount})});
-      const d=await r.json();if(!r.ok)throw Error(d.message||"Item could not be used.");
-      setReserve(d.inventory);setSelectedItem(null);setItemAmount("1");setMessage(t(amount===1?"1 item activated.":amount+" items activated.",amount===1?"Предметът е активиран.":amount+" предмета са активирани."));
+      const requestId=bulkAlien?pendingAlienActivation.current.requestId:undefined;
+      const r=await fetch(api+"/inventory/use-item",{method:"POST",headers:{...headers(),"Content-Type":"application/json"},body:JSON.stringify({userId,item,amount,requestId})});
+      const d=await r.json();
+      if(bulkAlien&&(r.ok||r.status>=400&&r.status<500))pendingAlienActivation.current=null;
+      if(!r.ok){
+        if(bulkAlien&&r.status===400)await refresh();
+        throw Error(d.message||"Item could not be used.");
+      }
+      setReserve(d.inventory);setSelectedItem(null);setItemAmount("1");setMessage(d.alreadyActivated?t("This activation was already completed.","Това активиране вече е изпълнено."):t(amount===1?"1 item activated.":amount+" items activated.",amount===1?"Предметът е активиран.":amount+" предмета са активирани."));
       window.dispatchEvent(new Event("game-progress-updated"));
-    }catch(e){setMessage(e.message);}finally{setBusy(false);}
+    }catch(e){setMessage(e.message);}finally{if(bulkAlien)activatingAlien.current=false;setBusy(false);}
   };
   const card={padding:12,border:"1px solid #4a6c83",background:"#172c40",borderRadius:8};
   const button={padding:"8px 12px",background:"#205c78",border:"1px solid #668ba3",borderRadius:6,color:"white",cursor:"pointer"};
   const rows=tab==="resources"?names:Object.values(unitEconomy.categories).flat().filter(n=>Number(reserve?.army?.[n]||0)>0);
   return <div style={{color:"white"}}>
     <p>{t("Inventory is your separate emergency reserve. Building, training and combat use only resources and troops already in your base.","Инвентарът е отделен резерв. Строежът, обучението и битките използват само ресурсите и войските в базата.")}</p>
-    <div style={{display:"flex",gap:8,marginBottom:16}}>
+    <div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:16}}>
       {["resources","army","items","boosters"].map(tabKey=><button key={tabKey} style={{...button,background:tab===tabKey?"#26765e":"#20384d"}} onClick={()=>setTab(tabKey)}>{tabKey==="resources"?localLabel("Resources"):tabKey==="army"?localLabel("Army"):tabKey==="items"?t("Market Items","Предмети от пазара"):localLabel("Boosters")}</button>)}
     </div>
     {message&&<p role="status">{localLabel(message)}</p>}
@@ -106,12 +122,20 @@ export default function Inventory(){
         </div>})}
       </div>
       {!Object.values(reserve.items||{}).some(count=>count>0)&&<p>{t("No alliance market items in inventory.","Нямаш предмети от алиансния пазар в инвентара.")}</p>}
-      {selectedItem&&(()=>{const item=marketItems.find(entry=>entry.id===selectedItem),count=Number(reserve.items?.[selectedItem]||0);if(!item||count<1)return null;const amount=Number(itemAmount);return <section style={{...card,marginTop:14,border:"1px solid #83e6ff"}}>
+      {selectedItem&&(()=>{const item=marketItems.find(entry=>entry.id===selectedItem),count=Number(reserve.items?.[selectedItem]||0);if(!item||count<1)return null;const amount=Number(itemAmount),bulkAlien=item.id==="alien_attempt";return <section style={{...card,marginTop:14,border:"1px solid #83e6ff"}}>
         <div style={{display:"flex",alignItems:"center",gap:12}}>
           <img src={item.icon} alt="" width="72" height="72" style={{objectFit:"contain"}}/>
           <div><h3 style={{margin:"0 0 6px"}}>{t(item.label,item.bulgarianLabel)}</h3><div>{t(item.description,item.bulgarianDescription)}</div></div>
         </div>
-        {selectedItem!=="protocol_reset"&&!item.single&&<label style={{display:"block",marginTop:14}}>{t("How many items do you want to activate?","Колко предмета искаш да активираш?")}
+        {bulkAlien?<fieldset disabled={busy} style={{margin:"14px 0 0",padding:0,border:0,minWidth:0}}>
+          <legend>{t("How many items do you want to activate?","Колко предмета искаш да активираш?")}</legend>
+          <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:6,marginTop:6}}>
+            <button type="button" style={button} aria-label={t("Decrease quantity","Намали количеството")} disabled={amount<=1} onClick={()=>setItemAmount(String(Math.max(1,Math.min(count,Math.floor(amount)||1)-1)))}>−</button>
+            <input aria-label={t("Activation quantity","Количество за активиране")} type="number" inputMode="numeric" min="1" max={count} step="1" value={itemAmount} onChange={event=>setItemAmount(event.target.value)} style={{width:"5rem",maxWidth:"100%",padding:8,boxSizing:"border-box"}}/>
+            <button type="button" style={button} aria-label={t("Increase quantity","Увеличи количеството")} disabled={amount>=count} onClick={()=>setItemAmount(String(Math.min(count,Math.max(1,(Math.floor(amount)||0)+1))))}>+</button>
+            <button type="button" style={button} onClick={()=>setItemAmount(String(count))}>{t("MAX","МАКС.")}</button>
+          </div>
+        </fieldset>:selectedItem!=="protocol_reset"&&!item.single&&<label style={{display:"block",marginTop:14}}>{t("How many items do you want to activate?","Колко предмета искаш да активираш?")}
           <input type="number" min="1" max={count} step="1" value={itemAmount} onChange={event=>setItemAmount(event.target.value)} style={{display:"block",width:130,padding:8,marginTop:6}}/>
         </label>}
         <p>{t("Available:","Налични:")} {count.toLocaleString(locale)}</p>

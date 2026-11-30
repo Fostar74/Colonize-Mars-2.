@@ -1914,15 +1914,18 @@ class DatabaseManager {
     return db.prepare("SELECT percent,starts_at,expires_at FROM market_boost_windows WHERE user_id=? AND effect=? AND starts_at<? AND expires_at>?")
       .all(userId,effect,end,start);
   }
-  useInventoryItem(userId,item,amount){
+  useInventoryItem(userId,item,amount,requestId){
     const catalog={landing:"token",attack:"buff",health:"buff",protection:"buff",protocol_reset:"reset"};
     if(item!=="landing"&&!Object.hasOwn(marketProducts,item))return {error:"This item cannot be used."};
     const {effect,percent,tokens}=marketProducts[item]||{};
-    if(effect&&amount!==1)return {error:"Activate one item at a time."};
-    if(!Number.isSafeInteger(amount)||amount<1||amount>10000)return {error:"Enter a valid item quantity."};
+    const bulkAlien=effect==="alien";
+    if(effect&&!bulkAlien&&amount!==1)return {error:"Activate one item at a time."};
+    if(!Number.isSafeInteger(amount)||amount<1||(!bulkAlien&&amount>10000))return {error:"Enter a valid item quantity."};
+    if(bulkAlien&&(amount>1||requestId!==undefined)&&!this.validMobilizationRequest(requestId))return {error:"Invalid activation request."};
     return db.transaction(()=>{
       this.advanceCampaignTimeline();
       const inventory=this.getInventory(userId);
+      if(bulkAlien&&this.hasMobilized(userId,"alien_attempt",requestId))return {item,amount:0,inventory,alreadyActivated:true};
       if(Number(inventory.items[item]||0)<amount)return {error:"You do not have that many items."};
       if(item==="protocol_reset"){
         if(amount!==1)return {error:"Activate one Protocol Reset at a time."};
@@ -1942,7 +1945,10 @@ class DatabaseManager {
         db.prepare("INSERT INTO market_boost_windows(user_id,effect,percent,starts_at,expires_at) VALUES (?,?,?,?,?)")
           .run(userId,effect,percent,now,now+8*hour);
       } else if (effect==="alien") {
-        db.prepare("INSERT INTO alien_rewards(user_id,bonus_missions) VALUES (?,1) ON CONFLICT(user_id) DO UPDATE SET bonus_missions=bonus_missions+1").run(userId);
+        const bonus=db.prepare("SELECT bonus_missions FROM alien_rewards WHERE user_id=?").get(userId)?.bonus_missions||0;
+        if(!Number.isSafeInteger(bonus+amount))return {error:"Enter a valid item quantity."};
+        db.prepare("INSERT INTO alien_rewards(user_id,bonus_missions) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET bonus_missions=bonus_missions+excluded.bonus_missions").run(userId,amount);
+        this.recordMobilization(userId,"alien_attempt",requestId);
       } else if (effect==="labyrinth") {
         const status=this.getLabyrinthStatus(userId);
         if (!status.unlocked || status.medicineFound) return {error:"Labyrinth battle is unavailable."};
