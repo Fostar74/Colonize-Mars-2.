@@ -7,8 +7,24 @@ import { useNavigate } from "react-router-dom";
 import AllianceResearch from "./AllianceResearch";
 import { useLanguage } from "../language";
 import LinkifiedText from "../shared/LinkifiedText";
-import baseIcon from "../images/hq-icon.png";
+import "./AllianceVisual.css";
 import React,{useEffect,useState,useCallback} from "react";
+const artPath=(name)=>process.env.PUBLIC_URL+"/alliance-art/"+name+".webp";
+const sectionArt={members:"members",applications:"applications",research:"research",market:"market",mine:"mine",reinforcements:"members"};
+const resources=["Gold","Iron","Water","Solar"];
+
+function AllianceScene({art,children}){
+  if(!art)return children;
+  return <div className="alliance-scene">
+    <div className="alliance-scene-content">{children}</div>
+    <div className="alliance-scene-art" aria-hidden="true"><img src={artPath(art)} alt="" decoding="async"/></div>
+  </div>;
+}
+
+function MarketArt({name,alt=""}){
+  return <img className="alliance-market-art" src={artPath(name)} alt={alt} width="64" height="64" loading="lazy"/>;
+}
+
 const api=(process.env.REACT_APP_API_URL||(window.location.hostname==="localhost"?"http://localhost:3001":window.location.origin)).replace(/\/$/,"");
 const getUserId=()=>sessionStorage.getItem("userId");
 const headers=()=>({"Content-Type":"application/json",Authorization:"Bearer "+sessionStorage.getItem("authToken")});
@@ -55,11 +71,12 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
    finally{setBusy(false);}
  };
  const donateCrystals=async()=>{setBusy(true);setMessage("");try{const r=await fetch(api+"/alien-stations/donate",{method:"POST",headers:headers(),body:JSON.stringify({userId:getUserId(),kind:crystalKind,amount:Number(crystalAmount)})});const d=await r.json();if(!r.ok)throw Error(d.message||"Donation failed");setCrystalAmount("");setMessage(t("Crystals donated to the alliance.","Кристалите са дарени на алианса."));await refresh();}catch(e){setMessage(e.message);}finally{setBusy(false);}};
- return <div style={{color:"#eef6ff",padding:15,minWidth:0}}>
+ const visual=tab!=="messages";
+ return <div className={visual?"alliance-visual":undefined} style={{color:"#eef6ff",padding:15,minWidth:0}}>
   <h2>{t("Alliance Command","Командване на алианса")}</h2>
   {message&&<p role="status">{localLabel(message)}</p>}
   {loadError&&<div role="alert" style={{padding:12,background:"#49332d",borderRadius:8}}>{localLabel(loadError)} <button onClick={refresh}>{t("Retry","Опитай пак")}</button></div>}
-  {!state?<p>{loadError?t("Alliance data could not be loaded.","Данните за алианса не можаха да се заредят."):localLabel("Loading…")}</p>:!state.alliance?<div>
+  {!state?<p>{loadError?t("Alliance data could not be loaded.","Данните за алианса не можаха да се заредят."):localLabel("Loading…")}</p>:!state.alliance?<AllianceScene art={visual?"command":null}><div>
    {!!state.invitations?.length && <section>
     <h3>{t("Alliance Invitations","Покани за алианс")}</h3>
     {state.invitations.map(invite=><p key={invite.id}>
@@ -73,8 +90,9 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
    <input aria-label={localLabel("New alliance name")} placeholder={localLabel("New alliance name")} maxLength={32} value={name} onChange={e=>setName(e.target.value)} style={{padding:9,maxWidth:"100%"}}/>
    <div style={{marginTop:10}}><button disabled={busy||name.trim().length<3} onClick={()=>action("create",{name:name.trim()})}>{t("Create Alliance","Създай алианс")}</button></div>
    <p style={{marginTop:20}}>{t("To join an existing alliance, open","За да се присъединиш, отвори")} <strong>{t("Rankings → Alliances","Класиране → Алианси")}</strong> {t("and click Apply to Join beside its name. No typing or search required.","и натисни бутона за кандидатстване до името му.")}</p>
-  </div>:<div>
-   <h3>🛡 {state.alliance.name}</h3>
+  </div></AllianceScene>:<div>
+   <AllianceScene art={visual?"command":null}>
+   <h3 className={visual?"alliance-name":undefined}>🛡 {state.alliance.name}</h3>
    <p>{t("Members / capacity","Членове / капацитет")} <strong>{(state.members||[]).length}/{state.alliance.capacity??10}</strong></p>
    {(canLeadInvasion(state.alliance.role)||state.alliance.name.toUpperCase()==="NOVA LEGION")&&<section aria-label={localLabel("Alien Invasion")}>
      <strong>{localLabel("Alien Invasion")}</strong>
@@ -91,32 +109,34 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
      <small style={{marginLeft:8}}>{description.length}/600</small>
     </>}
    </section>
-   <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12}}>
+   </AllianceScene>
+   <div className={visual?"alliance-visual-nav":undefined} style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12}}>
     {Object.entries({members:"Members",applications:"Applications",research:"Alliance Research",market:"Donation & Market",mine:"Alliance Mine",messages:"Messages"}).map(([key,label])=>
-      <button key={key} onClick={()=>setTab(key)} style={{background:tab===key?"#257f8e":"#20384d",color:"white",padding:9,borderRadius:6}}>{key==="messages"?t("Messages","Съобщения"):localLabel(label)}</button>)}
+      <button key={key} aria-pressed={visual?tab===key:undefined} onClick={()=>setTab(key)} style={{background:tab===key?"#257f8e":"#20384d",color:"white",padding:9,borderRadius:6}}>{key==="messages"?t("Messages","Съобщения"):localLabel(label)}</button>)}
    </div>
+   <AllianceScene art={sectionArt[tab]}>
    {tab==="messages"&&<AllianceMessages key={state.alliance.id} api={api}
      canBroadcast={["Leader","Co-Leader"].includes(state.alliance.role)}
      markDisplayed={markMessagesDisplayed} playerAction={playerAction}/>}
-   {tab==="members"&&<div>
+   {tab==="members"&&<div className="alliance-members">
     <button onClick={()=>setTab("reinforcements")}>{t("Reinforcements","Подкрепления")} ({state.reinforcements?.length||0})</button>
     <h3>{t("Alliance Members (","Членове на алианса (")}{(state.members||[]).length})</h3>
     {state.alliance.role==="Leader"&&<label>{t("Sort members","Подреди членовете")} <select value={activityOrder} onChange={event=>setActivityOrder(event.target.value)}>
       <option value="default">{t("By role","По роля")}</option><option value="recent">{t("Most recently active","Последно активни")}</option><option value="oldest">{t("Least recently active","Най-отдавна активни")}</option>
     </select> · {t("Online means authenticated activity in the last 5 minutes.","„На линия“ означава активност с вход през последните 5 минути.")}</label>}
-    <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",textAlign:"left"}}>
+    <div className="alliance-members-table"><table style={{width:"100%",borderCollapse:"collapse",textAlign:"left"}}>
      <thead><tr><th>{t("Player","Играч")}</th><th>{t("Role","Роля")}</th>{state.alliance.role==="Leader"&&<th>{t("Activity","Активност")}</th>}<th>{t("Actions","Действия")}</th></tr></thead>
      <tbody>{members(state).map(m=><tr key={m.id} style={{borderTop:"1px solid #416177"}}>
-      <td style={{padding:8}}><PlayerAvatar player={m} size={30} /> {playerName({...m,ally:true})}{String(m.id)===String(getUserId())?localLabel(" (You)"):""}</td>
-      <td>{localLabel(m.role)}</td>
-      {state.alliance.role==="Leader"&&<td style={{padding:"6px",minWidth:"8rem"}}>
+      <td data-column={t("Player","Играч")} style={{padding:8}}><PlayerAvatar player={m} size={30} /> {playerName({...m,ally:true})}{String(m.id)===String(getUserId())?localLabel(" (You)"):""}</td>
+      <td data-column={t("Role","Роля")}>{localLabel(m.role)}</td>
+      {state.alliance.role==="Leader"&&<td data-column={t("Activity","Активност")} style={{padding:"6px"}}>
         {m.activity?.lastSeenAt==null?t("No recorded activity","Няма записана активност"):<>
           <strong>{m.activity.online?t("Online","На линия"):t("Offline","Извън линия")}</strong><br/>
           {utc(m.activity.lastSeenAt)}<br/>{elapsed(m.activity.lastSeenAt)}
         </>}
         {m.activity?.lastLoginAt!=null&&<small style={{display:"block"}}>{t("Last login","Последен вход")} · {utc(m.activity.lastLoginAt)}</small>}
       </td>}
-      <td style={{padding:8}}>
+      <td data-column={t("Actions","Действия")} style={{padding:8}}>
        {state.alliance.role==="Leader"&&m.role!=="Leader"&&<><select aria-label={t("Role for ","Роля на ")+m.username} value={m.role} onChange={e=>action("role",{targetId:m.id,role:e.target.value})} disabled={busy}>
         {["Member","Co-Leader","Treasurer","Diplomat","General","Strategist"].map(role=><option key={role} value={role}>{localLabel(role)}</option>)}
        </select> <button disabled={busy} onClick={()=>{if(window.confirm(t("Transfer leadership to ","Предай лидерството на ")+m.username+"?"))action("transfer",{targetId:m.id});}}>{t("Transfer Leader","Предай лидерството")}</button> </>}
@@ -132,7 +152,7 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
     {!["Leader","Co-Leader","Diplomat"].includes(state.alliance.role)
       ? <p>{t("Only alliance officers can review applications.","Само ръководството може да преглежда кандидатури.")}</p>
       : !(state.applications||[]).length
-        ? <p>{t("There are no pending applications.","Няма чакащи кандидатури.")}</p>
+        ? <p className="alliance-empty">{t("There are no pending applications.","Няма чакащи кандидатури.")}</p>
         : <div style={{display:"grid",gap:10}}>
           {(state.applications||[]).map(app=><div key={app.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",padding:12,border:"1px solid #416177",borderRadius:8,background:"#142637"}}>
             <div><strong>{playerName({...app,ally:false})}</strong><div style={{fontSize:12,opacity:.8}}>{app.applied_at?new Date(app.applied_at).toLocaleString(locale):""}</div></div>
@@ -171,8 +191,13 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
    {tab==="market"&&<div>
     <h3>{t("Alliance Donation & Market","Дарения и пазар")}</h3>
     <h4>{t("Alliance Space Base Crystals","Кристали за космическата база")}</h4>
-    <p>💚 {t("Alliance bank","В хазната на алианса")}: {Number(state.crystalBank?.green||0).toLocaleString(locale)} · 🔴 {Number(state.crystalBank?.red||0).toLocaleString(locale)}</p>
-    <p>💚 {t("Your balance","Твоят баланс")}: {Number(state.crystals?.green||0).toLocaleString(locale)} · 🔴 {Number(state.crystals?.red||0).toLocaleString(locale)}</p>
+    <div className="alliance-crystal-balances">
+      {[["crystalBank",t("Alliance bank","В хазната на алианса")],["crystals",t("Your balance","Твоят баланс")]].map(([key,caption])=><div key={key}>
+        <strong>{caption}</strong>
+        <span><MarketArt name="crystal-green" alt={t("Green crystals","?????? ????????")}/>{Number(state[key]?.green||0).toLocaleString(locale)}</span>
+        <span><MarketArt name="crystal-red" alt={t("Red crystals","??????? ????????")}/>{Number(state[key]?.red||0).toLocaleString(locale)}</span>
+      </div>)}
+    </div>
     <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
       <select value={crystalKind} onChange={e=>setCrystalKind(e.target.value)}><option value="green">💚 {t("Green crystals","Зелени кристали")}</option><option value="red">🔴 {t("Red crystals","Червени кристали")}</option></select>
       <input aria-label={localLabel("Crystal donation amount")} type="number" min="1" step="1" value={crystalAmount} onChange={e=>setCrystalAmount(e.target.value)} placeholder={localLabel("Amount")}/>
@@ -180,9 +205,9 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
     </div>
     <p>{t("Alliance Points:","Алианс точки:")} <strong>{Number(state.economy?.points||0).toLocaleString(locale,{maximumFractionDigits:2})}</strong> {t("· Donations left today (resets at 00:00 UTC):","· Оставащи дарения днес (нулиране в 00:00 UTC):")} {state.economy?.donationsRemaining??20}/20</p>
     <h4>{t("Donate 100 resources (+10 Alliance Points)","Дари 100 ресурса (+10 Алианс точки)")}</h4>
-    {["Gold","Iron","Water","Solar"].map(resource=><button key={resource} disabled={busy||!state.economy?.donationsRemaining} style={{margin:4}} onClick={()=>action("donate",{resource})}>{t("Donate 100","Дари 100")} {localLabel(resource)}</button>)}
+    <div className="alliance-resource-actions">{resources.map(resource=><button key={resource} disabled={busy||!state.economy?.donationsRemaining} style={{margin:4}} onClick={()=>action("donate",{resource})}><MarketArt name={"resource-"+resource.toLowerCase()}/>{t("Donate 100","Дари 100")} {localLabel(resource)}</button>)}</div>
     <h4>{t("Alliance Treasury","Хазна на алианса")}</h4>
-    <p>{Object.entries(state.economy?.treasury||{}).map(([k,n])=>k+": "+n).join(" · ")}</p>
+    <p>{Object.entries(state.economy?.treasury||{}).map(([k,n])=>localLabel(k)+": "+Number(n).toLocaleString(locale)).join(" · ")}</p>
     <h4>{t("Resource Smelting & Exchange","Претопяване и обмен на ресурси")}</h4>
     <p>{t("80% becomes your selected resource; 20% is donated to the alliance treasury in the original resource.","80% се превръщат в избрания ресурс; 20% от изходния ресурс се даряват в хазната на алианса.")}</p>
     <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
@@ -194,10 +219,12 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
     </div>
     {Number.isSafeInteger(Number(exchangeAmount))&&Number(exchangeAmount)>0&&Number(exchangeAmount)%5===0&&<p>{t("You receive","Получаваш")}: {Number(exchangeAmount)*0.8} {localLabel(exchangeTo)} · {t("Alliance donation","Дарение за алианса")}: {Number(exchangeAmount)*0.2} {localLabel(exchangeFrom)}</p>}
     <h4>{t("Alliance Market","Пазар на алианса")}</h4>
-    {Object.entries(marketProducts).map(([item,{label,bg,cost}])=><div key={item} style={{marginBottom:8}}>
-      <img src={baseIcon} alt="" width="28" height="28" style={{verticalAlign:"middle",marginRight:8}} />
-      {t(label,bg)} — {cost.toLocaleString(locale)} {t("AP","АТ")} <button disabled={busy||(state.economy?.points||0)<cost} onClick={()=>action("market/buy",{item})}>{localLabel("Buy")}</button>
-    </div>)}
+    <div className="alliance-market-grid">{Object.entries(marketProducts).map(([item,{label,bg,cost}])=><article className="alliance-market-card" key={item}>
+      <MarketArt name={"market-"+item}/>
+      <strong>{t(label,bg)}</strong>
+      <span>{cost.toLocaleString(locale)} {t("AP","АТ")}</span>
+      <button disabled={busy||(state.economy?.points||0)<cost} onClick={()=>action("market/buy",{item})}>{localLabel("Buy")}</button>
+    </article>)}</div>
     <p style={{fontSize:12}}>{t("Purchased items must be activated from Inventory. For production and external gathering, only the strongest active bonus applies.","Купените предмети се активират от инвентара. За производството и добива от външни мини действа само най-силният активен бонус.")}</p>
     {(state.economy?.buffs||[]).filter(buff=>Object.hasOwn(marketProducts,buff.kind)).map(buff=><p key={buff.kind}>
       {t(marketProducts[buff.kind].label,marketProducts[buff.kind].bg)} {t("active until","активен до")} {new Date(buff.expires_at).toLocaleString(locale)}
@@ -222,6 +249,7 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
     </div>)}
     {!(state.reinforcements||[]).length&&<p>{t("No active reinforcements.","Няма активни подкрепления.")}</p>}
    </div>}
+   </AllianceScene>
 
   </div>}
  </div>;

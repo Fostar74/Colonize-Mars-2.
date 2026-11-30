@@ -80,7 +80,7 @@ export default function MusicPlayer() {
     <audio ref={audioRef} preload="none" loop
       onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
       onError={() => { if (audioRef.current?.networkState === 3) { setPlaying(false); setError(t("Audio file could not be loaded.","Аудиофайлът не може да се зареди.")); } }} />
-    <div style={{ position:"fixed", right:0, bottom:"calc(150px + env(safe-area-inset-bottom))", zIndex:12000, display:"flex", flexDirection:"column", alignItems:"flex-end", gap:6, maxWidth:"90vw" }}>
+    <div className="game-music-dock" style={{ position:"fixed", right:0, bottom:"calc(150px + env(safe-area-inset-bottom))", zIndex:12000, display:"flex", flexDirection:"column", alignItems:"flex-end", gap:6, maxWidth:"90vw" }}>
       {ALBUMS.map((album,index) => <div key={album.label} style={{display:"flex",alignItems:"center",justifyContent:"flex-end",maxWidth:"90vw"}}>
         {openAlbums[index] && <a href={album.url} target="_blank" rel="noopener noreferrer"
           style={{...buttonStyle(false),minHeight:36,textDecoration:"none",display:"flex",alignItems:"center",marginRight:3}}>
