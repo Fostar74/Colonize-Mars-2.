@@ -59,10 +59,10 @@ test("Orange Empire preserves daily XP order and 30-minute dispatch spacing acro
     assert.deepEqual(attacks().map(a=>[a.player_id,a.launched_at]),[[first,start],[tied,start+step],[middle,delayed]]);
     restartAt(delayed+step);
     assert.deepEqual(attacks().map(a=>[a.player_id,a.launched_at]),[[first,start],[tied,start+step],[middle,delayed],[lowest,delayed+step]]);
+    assert.deepEqual(attacks().map(a=>a.commander_id),[1,2,3,4]);
     for(const attack of attacks()){
       assert.equal(attack.slot,1);
-      assert.equal(attack.commander_id,1);
-      assert.ok(armyPopulation(JSON.parse(attack.army))<=50000);
+      assert.equal(armyPopulation(JSON.parse(attack.army)),50000);
       assert.equal(attack.arrives_at-attack.launched_at,300000*Math.max(1,Math.abs(attack.x-attack.origin_x),Math.abs(attack.y-attack.origin_y)));
     }
     assert.equal(game.beginnerProtectionUntil(beginner,start)>start,true);
@@ -72,10 +72,13 @@ test("Orange Empire preserves daily XP order and 30-minute dispatch spacing acro
     game.scheduleOrangeEmpireAttacks(thursday-1);
     assert.equal(attacks().length,4);
     const lateThursday=thursday+13*3600000+45*60000;
+    sql.prepare("UPDATE orange_empire_commanders SET state=json_set(state,'$.army',json('{}')) WHERE id=5").run();
     restartAt(lateThursday);
     restartAt(lateThursday);
     assert.deepEqual(attacks().slice(4).map(a=>[a.player_id,a.slot,a.launched_at]),[[late,2,lateThursday]]);
     const fast=attacks().at(-1);
+    assert.equal(fast.commander_id,6);
+    assert.equal(armyPopulation(JSON.parse(fast.army)),50000);
     assert.equal(fast.arrives_at-fast.launched_at,60000*Math.max(1,Math.abs(fast.x-fast.origin_x),Math.abs(fast.y-fast.origin_y)));
     const original=attacks()[0];
     assert.equal(original.returns_at-original.arrives_at,original.arrives_at-original.launched_at);
@@ -83,4 +86,13 @@ test("Orange Empire preserves daily XP order and 30-minute dispatch spacing acro
     assert.equal(attacks().length,5);
     assert.ok(attacks().every(a=>a.player_id!==lower&&a.player_id!==beginner));
   }finally{sql.close();game.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test("a full march rearranges weighted units when the balanced mix falls short",()=>{
+  const {fullAttackArmy}=require("../database/orangeEmpireTactics");
+  const army={"Hover Drone Rider":20000,"Particle Blaster":20000};
+  const selected=fullAttackArmy(army);
+  assert.equal(armyPopulation(selected),50000);
+  assert.ok(Object.entries(selected).every(([unit,count])=>count<=army[unit]));
+  assert.equal(fullAttackArmy({"Hover Drone Rider":20000}),null);
 });

@@ -41,6 +41,37 @@ function balancedArmy(army, budget) {
   return result;
 }
 
+function fullAttackArmy(army) {
+  if(armyPopulation(army)<marchLimit)return null;
+  const balanced=balancedArmy(army,marchLimit);
+  if(armyPopulation(balanced)===marchLimit)return balanced;
+  // The balanced mix can leave a gap that requires exchanging units of different weights.
+  const units=Object.entries(army).filter(([unit,count])=>playerTypes[unit]&&count>0);
+  const previous=new Int32Array(marchLimit+1).fill(-1);
+  const usedUnit=new Int16Array(marchLimit+1);
+  const available=new Int32Array(marchLimit+1);
+  previous[0]=0;
+  for(const [index,[unit,count]] of units.entries()){
+    const weight=profileFor(unit)?.population||1;
+    for(let population=0;population<=marchLimit;population++){
+      if(previous[population]>=0)available[population]=count;
+      else if(population>=weight&&available[population-weight]>0){
+        previous[population]=population-weight;
+        usedUnit[population]=index;
+        available[population]=available[population-weight]-1;
+      }else available[population]=0;
+    }
+    if(previous[marchLimit]>=0)break;
+  }
+  if(previous[marchLimit]<0)return null;
+  const full={};
+  for(let population=marchLimit;population>0;population=previous[population]){
+    const [unit]=units[usedUnit[population]];
+    full[unit]=(full[unit]||0)+1;
+  }
+  return full;
+}
+
 function formation(army, plan) {
   const defaults = defaultFormation();
   const occupied = [0,0,0,0];
@@ -97,4 +128,4 @@ function recordBattle(db, plan, result, army) {
   }
 }
 
-module.exports = {migrate,balancedArmy,formation,practice,lessons,recordBattle};
+module.exports = {migrate,balancedArmy,fullAttackArmy,formation,practice,lessons,recordBattle};
