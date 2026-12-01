@@ -1,3 +1,4 @@
+import {IncomingAttackTiming,incomingAttacker} from "../shared/IncomingAttacks";
 import OrangeEmpireRules from "../shared/OrangeEmpireRules";
 import EventCountdown from "../shared/EventCountdown";
 import InvasionStandings from "../shared/InvasionStandings";
@@ -628,14 +629,15 @@ function Game() {
   const [questTab,setQuestTab]=useState("main");
   const [showReports,setShowReports]=useState(false);
   const [reportsTab,setReportsTab]=useState("military");
-  const [unreadIncoming,setUnreadIncoming]=useState(0);
+  const [activePersonalAttacks,setActivePersonalAttacks]=useState(0);
   const [reportUnread,setReportUnread]=useState(null);
   const [hospitalWoundedCount,setHospitalWoundedCount]=useState(0);
   const [hospitalEntries,setHospitalEntries]=useState([]);
   const [incomingAlert,setIncomingAlert]=useState(false);
   const [alliedAttacks,setAlliedAttacks]=useState([]);
+  const [attackClockOffset,setAttackClockOffset]=useState(0);
   const [shieldImpact,setShieldImpact]=useState(0);
-  const lastUnreadRef=useRef(0);
+  const knownHostileAttacks=useRef(new Set());
   const reportRevision=useRef(0);
   const handleReportsRead=useCallback(summary=>{
     reportRevision.current++;
@@ -720,7 +722,7 @@ function Game() {
   const toastNotice=toastNotifications.find(item=>!messageNotifications.includes(item))||toastNotifications[0];
   const activeNotice=notifications.find(item=>item.kind==="saturday_invasion_started") || toastNotice;
   const eventNotification=activeNotice?.kind==="saturday_invasion_started" ? activeNotice : null;
-  const showIncomingAlert=incomingAlert&&unreadIncoming>0;
+  const showIncomingAlert=incomingAlert&&activePersonalAttacks>0;
   const activeNoticeId=showIncomingAlert ? null : activeNotice?.id;
   const persistentMessage=activeNotice?.kind==="player_message"||activeNotice?.kind==="game_message";
   useEffect(()=>{
@@ -764,24 +766,28 @@ function Game() {
       try{
         const userId=sessionStorage.getItem("userId");
         await importLocalReportReads(api,userId).catch(()=>{});
+        const requestedAt=Date.now();
         const response=await fetch(api+"/reports/"+encodeURIComponent(userId),{headers:{Authorization:"Bearer "+sessionStorage.getItem("authToken")},cache:"no-store"});
         if(!response.ok)return;
         const data=await response.json();
         if(!active)return;
-        setAlliedAttacks([
+        if(Number.isFinite(data.serverTime))setAttackClockOffset(data.serverTime-(requestedAt+Date.now())/2);
+        const attacks=[
           ...(data.incomingPlayerBattles||[]).map(attack=>({...attack,faction:"pvp"})),
           ...(data.orangeEmpireAttacks||[]).map(attack=>({...attack,faction:"orange"})),
-        ]);
+        ];
+        setAlliedAttacks(attacks);
         const impacts=data.shieldImpacts||[];
         if(!firstReport&&impacts.some(id=>!seenImpacts.has(id)))setShieldImpact(Date.now());
         for(const id of impacts)seenImpacts.add(id);
         firstReport=false;
-        const count=Number(data.unreadIncoming)||0;
-        setUnreadIncoming(count);
+        const personal=attacks.filter(attack=>String(attack.player_id)===String(userId))
+          .map(attack=>attack.faction+":"+attack.id);
+        setActivePersonalAttacks(personal.length);
         if(revision===reportRevision.current)setReportUnread(data.reportUnread);
-        if(count>0&&lastUnreadRef.current===0)setIncomingAlert(true);
-        if(count===0)setIncomingAlert(false);
-        lastUnreadRef.current=count;
+        if(personal.some(id=>!knownHostileAttacks.current.has(id)))setIncomingAlert(true);
+        if(!personal.length)setIncomingAlert(false);
+        knownHostileAttacks.current=new Set(personal);
       }catch{}
     };
     const refreshHospitalAlerts=async()=>{
@@ -1059,7 +1065,7 @@ function Game() {
           setShowQuests(true);
         }}>{t("Quests","Мисии")}{questRewardCount>0&&<span className="messages-badge"
           aria-label={t(`Unclaimed quest rewards: ${questRewardCount}`,`Неполучени награди за мисии: ${questRewardCount}`)}>{questRewardCount}</span>}</button>
-        <button onClick={() => navigate("/map?campaign=1")}>{t("Campaign","Кампании")}</button>
+        <button onClick={() => navigate("/map?campaign=1")}>{t("Campaign","Кампании")}{alliedAttacks.length>0&&<span className="reports-badge" title={t("Active incoming attacks","Активни входящи нападения")}>{alliedAttacks.length}</span>}</button>
         <button onClick={()=>{setOpenLabyrinthFromMission(false);setShowEvents(true);}}>
           {t("Events","Събития")}
         </button>
@@ -1224,9 +1230,9 @@ function Game() {
         style={{position:"fixed",bottom:14,right:14,zIndex:900,maxWidth:"min(92vw,520px)",maxHeight:"30vh",overflow:"auto",padding:8,background:"#5d2029",color:"white",border:"1px solid #ff7373"}}>
         {alliedAttacks.map(attack=><div key={attack.faction+attack.id}>
           <button type="button" onClick={()=>{sessionStorage.setItem("mapReportTarget",JSON.stringify({x:attack.x,y:attack.y}));navigate("/map");}}>
-            {(attack.faction==="orange"?t("The Orange Empire","Orange Empire"):attack.attacker)+" → "+attack.username}
-            {" · "+new Date(attack.arrives_at).toLocaleTimeString(locale)}
+            {incomingAttacker(attack,t)+" → "+attack.username}
           </button>
+          <IncomingAttackTiming arrival={attack.arrives_at} offset={attackClockOffset}/>
         </div>)}
       </aside>}
       {showReports&&<ReportsPanel initialTab={reportsTab} onClose={()=>setShowReports(false)} onRead={handleReportsRead}/>}
