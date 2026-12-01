@@ -30,10 +30,14 @@ test("report reads cover all pages, separate economic counts, and persist per pl
     sql.prepare("INSERT INTO saturday_invasion_report_viewers(report_id,user_id) VALUES (?,?)").run(invasion,user);
     assert.equal(game.getInvasionReports(user,Number.MAX_SAFE_INTEGER,true).reports.length,1);
     assert.equal(game.getUnreadReports(user).combat,8);
-    assert.equal(game.getUnreadReports(user).economy,1);
+    sql.prepare("INSERT INTO player_messages(sender_id,recipient_id,body,sent_at,message_type) VALUES (?,?,?,?,'trade')").run(other,user,"Received water",now);
+    assert.equal(game.getUnreadReports(user).economy,2);
+    assert.equal(game.markReportsRead(user,{category:"trade"}).economy,1);
+    assert.equal(game.listMessages(user,"trade",-1).messages[0].body,"Received water");
     const summary=game.markReportsRead(user,{keys:["scout:1","scout:"+otherScout]});
     assert.equal(summary.combat,7);
     assert.ok(game.getUnreadReports(other).unreadKeys.includes("scout:"+otherScout));
+    assert.deepEqual(game.markReportsRead(user,{category:"scout"}).unreadKeys.sort(),["gathering:1","invasion:"+invasion].sort());
     assert.deepEqual(game.markReportsRead(user,{all:true}),{unreadKeys:[],combat:0,economy:0});
     assert.equal(game.listPlayerNotifications(user).notifications.length,0);
     assert.equal(game.getInvasionReports(user,Number.MAX_SAFE_INTEGER,true).reports.length,0);

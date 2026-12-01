@@ -21,6 +21,7 @@ export function writePending(key, ids) {
 export default function usePlayerNotifications(api, userId) {
   const [notifications, setNotifications] = useState([]);
   const [allianceUnreadIds,setAllianceUnreadIds]=useState([]);
+  const [allianceUnread,setAllianceUnread]=useState([]);
   const [pendingAllianceApplications,setPendingAllianceApplications]=useState(0);
   const applicationsRevision=useRef(0);
   const applyPendingAllianceApplications=useCallback(count=>{
@@ -100,6 +101,7 @@ export default function usePlayerNotifications(api, userId) {
         const data = await response.json();
         if (!active) return;
         setAllianceUnreadIds(Array.isArray(data.allianceUnreadIds)?data.allianceUnreadIds:[]);
+        setAllianceUnread(Array.isArray(data.allianceUnread)?data.allianceUnread:[]);
         if(applicationsAtStart===applicationsRevision.current){
           setPendingAllianceApplications(Number(data.pendingAllianceApplications)||0);
         }
@@ -123,5 +125,5 @@ export default function usePlayerNotifications(api, userId) {
     };
   }, [acknowledge, endpoint, key, userId]);
 
-  return {notifications,dismiss,allianceUnreadIds,pendingAllianceApplications,applyPendingAllianceApplications};
+  return {notifications,dismiss,allianceUnreadIds,allianceUnread,pendingAllianceApplications,applyPendingAllianceApplications};
 }

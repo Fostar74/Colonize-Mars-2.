@@ -48,7 +48,7 @@ test("alliance broadcasts are shared, isolated and acknowledged persistently per
     assert.notEqual(first.unreadId,other.unreadId);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM player_messages WHERE body='First shared notice' AND recipient_id IS NULL").get().n,1);
     assert.deepEqual(game.listMessages(outsider,"alliance").messages,[]);
-    assert.deepEqual(game.listPlayerNotifications(member),{notifications:[],allianceUnreadIds:[first.unreadId]});
+    assert.deepEqual(game.listPlayerNotifications(member).allianceUnread,[{id:first.unreadId,category:"mass"}]);
     assert.equal(game.acknowledgeAllianceMessages(outsider,[first.unreadId]).success,true);
     assert.deepEqual(game.listPlayerNotifications(member).allianceUnreadIds,[first.unreadId]);
 
@@ -66,6 +66,16 @@ test("alliance broadcasts are shared, isolated and acknowledged persistently per
     assert.deepEqual(game.listPlayerNotifications(officer).allianceUnreadIds,[other.unreadId]);
     assert.deepEqual(game.listMessages(member,"private").messages.map(m=>m.body),["Historical identical text"]);
     assert.deepEqual(game.listMessages(member,"trade").messages.map(m=>m.body),["Old trade"]);
+
+    now+=2000;
+    assert.ok(game.sendMessage(member,"alliance",null,"Sending water",first.id).message);
+    const reply=game.listMessages(leader,"alliance").messages.find(m=>m.replyTo===first.id);
+    assert.equal(reply.body,"Sending water");
+    assert.equal(game.listPlayerNotifications(leader).allianceUnread.find(row=>row.id===reply.unreadId).category,"mass");
+    assert.equal(game.listMessages(member,"alliance").messages.find(m=>m.id===reply.id).unreadId,null);
+    assert.ok(!game.listMessages(officer,"alliance").messages.some(m=>m.id===reply.id));
+    assert.equal(game.acknowledgeAllianceMessages(leader,[reply.unreadId]).success,true);
+    assert.ok(!game.listPlayerNotifications(leader).allianceUnreadIds.includes(reply.unreadId));
 
     const restarted=spawnSync(process.execPath,["-e",`
       const assert=require("node:assert/strict");

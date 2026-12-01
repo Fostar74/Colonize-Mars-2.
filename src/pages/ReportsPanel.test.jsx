@@ -16,39 +16,39 @@ test("economic alerts identify both return types and localize the credited resou
   expect(gatheringReportNoticeText(notice,en)).toContain("Gold · 1,500");
 });
 
-test("unread filter and read actions keep page bounds across categories",async()=>{
+test("opening a leaf clears only that category and keeps all pages",async()=>{
   localStorage.setItem("colonize-mars-language","en");
-  sessionStorage.setItem("userId","203");
+  sessionStorage.setItem("userId","213");
   const reports=Array.from({length:7},(_,i)=>({id:i+1,quantity:1,target:{username:"Pilot "+(i+1)},report:{scoutedAt:i+1}}));
-  let keys=[...reports.map(report=>"scout:"+report.id),"gathering:1"];
-  const summary=()=>({unreadKeys:keys,combat:keys.filter(key=>key.startsWith("scout")).length,economy:Number(keys.includes("gathering:1"))});
-  const onRead=jest.fn();
-  const before=global.fetch;
+  let keys=[...reports.map(report=>"scout:"+report.id),"gathering:1","trade:1","orange:1"];
+  const summary=()=>({unreadKeys:keys,combat:keys.filter(key=>/^(scout|orange):/.test(key)).length,economy:keys.filter(key=>/^(gathering|trade):/.test(key)).length});
+  const onRead=jest.fn(),before=global.fetch;
+  const categories=[];
   global.fetch=jest.fn(async(url,options)=>{
     let data;
     if(url.endsWith("/read")){
-      const request=JSON.parse(options.body);
-      keys=request.all?[]:keys.filter(key=>!request.keys.includes(key));
+      const {category}=JSON.parse(options.body);
+      categories.push(category);
+      keys=keys.filter(key=>!key.startsWith(category+":"));
       data=summary();
-    }else data={playerScoutMissions:reports,gatheringReports:[{id:1,mineId:42,amount:1,resource:"Gold",returnedAt:10}],reportUnread:summary()};
+    }else data={playerScoutMissions:reports,gatheringReports:[{id:1,mineId:42,amount:1,resource:"Gold",returnedAt:10}],
+      tradeReports:[{id:1,sender:"Pilot",body:"Received water",sentAt:11}],reportUnread:summary()};
     return {ok:true,json:async()=>data};
   });
   try{
     render(<MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><LanguageProvider><ReportsPanel initialTab="espionage" onRead={onRead}/></LanguageProvider></MemoryRouter>);
-    fireEvent.click(await screen.findByRole("checkbox",{name:"Unread only"}));
-    expect(screen.getAllByText("Unread")).toHaveLength(5);
+    await waitFor(()=>expect(categories).toEqual(["scout"]));
+    expect(screen.getAllByRole("heading",{level:3})).toHaveLength(5);
     fireEvent.click(screen.getByRole("button",{name:"Next"}));
-    expect(screen.getAllByText("Unread")).toHaveLength(2);
-    fireEvent.click(screen.getAllByRole("button",{name:"Mark as read"})[0]);
-    await waitFor(()=>expect(onRead).toHaveBeenLastCalledWith(expect.objectContaining({combat:6,economy:1})));
-    expect(screen.getAllByText("Unread")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button",{name:"Economy (1)"}));
-    expect(screen.getAllByText("Unread")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button",{name:"Mark all as read"}));
-    await screen.findByText("No unread reports.");
-    expect(onRead).toHaveBeenLastCalledWith({unreadKeys:[],combat:0,economy:0});
-    fireEvent.click(screen.getByRole("checkbox",{name:"Unread only"}));
+    expect(screen.getAllByRole("heading",{level:3})).toHaveLength(2);
+    expect(screen.queryByRole("checkbox",{name:"Unread only"})).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:/Economy/}));
+    await waitFor(()=>expect(categories).toEqual(["scout","gathering"]));
     expect(screen.getByRole("heading",{name:/Mine #42/})).toBeTruthy();
+    fireEvent.click(screen.getByRole("button",{name:/^Trade/}));
+    await waitFor(()=>expect(categories).toEqual(["scout","gathering","trade"]));
+    expect(screen.getByRole("heading",{name:/Trade report/})).toBeTruthy();
+    expect(onRead).toHaveBeenLastCalledWith({unreadKeys:["orange:1"],combat:1,economy:0});
   }finally{global.fetch=before;sessionStorage.removeItem("userId");}
 });
 

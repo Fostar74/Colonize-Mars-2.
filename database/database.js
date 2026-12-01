@@ -455,6 +455,7 @@ function initializeDatabase() {
     )`);
     db.exec("CREATE INDEX IF NOT EXISTS player_notifications_unread ON player_notifications(recipient_id,read_at,id)");
     const messageColumns=db.prepare("PRAGMA table_info(player_messages)").all().map(column=>column.name);
+    if(!messageColumns.includes("reply_to"))db.exec("ALTER TABLE player_messages ADD COLUMN reply_to INTEGER REFERENCES player_messages(id)");
     if(!messageColumns.includes("battle_report_type")) db.exec("ALTER TABLE player_messages ADD COLUMN battle_report_type TEXT");
     if(!messageColumns.includes("battle_report_id")) db.exec("ALTER TABLE player_messages ADD COLUMN battle_report_id INTEGER");
     if(!messageColumns.includes("message_type"))db.exec("ALTER TABLE player_messages ADD COLUMN message_type TEXT NOT NULL DEFAULT 'private'");
@@ -1563,7 +1564,7 @@ class DatabaseManager {
     };
   }
 
-  listMessages(userId, scope){
+  listMessages(userId, scope,limit=50){
     if(!["private","trade","alliance"].includes(scope))return {error:"Unknown message channel."};
     if(scope==="alliance"){
       const member=db.prepare("SELECT alliance_id FROM alliance_members WHERE user_id=?").get(userId);
@@ -1571,13 +1572,17 @@ class DatabaseManager {
       // Unscoped historical private copies do not identify their original alliance.
       // Keep them in their original inboxes. Already scoped shared rows remain visible here.
       const messages=db.prepare(`SELECT m.id,m.body,m.battle_report_type IS NOT NULL AS hasBattleReport,m.sent_at AS sentAt,m.sender_id AS senderId,
-        sender.username AS sender,m.message_type AS messageType,p.avatar_id AS senderAvatarId,avatar.version AS senderAvatarVersion,
-        CASE WHEN receipt.read_at IS NULL THEN receipt.id END AS unreadId
+        sender.username AS sender,m.message_type AS messageType,m.reply_to AS replyTo,p.avatar_id AS senderAvatarId,avatar.version AS senderAvatarVersion,
+        CASE WHEN receipt.read_at IS NULL THEN receipt.id END AS unreadId,receipt.id IS NOT NULL AS delivered
         FROM player_messages m JOIN player_history_names sender ON sender.id=m.sender_id
         LEFT JOIN player_profiles p ON p.user_id=m.sender_id LEFT JOIN player_avatar_images avatar ON avatar.user_id=m.sender_id
         LEFT JOIN alliance_message_receipts receipt ON receipt.message_id=m.id AND receipt.recipient_id=@userId
-        WHERE m.alliance_id=@allianceId AND m.recipient_id IS NULL AND (
+        WHERE m.alliance_id=@allianceId AND m.recipient_id IS NULL
+          AND (m.reply_to IS NULL OR m.sender_id=@userId OR receipt.id IS NOT NULL) AND (
           receipt.id IS NOT NULL AND receipt.read_at IS NULL OR
+          m.reply_to IS NOT NULL OR
+          m.id IN (SELECT reply_to FROM player_messages reply LEFT JOIN alliance_message_receipts receipt ON receipt.message_id=reply.id
+            WHERE reply.alliance_id=@allianceId AND (reply.sender_id=@userId OR receipt.recipient_id=@userId)) OR
           m.id IN (SELECT id FROM player_messages WHERE alliance_id=@allianceId ORDER BY id DESC LIMIT 50)
         ) ORDER BY m.id DESC`).all({userId,allianceId:member.alliance_id});
       return {messages};
@@ -1591,7 +1596,7 @@ class DatabaseManager {
       JOIN player_history_names sender ON sender.id=m.sender_id LEFT JOIN player_history_names recipient ON recipient.id=m.recipient_id
       LEFT JOIN player_profiles sp ON sp.user_id=m.sender_id LEFT JOIN player_avatar_images sa ON sa.user_id=m.sender_id
       LEFT JOIN player_profiles rp ON rp.user_id=m.recipient_id LEFT JOIN player_avatar_images ra ON ra.user_id=m.recipient_id
-      WHERE ${filter} ORDER BY m.id DESC LIMIT 50`).all(...params);
+      WHERE ${filter} ORDER BY m.id DESC LIMIT ?`).all(...params,limit);
     return {messages};
   }
 
@@ -1604,7 +1609,7 @@ class DatabaseManager {
     return {success:true};
   }
 
-  sendMessage(userId, scope, recipient, body){
+  sendMessage(userId, scope, recipient, body,replyTo){
     if(!["private","alliance","broadcast"].includes(scope))return {error:"Unknown message channel."};
     const content=typeof body==="string" ? body.trim() : "";
     if(!content || content.length>500)return {error:"Enter a message between 1 and 500 characters."};
@@ -1623,7 +1628,18 @@ class DatabaseManager {
         const count=this.storeAllianceMessage(userId,member.alliance_id,content,now,"alliance_broadcast");
         return {message:"Alliance message sent to "+count+" members."};
       }
-      if(scope==="alliance")this.storeAllianceMessage(userId,member.alliance_id,content,now,"alliance");
+      if(scope==="alliance"&&replyTo!=null){
+        if(!Number.isSafeInteger(replyTo)||replyTo<1)return {error:"Choose a mass message to reply to."};
+        const root=db.prepare(`SELECT m.sender_id FROM player_messages m
+          JOIN alliance_message_receipts receipt ON receipt.message_id=m.id AND receipt.recipient_id=?
+          JOIN alliance_members author ON author.user_id=m.sender_id AND author.alliance_id=m.alliance_id
+          WHERE m.id=? AND m.alliance_id=? AND m.message_type='alliance_broadcast'`).get(userId,replyTo,member.alliance_id);
+        if(!root||root.sender_id===userId)return {error:"Choose a mass message to reply to."};
+        const reply=db.prepare(`INSERT INTO player_messages(sender_id,alliance_id,body,sent_at,message_type,reply_to)
+          VALUES (?,?,?,?,'alliance_reply',?)`).run(userId,member.alliance_id,content,now,replyTo);
+        db.prepare("INSERT INTO alliance_message_receipts(recipient_id,message_id) VALUES (?,?)")
+          .run(root.sender_id,reply.lastInsertRowid);
+      }else if(scope==="alliance")this.storeAllianceMessage(userId,member.alliance_id,content,now,"alliance");
       else {
         db.prepare("INSERT INTO player_messages(sender_id,recipient_id,body,sent_at,message_type) VALUES (?,?,?,?,'private')")
           .run(userId,target.id,content,now);
@@ -1641,14 +1657,18 @@ class DatabaseManager {
       AND kind IN ('gathering_return','alliance_mine_recalled') ORDER BY id LIMIT 20`).all(userId);
     const included=new Set(notifications.map(row=>row.id));
     notifications.push(...gathering.filter(row=>!included.has(row.id)));
-    const allianceUnreadIds=db.prepare(`SELECT receipt.id FROM alliance_message_receipts receipt
+    const allianceUnread=db.prepare(`SELECT receipt.id,
+      CASE WHEN message.message_type IN ('alliance_broadcast','alliance_reply') THEN 'mass'
+           WHEN message.battle_report_id IS NOT NULL THEN 'reports' ELSE 'chat' END AS category
+      FROM alliance_message_receipts receipt
       JOIN player_messages message ON message.id=receipt.message_id
       JOIN alliance_members member ON member.user_id=receipt.recipient_id AND member.alliance_id=message.alliance_id
-      WHERE receipt.recipient_id=? AND receipt.read_at IS NULL ORDER BY receipt.id`).pluck().all(userId);
+      WHERE receipt.recipient_id=? AND receipt.read_at IS NULL ORDER BY receipt.id`).all(userId);
+    const allianceUnreadIds=allianceUnread.map(receipt=>receipt.id);
     const pendingAllianceApplications=db.prepare(`SELECT COUNT(*) FROM alliance_members officer
       JOIN alliance_applications application ON application.alliance_id=officer.alliance_id
       WHERE officer.user_id=? AND officer.role IN (?,?,?)`).pluck().get(userId,...applicationManagerRoles);
-    return {notifications,allianceUnreadIds,pendingAllianceApplications};
+    return {notifications,allianceUnreadIds,allianceUnread,pendingAllianceApplications};
   }
 
   markPlayerNotificationRead(userId, notificationId){

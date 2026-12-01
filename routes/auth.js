@@ -7,6 +7,7 @@ const bcrypt = require("bcrypt");
 const {maxBytes,normalizeAvatar} = require("../database/playerAvatars");
 const DatabaseManager = require("../database/database");
 const {combatEnabled:orangeEmpireCombatEnabled}=require("../database/orangeEmpire");
+const {validCategory}=require("../database/reportReads");
 const {attackScheduleStartsAt}=require("../database/orangeEmpireCombat");
 
 const db = new DatabaseManager();
@@ -333,7 +334,7 @@ router.route("/messages/:scope/:userId")
     res.status(result.error?400:200).json(result.error?{message:result.error}:result);
   })
   .post(requireSession,(req,res)=>{
-    const result=db.sendMessage(Number(req.params.userId),req.params.scope,req.body.recipient,req.body.body);
+    const result=db.sendMessage(Number(req.params.userId),req.params.scope,req.body.recipient,req.body.body,req.body.replyTo);
     res.status(result.error?400:201).json(result.error?{message:result.error}:result);
   });
 router.get("/alliance/messages/:userId",requireAuthenticatedPlayer,(req,res)=>{
@@ -509,14 +510,14 @@ router.get("/reports/:userId",requireSession,(req,res)=>{
     const shieldImpacts=playerMissions.filter(mission=>mission.incoming&&mission.resolved_at>=recentSince&&
       mission.result&&!mission.result.shielded&&!mission.result.error).map(mission=>"player:"+mission.id);
     for(const id of db.getRecentInvasionImpacts(userId,recentSince))shieldImpacts.push("invasion:"+id);
-    res.set("Cache-Control","no-store").json({...campaign,reportUnread:db.getUnreadReports(userId),incomingPlayerBattles:db.getIncomingPlayerBattles(userId),orangeEmpireAttacks:db.getOrangeEmpireCombat(userId).orangeEmpireAttacks||[],mothershipReports:db.getMothershipReports(userId,reportHistory?-1:50),orangeEmpireReports:db.getOrangeEmpireReports(userId),shieldImpacts,
+    res.set("Cache-Control","no-store").json({...campaign,...(reportHistory?{tradeReports:db.listMessages(userId,"trade",-1).messages}:{}),reportUnread:db.getUnreadReports(userId),incomingPlayerBattles:db.getIncomingPlayerBattles(userId),orangeEmpireAttacks:db.getOrangeEmpireCombat(userId).orangeEmpireAttacks||[],mothershipReports:db.getMothershipReports(userId,reportHistory?-1:50),orangeEmpireReports:db.getOrangeEmpireReports(userId),shieldImpacts,
       unreadIncoming:playerMissions.filter(mission=>mission.incoming&&!mission.result&&!mission.returned_at&&Number(mission.arrives_at)>now).length});
   }catch(error){console.error("Report inbox:",error);res.status(500).json({message:"Reports unavailable."});}
 });
 router.post("/reports/read",requireSession,(req,res)=>{
-  const {userId,all,keys}=req.body;
-  if(all!==true&&(!Array.isArray(keys)||keys.length>2000))return res.status(400).json({message:"Choose reports to mark as read."});
-  try{res.json(db.markReportsRead(Number(userId),all===true?{all:true}:{keys}));}
+  const {userId,all,keys,category}=req.body;
+  if(all!==true&&!validCategory(category)&&(!Array.isArray(keys)||keys.length>2000))return res.status(400).json({message:"Choose reports to mark as read."});
+  try{res.json(db.markReportsRead(Number(userId),all===true?{all:true}:validCategory(category)?{category}:{keys}));}
   catch(error){console.error("Mark reports read:",error);res.status(500).json({message:"Could not mark reports as read."});}
 });
 router.post("/player-missions/recall",requireSession,(req,res)=>{
