@@ -681,4 +681,4 @@ const labelsBg = {
   "You do not have that many items.": "Нямаш толкова предмети."
 };
 
-export default labelsBg;
+module.exports = labelsBg;

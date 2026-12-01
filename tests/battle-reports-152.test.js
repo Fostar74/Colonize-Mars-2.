@@ -54,6 +54,21 @@ test("completed alien reports can be shared, and attachments use the recorded sn
     assert.equal(message.hasBattleReport,1);
     assert.equal(game.getSharedBattleReport(outsider,message.id),null);
     assert.deepEqual(game.getSharedBattleReport(recipient,message.id).knights,stored.knights);
+    sql.prepare("UPDATE player_messages SET sent_at=0 WHERE id=?").run(message.id);
+    const preview=game.previewReportShare(owner,"alien",mission.missionId,"bg");
+    assert.match(preview.text,/Доклад за извънземна база/);
+    assert.match(preview.text,/Рунд 1/);
+    assert.match(preview.text,/Формация/);
+    assert.equal(game.previewReportShare(outsider,"alien",mission.missionId,"bg"),null);
+    assert.match(game.sendReportSnapshot(outsider,"alien",mission.missionId,"private","Receiver","bg",recipient).error,/not found/);
+    assert.match(game.sendReportSnapshot(owner,"alien",mission.missionId,"private","Receiver","bg",outsider).error,/existing player/);
+    assert.ok(game.sendReportSnapshot(owner,"alien",mission.missionId,"private","Receiver","bg",recipient).success);
+    assert.equal(game.listMessages(recipient,"private").messages[0].body,preview.text);
+    assert.equal(game.listMessages(recipient,"private").messages[0].hasBattleReport,0);
+    const gathering=sql.prepare(`INSERT INTO resource_gathering_reports(user_id,mine_id,resource,amount,returned_at,reason)
+      VALUES (?,1,'Gold',250,0,'depleted')`).run(owner);
+    assert.match(game.previewReportShare(owner,"gathering",Number(gathering.lastInsertRowid),"en").text,/Gold × 250/);
+    assert.equal(game.previewReportShare(recipient,"gathering",Number(gathering.lastInsertRowid),"en"),null);
 
     const historical=sql.prepare("INSERT INTO alien_missions(user_id,level,army,launched_at,arrives_at,resolved_at,result) VALUES (?,1,'{}',0,0,0,'{}')").run(owner);
     assert.ok(game.shareBattleReport(owner,"alien",Number(historical.lastInsertRowid),"private","Receiver").success);

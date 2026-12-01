@@ -1486,6 +1486,38 @@ class DatabaseManager {
       .filter(row=>row.username.toLowerCase().includes(search)).slice(0,15);
   }
 
+  previewReportShare(userId,type,id,language) {
+    const text=require("./reportSharing").snapshot(db,this,userId,type,id,language);
+    if(text==null)return null;
+    const alliance=db.prepare(`SELECT a.id,a.name FROM alliances a
+      JOIN alliance_members m ON m.alliance_id=a.id WHERE m.user_id=?`).get(userId);
+    return {text,alliance:alliance||null};
+  }
+
+  sendReportSnapshot(userId,type,id,scope,recipientName,language,destinationId) {
+    if(!["en","bg"].includes(language)||!["alliance","private"].includes(scope))
+      return {error:"Invalid report or destination."};
+    return db.transaction(()=>{
+      const preview=this.previewReportShare(userId,type,id,language);
+      if(!preview)return {error:"Report not found."};
+      const now=Date.now();
+      const latest=db.prepare("SELECT sent_at FROM player_messages WHERE sender_id=? ORDER BY id DESC LIMIT 1").get(userId);
+      if(latest&&now-latest.sent_at<1000)return {error:"Wait a moment before sending another message."};
+      if(scope==="alliance"){
+        if(preview.alliance?.id!==destinationId)return {error:"Your alliance has changed. Preview the report again."};
+        this.storeAllianceMessage(userId,destinationId,preview.text,now,"alliance");
+      }else{
+        const recipient=this.findPublicPlayer(String(recipientName||"").trim());
+        if(!recipient||recipient.id===userId||recipient.id!==destinationId)return {error:"Select an existing player."};
+        db.prepare("INSERT INTO player_messages(sender_id,recipient_id,body,sent_at,message_type) VALUES (?,?,?,?,'private')")
+          .run(userId,recipient.id,preview.text,now);
+        db.prepare("INSERT INTO player_notifications(recipient_id,kind,alliance_name,created_at) VALUES (?,'player_message','',?)")
+          .run(recipient.id,now);
+      }
+      return {success:true};
+    }).immediate();
+  }
+
   shareBattleReport(userId,reportType,reportId,scope,recipientName){
     if(!["player","scout","alien"].includes(reportType)||!["alliance","private"].includes(scope)||!Number.isSafeInteger(reportId)||reportId<1)return {error:"Invalid report or destination."};
     return db.transaction(()=>{
