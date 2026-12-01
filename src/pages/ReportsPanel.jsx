@@ -280,6 +280,16 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
             <BattleArmySummary result={report.result} />
             <DesertionReport report={report.result.report} recorded={!!report.result.traceVersion} />
             {!report.result.cancelled&&<FullBattleReport result={report.result} />}
+            {report.result.defenseRewards?.length>0&&<details>
+              <summary>{t("Defense victory rewards","Награди при успешна защита")}</summary>
+              {report.result.defenseRewards.map(reward=><section key={reward.userId}>
+                <h4>{reward.name}</h4>
+                <p>{t("Effective damage","Ефективни щети")} {Number(reward.damage).toLocaleString(locale,{maximumFractionDigits:2})} · {t("Credited enemy population killed","Отчетена елиминирана противникова популация")} {reward.creditedPopulation.toLocaleString(locale)}</p>
+                <p>{t("Combat XP","Боен опит")} {reward.xp.toLocaleString(locale)} · {t("Personal alliance points","Лични алиансни точки")} {reward.alliancePoints.toLocaleString(locale)}</p>
+                <p>{Object.entries(reward.resources).map(([resource,amount])=>`${localLabel(resource)} ${amount.toLocaleString(locale)}`).join(" · ")}</p>
+                <p>{localLabel(reward.equipment.slot)} · {localLabel(reward.equipment.rarity)} · {t("Level","Ниво")} {reward.equipment.level} · {t("Bonuses","Бонуси")} {reward.equipment.effects.length}</p>
+              </section>)}
+            </details>}
             {report.result.loot&&<p><strong>{t("Resources plundered","Отнети ресурси")}:</strong> {lootSummary(report.result)}</p>}
           </article>)}
       {data&&activeTab==="espionage"&&visibleReports.map(espionageReport)}

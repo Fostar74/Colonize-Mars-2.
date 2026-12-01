@@ -7,16 +7,69 @@ const {xpForKills,awardHuman} = require("./combatXp");
 const {commanderXpThresholds, maxPlayerLevel} = require("../src/shared/playerTargeting");
 const {defaultFormation} = require("../src/shared/formations");
 const {armyPopulation} = require("../src/shared/unitProfiles");
-const {equipmentCombatBonuses} = require("../src/shared/cyberKnightEquipment");
+const {equipmentCombatBonuses,rarityForEquipmentLevel,normalizeEquipmentItem,rollEquipmentBonuses} = require("../src/shared/cyberKnightEquipment");
 const stations = require("../src/shared/spaceStations");
 const {fight, playerTypes} = require("../shared/combatEngine");
-const {createHash} = require("node:crypto");
+const {createHash,randomInt} = require("node:crypto");
 
 const day = 86400000;
 const attackScheduleStartsAt = Date.UTC(2026, 11, 1, 10);
 const dispatchInterval = 30 * 60000;
 const {maxSupport,humanDefense} = allianceDefense;
-const travelPerTile = 5 * 60000;
+const fasterAttacksAt = Date.UTC(2026, 11, 3, 10);
+const resources = ["Gold","Iron","Water","Solar"];
+const equipmentSlots = ["HELMET","SHIELD","BOOTS","WEAPON","ARMOR","GLOVES"];
+
+function distribute(total,players,weight) {
+  const sum=players.reduce((n,player)=>n+weight(player),0);
+  const divisor=sum||players.length;
+  const shares=players.map(player=>{
+    const numerator=total*(sum?weight(player):1);
+    return {id:player.userId,amount:Math.floor(numerator/divisor),remainder:numerator%divisor};
+  }).sort((a,b)=>b.remainder-a.remainder||a.id-b.id);
+  const remaining=total-shares.reduce((n,share)=>n+share.amount,0);
+  return new Map(shares.map((share,index)=>[share.id,share.amount+Number(index<remaining)]));
+}
+
+function awardVictory(db,game,attack,result,defender,contingents) {
+  const players=new Map();
+  const homeParticipated=Object.keys(defender.army).length>0||result.report.some(round=>round.grid?.startHealth>0);
+  const forces=[...(homeParticipated?[{force:defender,key:"defender"}]:[]),
+    ...contingents.filter(force=>Object.values(force.army).some(count=>count>0)).map(force=>({force,key:"support:"+force.id}))];
+  for(const {force,key} of forces){
+    const player=players.get(force.ownerId)||{userId:force.ownerId,creditedPopulation:0,damage:0,xp:0};
+    player.creditedPopulation+=armyPopulation(result.creditedKills[key]||{});
+    player.damage+=result.effectiveDamage[key]||0;
+    player.xp+=result.combatXp[key]||0;
+    players.set(force.ownerId,player);
+  }
+  const participants=[...players.values()].sort((a,b)=>b.damage-a.damage||a.userId-b.userId);
+  if(!participants.length)return [];
+  const totalKilled=participants.reduce((n,player)=>n+player.creditedPopulation,0);
+  const weight=player=>player.creditedPopulation;
+  const resourceShares=distribute(100000,participants,weight);
+  const pointShares=distribute(Math.min(50000,totalKilled),participants,weight);
+  const credit=db.prepare(`INSERT INTO alliance_wallets(user_id,points) VALUES (?,?)
+    ON CONFLICT(user_id) DO UPDATE SET points=points+excluded.points`);
+  for(const [index,player] of participants.entries()){
+    const {userId}=player;
+    const amount=resourceShares.get(userId);
+    for(const resource of resources)if(amount)game.addInventoryReward(userId,"resources",resource,amount);
+    player.resources=Object.fromEntries(resources.map(resource=>[resource,amount]));
+    player.alliancePoints=pointShares.get(userId);
+    if(player.alliancePoints)credit.run(userId,player.alliancePoints);
+    const level=game.knightLevelForReport(userId);
+    const rarity=rarityForEquipmentLevel(level),stars=index===0?5:4;
+    const slot=equipmentSlots[randomInt(equipmentSlots.length)];
+    const item=normalizeEquipmentItem({id:`orange-${attack.id}-${userId}`,name:"Plasma "+slot[0]+slot.slice(1).toLowerCase(),
+      slot,rarity,stars,level,obtainedFrom:"Orange Empire",...rollEquipmentBonuses(slot,rarity,stars,level)});
+    const gear=game.getUserEquipment(userId);
+    game.saveUserEquipment(userId,gear?.equippedItems||{},[...(gear?.gearInventory||[]),item],gear?.craftingPoints||{});
+    player.equipment=item;
+    player.name=game.battleParticipant(userId)?.name;
+  }
+  return participants;
+}
 
 function stationForLeader(db, userId) {
   return db.prepare(`SELECT s.* FROM alliance_space_stations s JOIN alliances a ON a.id=s.alliance_id
@@ -90,7 +143,7 @@ function schedule(db, game, now) {
       (commander_id,player_id,week_start,slot,station_id,station_alliance_id,origin_x,origin_y,x,y,launched_at,arrives_at,army,combat)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(commander.id,player.id,weekStart,slot,
       stationTarget?.station_id ?? null,stationTarget?.alliance_id ?? null,commander.x,commander.y,target.x,target.y,now,
-      now + distance * travelPerTile,JSON.stringify(army),JSON.stringify(combat));
+      now + distance * (now>=fasterAttacksAt?60000:300000),JSON.stringify(army),JSON.stringify(combat));
     for (const [unit, count] of Object.entries(army)) state.army[unit] -= count;
     db.prepare("UPDATE orange_empire_commanders SET state=? WHERE id=?").run(JSON.stringify(state), commander.id);
   }).immediate();
@@ -242,6 +295,7 @@ function settleAttack(db, game, attack, now) {
       if (attack.station_id) settleStationArmy(id,row.id ?? row.user_id,survivors);
       else db.prepare("UPDATE orange_empire_support SET army=? WHERE id=?").run(JSON.stringify(survivors),row.id);
     }
+    if(!result.victory)result.defenseRewards=awardVictory(db,game,attack,result,defender,[...stationed,...contingents]);
     result.commanderKnightLevel = snapshot.knight?.level || 1;
     result.participants = {
       attacker:{kind:"orange",commanderId:attack.commander_id,level:maxPlayerLevel+5,protocolTiers:snapshot.protocols||{},
@@ -280,9 +334,11 @@ function settle(db, game, now) {
     writeArmy(db,row.sender_id,current.army);
     db.prepare("UPDATE orange_empire_support SET returned_at=returns_at WHERE id=?").run(row.id);
   }
-  for (const attack of db.prepare("SELECT * FROM orange_empire_attacks WHERE result IS NULL AND arrives_at<=? ORDER BY arrives_at,id").all(now)) {
-    settleAttack(db,game,attack,attack.arrives_at);
-  }
+  db.transaction(()=>{
+    for (const attack of db.prepare("SELECT * FROM orange_empire_attacks WHERE result IS NULL AND arrives_at<=? ORDER BY arrives_at,id").all(now)) {
+      settleAttack(db,game,attack,attack.arrives_at);
+    }
+  }).immediate();
 }
 
 function mapAttacks(db, userId) {
@@ -301,21 +357,23 @@ function reports(db,userId,limit=20,includeReplay=false) {
       a.x,a.y,json_extract(a.result,'$.cancelled') AS cancelled, json_extract(a.result,'$.victory') AS victory,
       json_extract(a.result,'$.loot') AS loot,json_extract(a.result,'$.totalLoot') AS totalLoot,
       json_extract(a.result,'$.cargoCapacity') AS cargoCapacity, json_extract(a.result,'$.report') AS report, json_extract(a.result,'$.knights') AS knights, json_extract(a.result,'$.traceVersion') AS traceVersion,
-      json_extract(a.result,'$.participants') AS participants,json_extract(a.result,'$.combatXp') AS combatXp
+      json_extract(a.result,'$.participants') AS participants,json_extract(a.result,'$.combatXp') AS combatXp,
+      json_extract(a.result,'$.defenseRewards') AS defenseRewards
     FROM orange_empire_attacks a WHERE a.result IS NOT NULL AND (a.player_id=? OR EXISTS
       (SELECT 1 FROM orange_empire_support s WHERE s.attack_id=a.id AND s.sender_id=?) OR
+      EXISTS (SELECT 1 FROM json_each(a.result,'$.defenseRewards') WHERE json_extract(value,'$.userId')=?) OR
       (a.station_id IS NOT NULL AND EXISTS (
         SELECT 1 FROM json_each(a.result,'$.contingentSurvivors') WHERE CAST(key AS INTEGER)=?
       )))
-    ORDER BY a.arrives_at DESC,a.id DESC LIMIT ?`).all(userId,userId,userId,limit)
-    .map(({cancelled,victory,loot,totalLoot,cargoCapacity,report,knights,traceVersion,participants,combatXp,...row})=>{
+    ORDER BY a.arrives_at DESC,a.id DESC LIMIT ?`).all(userId,userId,userId,userId,limit)
+    .map(({cancelled,victory,loot,totalLoot,cargoCapacity,report,knights,traceVersion,participants,combatXp,defenseRewards,...row})=>{
       const rounds=JSON.parse(report||"[]");
       return {...row,result:{
         cancelled:!!cancelled,victory:!!victory,...(loot?{loot:JSON.parse(loot),totalLoot,cargoCapacity}:{}),
         report:rounds.map(round=>({
           round:round.round,events:(round.events||[]).filter(event=>event.deserted>0)
         })).filter(round=>round.events.length),
-        ...(includeReplay?{participants:participants?JSON.parse(participants):null,combatXp:combatXp?JSON.parse(combatXp):null,knights:knights?JSON.parse(knights):null,replay:traceVersion?{traceVersion,report:rounds}:null}:{})
+        ...(includeReplay?{defenseRewards:defenseRewards?JSON.parse(defenseRewards):null,participants:participants?JSON.parse(participants):null,combatXp:combatXp?JSON.parse(combatXp):null,knights:knights?JSON.parse(knights):null,replay:traceVersion?{traceVersion,report:rounds}:null}:{})
       }};
     });
 }
