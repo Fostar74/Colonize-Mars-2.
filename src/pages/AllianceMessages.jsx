@@ -1,15 +1,16 @@
 import SharedBattleReport from "../shared/SharedBattleReport";
 import PlayerAvatar from "../shared/PlayerAvatar";
-import React, {useEffect,useMemo,useState} from "react";
+import React, {useEffect,useState} from "react";
 import {localizedMessageBody} from "../shared/localizedMessages";
 import {useLanguage} from "../language";
 
-export default function AllianceMessages({api,markDisplayed,playerAction}) {
+const messageCategory=message=>message.messageType==="alliance_broadcast"||message.replyTo?"mass":message.hasBattleReport?"reports":"chat";
+
+export default function AllianceMessages({api,markDisplayed,playerAction,canBroadcast,initialView="chat",seen}) {
   const {t,language,label:localLabel}=useLanguage();
   const [messages,setMessages]=useState([]);
-  const [view,setView]=useState("chat");
-  
-  const visibleMessages=useMemo(()=>messages.filter(message=>view==="reports"?!!message.hasBattleReport:!message.hasBattleReport).sort((a,b)=>new Date(b.sentAt)-new Date(a.sentAt)||Number(b.id)-Number(a.id)),[messages,view]);
+  const [view,setView]=useState(initialView);
+  const [thread,setThread]=useState(null);
   const [body,setBody]=useState("");
   const [loading,setLoading]=useState(true);
   const [sending,setSending]=useState(false);
@@ -17,6 +18,11 @@ export default function AllianceMessages({api,markDisplayed,playerAction}) {
   const [sendError,setSendError]=useState("");
   const [revision,setRevision]=useState(0);
   const userId=encodeURIComponent(sessionStorage.getItem("userId"));
+  const isUnread=message=>message.unreadId!=null&&!seen?.has(message.unreadId);
+  const channel=messages.filter(message=>messageCategory(message)===view);
+  const root=view==="mass"?channel.find(message=>message.id===thread):null;
+  const visible=view==="mass"?channel.filter(message=>thread!==null&&(message.id===thread||message.replyTo===thread)):channel;
+  const displayed=visible.filter(isUnread).map(message=>message.unreadId).join(",");
 
   useEffect(()=>{
     let active=true,requesting=false;
@@ -55,8 +61,15 @@ export default function AllianceMessages({api,markDisplayed,playerAction}) {
   },[api,userId,revision]);
 
   useEffect(()=>{
-    if(!document.hidden)markDisplayed(visibleMessages.flatMap(message=>message.unreadId==null?[]:[message.unreadId]));
-  },[visibleMessages,markDisplayed]);
+    if(!document.hidden&&displayed)markDisplayed?.(displayed.split(",").map(Number));
+  },[displayed,markDisplayed]);
+
+  function changeView(next,nextThread=null){
+    setView(next);
+    setThread(nextThread);
+    setBody("");
+    setSendError("");
+  }
 
   const send=async event=>{
     event.preventDefault();
@@ -64,10 +77,11 @@ export default function AllianceMessages({api,markDisplayed,playerAction}) {
     setSending(true);
     setSendError("");
     try{
-      const response=await fetch(api+"/messages/alliance/"+userId,{
+      const scope=view==="mass"&&!root?"broadcast":"alliance";
+      const response=await fetch(api+"/messages/"+scope+"/"+userId,{
         method:"POST",
         headers:{"Content-Type":"application/json",Authorization:"Bearer "+sessionStorage.getItem("authToken")},
-        body:JSON.stringify({body})
+        body:JSON.stringify({body,replyTo:root?.id})
       });
       const result=await response.json();
       if(!response.ok)throw new Error(result.message);
@@ -77,27 +91,36 @@ export default function AllianceMessages({api,markDisplayed,playerAction}) {
     finally{setSending(false);}
   };
 
+  const badge=count=>count>0&&<span className="messages-badge">{count}</span>;
+  const canSend=view==="chat"||(view==="mass"&&(root?root.delivered:!thread&&canBroadcast));
   return <section style={{background:"linear-gradient(145deg,#10283b,#152033)",border:"1px solid #35556d",borderRadius:14,padding:12,color:"#eaf5ff"}}>
     <h3>{t("Alliance Messages","Съобщения на алианса")}</h3>
     <div role="group" aria-label={t("Alliance message categories","Категории съобщения")} style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:8}}>
-      <button type="button" aria-pressed={view==="chat"} onClick={()=>setView("chat")} style={{background:view==="chat"?"#257f8e":"#20384d",color:"white"}}>{t("Chat","Чат")}</button>
-      <button type="button" aria-pressed={view==="reports"} onClick={()=>setView("reports")} style={{background:view==="reports"?"#257f8e":"#20384d",color:"white"}}>{t("Shared reports","Споделени доклади")}</button>
+      {[["chat",t("Chat","Чат")],["mass",t("Mass Messages","Масови съобщения")],["reports",t("Shared reports","Споделени доклади")]].map(([key,label])=>
+        <button key={key} type="button" aria-pressed={view===key} onClick={()=>changeView(key)} style={{background:view===key?"#257f8e":"#20384d",color:"white"}}>
+          {label}{badge(messages.filter(message=>messageCategory(message)===key&&isUnread(message)).length)}
+        </button>)}
     </div>
-    {view==="chat"&&<form onSubmit={send} style={{display:"grid",gap:8,margin:"12px 0 18px",padding:12,background:"#20394e",borderRadius:12}}>
-      <label htmlFor="alliance-broadcast">{t("Message to all alliance members","Съобщение до всички членове на алианса")}</label>
-      <textarea id="alliance-broadcast" required rows={3} placeholder={t("Write a message to your alliance…","Напиши съобщение до алианса…")} style={{width:"100%",boxSizing:"border-box",padding:10,borderRadius:10,background:"#101e30",color:"#eaf5ff",border:"1px solid #52748c",resize:"vertical",fontSize:16}} maxLength={500} value={body} onChange={event=>setBody(event.target.value)} />
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}><small style={{color:"#b4c9da"}}>{body.length}/500</small><button style={{borderRadius:10,padding:"10px 18px",background:"#237d99",color:"white"}} disabled={sending||!body.trim()}>{t("Send ↗","Изпрати ↗")}</button></div>
+    {view==="mass"&&thread&&<button type="button" onClick={()=>changeView("mass")}>{t("Back to mass messages","Към масовите съобщения")}</button>}
+    {view==="mass"&&!thread&&channel.filter(message=>!message.replyTo).map(message=><button type="button" key={message.id}
+      onClick={()=>changeView("mass",message.id)} style={{display:"block",maxWidth:"100%",overflowWrap:"anywhere",margin:"8px 0",textAlign:"left"}}>
+      {message.sender} · {message.body.slice(0,120)}{badge(channel.filter(row=>(row.id===message.id||row.replyTo===message.id)&&isUnread(row)).length)}
+    </button>)}
+    {canSend&&<form onSubmit={send} style={{display:"grid",gap:8,margin:"12px 0 18px",padding:12,background:"#20394e",borderRadius:12}}>
+      <label htmlFor="alliance-message-body">{root?t("Reply to sender","Отговори на подателя"):t("Message to all alliance members","Съобщение до всички членове на алианса")}</label>
+      <textarea id="alliance-message-body" required rows={3} maxLength={500} value={body} onChange={event=>setBody(event.target.value)}
+        style={{width:"100%",boxSizing:"border-box",padding:10,fontSize:16}}/>
+      <button disabled={sending||!body.trim()}>{t("Send ↗","Изпрати ↗")}</button>
       {sendError&&<p role="alert">{localLabel(sendError)}</p>}
     </form>}
     {loadError&&<p role="alert">{localLabel(loadError)}</p>}
     {loading&&<p>{t("Loading messages…","Зареждане на съобщенията…")}</p>}
-    {!loading&&!loadError&&!visibleMessages.length&&<p>{view==="reports"?t("No shared reports yet.","Все още няма споделени доклади."):t("No alliance messages yet.","Все още няма съобщения на алианса.")}</p>}
-    {visibleMessages.map(message=><article key={message.id} style={{padding:12,margin:"8px 0",borderRadius:14,background:String(message.senderId)===sessionStorage.getItem("userId")?"#174b69":"#20354a",border:"1px solid #385a72",overflowWrap:"anywhere"}}>
+    {!loading&&!loadError&&!channel.length&&<p>{t("No messages yet.","Все още няма съобщения.")}</p>}
+    {visible.map(message=><article key={message.id} style={{padding:12,margin:"8px 0",borderRadius:14,background:String(message.senderId)===userId?"#174b69":"#20354a",border:"1px solid #385a72",overflowWrap:"anywhere"}}>
       <PlayerAvatar player={{id:message.senderId,avatarId:message.senderAvatarId,avatarVersion:message.senderAvatarVersion}} size={34} />{" "}<strong>{playerAction?playerAction({id:message.senderId,username:message.sender,avatarId:message.senderAvatarId,avatarVersion:message.senderAvatarVersion}):message.sender}</strong>
-      {" · "}<time style={{fontSize:12,color:"#b4c9da"}} dateTime={new Date(message.sentAt).toISOString()}>{new Date(message.sentAt).toLocaleString(language)}</time>
-      <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",marginTop:8,lineHeight:1.5}}>{localizedMessageBody(message.body,message.messageType,language,localLabel)}</div>
-        {!!message.hasBattleReport&&<SharedBattleReport messageId={message.id} api={api} />}
+      {" · "}<time dateTime={new Date(message.sentAt).toISOString()}>{new Date(message.sentAt).toLocaleString(language)}</time>
+      <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",marginTop:8}}>{localizedMessageBody(message.body,message.messageType,language,localLabel)}</div>
+      {!!message.hasBattleReport&&<SharedBattleReport messageId={message.id} api={api}/>}
     </article>)}
-
   </section>;
 }

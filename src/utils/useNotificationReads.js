@@ -60,5 +60,5 @@ export function useNotificationReads(api, userId, unreadIds, key, path) {
     };
   },[flush,key]);
 
-  return {unreadCount:unreadIds.filter(id=>!seen.has(id)).length,markDisplayed};
+  return {unreadCount:unreadIds.filter(id=>!seen.has(id)).length,markDisplayed,seen};
 }

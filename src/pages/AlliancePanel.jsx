@@ -43,7 +43,7 @@ export function AllianceNavigation({messageCount,applicationCount,openAlliance})
   </div>;
 }
 
-export default function AlliancePanel({supportTarget,playerAction,tab,setTab,markMessagesDisplayed,onApplicationsResolved}){
+export default function AlliancePanel({supportTarget,playerAction,tab,setTab,markMessagesDisplayed,unreadMessages=0,initialMessageView,seenMessages,onApplicationsResolved}){
   const {locale, t , label: localLabel} = useLanguage();
   const navigate=useNavigate();
  const playerName=player=>playerAction ? playerAction(player) : player.username;
@@ -130,12 +130,12 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
    </AllianceScene>
    <div className={visual?"alliance-visual-nav":undefined} style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12}}>
     {Object.entries({members:"Members",applications:"Applications",research:"Alliance Research",market:"Donation & Market",mine:"Alliance Mine",messages:"Messages"}).map(([key,label])=>
-      <button key={key} aria-pressed={visual?tab===key:undefined} onClick={()=>setTab(key)} style={{background:tab===key?"#257f8e":"#20384d",color:"white",padding:9,borderRadius:6}}>{key==="messages"?t("Messages","Съобщения"):localLabel(label)}</button>)}
+      <button key={key} aria-pressed={visual?tab===key:undefined} onClick={()=>setTab(key)} style={{background:tab===key?"#257f8e":"#20384d",color:"white",padding:9,borderRadius:6}}>{key==="messages"?t("Messages","Съобщения"):localLabel(label)}{key==="messages"&&unreadMessages>0&&<span className="messages-badge">{unreadMessages}</span>}</button>)}
    </div>
    <AllianceScene art={sectionArt[tab]}>
    {tab==="messages"&&<AllianceMessages key={state.alliance.id} api={api}
      canBroadcast={["Leader","Co-Leader"].includes(state.alliance.role)}
-     markDisplayed={markMessagesDisplayed} playerAction={playerAction}/>}
+     markDisplayed={markMessagesDisplayed} playerAction={playerAction} initialView={initialMessageView} seen={seenMessages}/>}
    {tab==="members"&&<div className="alliance-members">
     <button onClick={()=>setTab("reinforcements")}>{t("Reinforcements","Подкрепления")} ({state.reinforcements?.length||0})</button>
     <h3>{t("Alliance Members (","Членове на алианса (")}{(state.members||[]).length})</h3>

@@ -688,39 +688,44 @@ function Game() {
       window.removeEventListener("game-progress-updated",refresh);
     };
   },[api,notificationUserId,sideQuestEndpoint]);
-  const {notifications,dismiss:dismissNotification,allianceUnreadIds,pendingAllianceApplications,
+  const {notifications,dismiss:dismissNotification,allianceUnreadIds,allianceUnread:allianceReceipts,pendingAllianceApplications,
     applyPendingAllianceApplications}=usePlayerNotifications(api,notificationUserId);
-  const {unreadCount:allianceUnread,markDisplayed:markAllianceMessagesDisplayed}=useAllianceMessageReads(api,notificationUserId,allianceUnreadIds);
-  const allianceBadge=showAlliance&&allianceTab==="messages"?0:allianceUnread;
+  const {unreadCount:allianceUnread,markDisplayed:markAllianceMessagesDisplayed,seen:seenAllianceReceipts}=useAllianceMessageReads(api,notificationUserId,allianceUnreadIds);
+  const allianceBadge=allianceUnread;
+  const unreadAllianceCategories=allianceReceipts.filter(receipt=>!seenAllianceReceipts.has(receipt.id));
+  const [allianceMessageView,setAllianceMessageView]=useState("chat");
   const openAlliance=(tab="members",target=null)=>{
     setSupportTarget(target);
+    if(tab==="messages")setAllianceMessageView(unreadAllianceCategories.some(receipt=>receipt.category==="mass")?"mass":unreadAllianceCategories[0]?.category||"chat");
     setAllianceTab(tab);
     setShowAlliance(true);
   };
   const toastNotifications=notifications.filter(item=>item.kind==="player_message"||item.kind==="game_message"||
-    item.kind==="trade_message"||item.kind==="espionage_report"||item.kind==="side_quest_unlocked"||(item.kind?.startsWith("alliance_mine_")&&!isGatheringReportNotice(item)));
-  const gatheringNotice=notifications.find(isGatheringReportNotice);
+    item.kind==="espionage_report"||item.kind==="side_quest_unlocked"||(item.kind?.startsWith("alliance_mine_")&&!isGatheringReportNotice(item)));
+  const gatheringNotice=notifications.find(item=>isGatheringReportNotice(item)||item.kind==="trade_message");
   const reportBadge=reportUnread?.combat||0;
   const economyBadge=reportUnread?.economy||0;
-  const messageNotifications=toastNotifications.filter(item=>!["side_quest_unlocked","espionage_report"].includes(item.kind));
+  const messageNotifications=toastNotifications.filter(item=>["player_message","game_message"].includes(item.kind));
   const openReports=()=>{
-    const tab=reportUnread?.unreadKeys?.some(key=>key.startsWith("scout:"))?"espionage":!reportBadge&&economyBadge?"economy":"military";
+    const tab=reportUnread?.unreadKeys?.some(key=>key.startsWith("scout:"))?"espionage":!reportBadge&&economyBadge?(reportUnread.unreadKeys.some(key=>key.startsWith("gathering:"))?"economy":"trade"):"military";
     setReportsTab(tab);
     setShowReports(true);
     setIncomingAlert(false);
   };
-  const activeNotice=notifications.find(item=>item.kind==="saturday_invasion_started") || toastNotifications[0];
+  const toastNotice=toastNotifications.find(item=>!messageNotifications.includes(item))||toastNotifications[0];
+  const activeNotice=notifications.find(item=>item.kind==="saturday_invasion_started") || toastNotice;
   const eventNotification=activeNotice?.kind==="saturday_invasion_started" ? activeNotice : null;
   const showIncomingAlert=incomingAlert&&unreadIncoming>0;
   const activeNoticeId=showIncomingAlert ? null : activeNotice?.id;
+  const persistentMessage=activeNotice?.kind==="player_message"||activeNotice?.kind==="game_message";
   useEffect(()=>{
-    if(!showIncomingAlert&&activeNoticeId==null)return;
+    if(!showIncomingAlert&&(activeNoticeId==null||persistentMessage))return;
     const timer=window.setTimeout(()=>{
       if(showIncomingAlert)setIncomingAlert(false);
       else dismissNotification(activeNoticeId);
     },5000);
     return ()=>window.clearTimeout(timer);
-  },[activeNoticeId,dismissNotification,showIncomingAlert]);
+  },[activeNoticeId,dismissNotification,showIncomingAlert,persistentMessage]);
   useEffect(()=>{
     let active=true;
     const checkBuildVersion=async()=>{
@@ -1009,6 +1014,7 @@ function Game() {
   const openBlueNotification=notification=>{
     dismissNotification(notification.id);
     if(notification?.kind==="espionage_report"){setReportsTab("espionage");setShowReports(true);}
+    else if(notification?.kind==="trade_message"){setReportsTab("trade");setShowReports(true);}
     else if(isGatheringReportNotice(notification)){setReportsTab("economy");setShowReports(true);}
     else if(notification?.kind==="side_quest_unlocked"){setQuestTab("side");setShowQuests(true);}
     else if(notification?.kind.startsWith("alliance_mine_"))openAlliance("members");
@@ -1063,7 +1069,7 @@ function Game() {
         <AllianceNavigation messageCount={allianceBadge} applicationCount={pendingAllianceApplications}
           openAlliance={tab=>openAlliance(tab||(allianceUnread?"messages":"members"))}/>
         <button onClick={()=>setShowRankings(true)}>{t("Rankings","Класиране")}</button>
-        <button className={messageNotifications.length?"messages-nav-button messages-unread":""} onClick={()=>setMessageRecipient("")}>{t("Messages","Съобщения")}{messageNotifications.length>0&&<span className="messages-badge">{messageNotifications.length}</span>}</button>
+        <button className={messageNotifications.length?"messages-nav-button messages-unread":""} onClick={()=>{setMessageRecipient("");for(const item of messageNotifications)dismissNotification(item.id);}}>{t("Messages","Съобщения")}{messageNotifications.length>0&&<span className="messages-badge">{messageNotifications.length}</span>}</button>
         <button className={reportBadge>0?"reports-nav-button reports-unread":""} onClick={openReports}>{t("Reports","Доклади")}{reportBadge>0&&<span className="reports-badge" title={t("Unread military and espionage reports","Непрочетени военни доклади и шпионажи")}>{reportBadge}</span>}{economyBadge>0&&<span className="reports-badge reports-badge-economy" title={t("Unread economic reports","Непрочетени икономически доклади")}>{economyBadge}</span>}</button>
         <button onClick={() => setShowInventory(true)}>{t("Inventory","Инвентар")}</button>
         <button onClick={() => setOptionsVisible(!optionsVisible)}>{t("Options","Настройки")}</button>
@@ -1158,7 +1164,7 @@ function Game() {
 
       {showTalents&&<div className="popup"><div className="popup-header"><span>{t("COMMANDER PROTOCOLS","ПРОТОКОЛИ НА КОМАНДИРА")}</span><button className="close-button" onClick={()=>setShowTalents(false)}>X</button></div><div className="popup-content"><PlayerTalents/></div></div>}
       {showEvents&&<div className="popup" style={{zIndex:1004}}><div className="popup-header"><span>{t("EVENTS","СЪБИТИЯ")}</span><button className="close-button" onClick={()=>setShowEvents(false)}>X</button></div><div className="popup-content"><EventsPanel initialLabyrinth={openLabyrinthFromMission} onOpenInventory={()=>{setShowEvents(false);setShowInventory(true);}}/></div></div>}
-      {showAlliance&&<div className={allianceTab==="messages"?"popup":"popup alliance-command-popup"}><div className="popup-header"><span>{t("ALLIANCE","АЛИАНС")}</span><button className="close-button" onClick={()=>setShowAlliance(false)}>X</button></div><div className="popup-content"><AlliancePanel key={supportTarget?.id || "alliance"} supportTarget={supportTarget} playerAction={playerAction} tab={allianceTab} setTab={setAllianceTab} markMessagesDisplayed={markAllianceMessagesDisplayed} onApplicationsResolved={applyPendingAllianceApplications}/></div></div>}
+      {showAlliance&&<div className={allianceTab==="messages"?"popup":"popup alliance-command-popup"}><div className="popup-header"><span>{t("ALLIANCE","АЛИАНС")}</span><button className="close-button" onClick={()=>setShowAlliance(false)}>X</button></div><div className="popup-content"><AlliancePanel key={supportTarget?.id || "alliance"} supportTarget={supportTarget} playerAction={playerAction} tab={allianceTab} setTab={setAllianceTab} markMessagesDisplayed={markAllianceMessagesDisplayed} unreadMessages={allianceBadge} initialMessageView={allianceMessageView} seenMessages={seenAllianceReceipts} onApplicationsResolved={applyPendingAllianceApplications}/></div></div>}
       {showRankings&&<div className="popup"><div className="popup-header"><span>{t("RANKINGS","КЛАСИРАНЕ")}</span><button className="close-button" onClick={()=>setShowRankings(false)}>X</button></div><div className="popup-content"><Rankings playerAction={playerAction}/></div></div>}
       {messageRecipient!==null&&<div className="popup" style={{zIndex:1002}}>
         <div className="popup-header"><span>{t("MESSAGES","СЪОБЩЕНИЯ")}</span><button className="close-button" onClick={()=>setMessageRecipient(null)}>X</button></div>
@@ -1199,14 +1205,14 @@ function Game() {
         <button type="button" aria-label={t("Dismiss","Затвори")} onClick={()=>dismissNotification(eventNotification.id)}>×</button>
       </div>}
       {!showIncomingAlert&&!eventNotification&&!toastNotifications.length&&gatheringNotice&&!showReports&&<div className="message-notification-alert">
-        <span role="status">{gatheringReportNoticeText(gatheringNotice,{t,label:localLabel,locale})}</span>
+        <span role="status">{gatheringNotice.kind==="trade_message"?t("A trade report is ready.","Има нов търговски доклад."):gatheringReportNoticeText(gatheringNotice,{t,label:localLabel,locale})}</span>
         <button type="button" onClick={()=>openBlueNotification(gatheringNotice)}>{t("View report","Виж доклада")}</button>
         <button type="button" aria-label={t("Dismiss","Затвори")} onClick={()=>dismissNotification(gatheringNotice.id)}>×</button>
       </div>}
       {!showIncomingAlert&&!eventNotification&&toastNotifications.length>0&&<div className="message-notification-alert">
         <span aria-hidden="true">✉️</span>
-        <span role="status">{toastNotifications[0].kind==="espionage_report"?t("Your espionage report is ready.","Докладът ти от шпионаж е готов."):toastNotifications[0].kind==="side_quest_unlocked"?t("A new side quest is available.","Отключена е нова странична мисия."):toastNotifications[0].kind==="alliance_mine_started"?t("Your alliance placed a mine. Send an army to help construct it.","Алиансът ти постави мина. Изпрати армия, за да помогнеш със строежа."):toastNotifications[0].kind==="alliance_mine_completed"?t("Alliance mine construction is complete. Gathering is open.","Алиансната мина е построена. Можеш да започнеш добив."):toastNotifications[0].kind==="trade_message"?t("Market trade completed. Check Trade messages.","Сделката на пазара е завършена. Провери съобщенията в Търговия."):toastNotifications[0].kind==="game_message"?t("New system message is available.","Имаш ново системно съобщение."):(toastNotifications[0].allianceName?t("New message from your alliance leadership.","Ново съобщение от ръководството на алианса."):t("You have a new player message.","Имаш ново лично съобщение."))}</span>
-        <button type="button" onClick={()=>openBlueNotification(toastNotifications[0])}>{toastNotifications[0].kind==="espionage_report"?t("View report","Виж доклада"):toastNotifications[0].kind==="side_quest_unlocked"?t("View quests","Виж мисиите"):toastNotifications[0].kind.startsWith("alliance_mine_")?t("View alliance","Виж алианса"):t("View messages","Виж съобщенията")}</button>
+        <span role="status">{toastNotice.kind==="espionage_report"?t("Your espionage report is ready.","Докладът ти от шпионаж е готов."):toastNotice.kind==="side_quest_unlocked"?t("A new side quest is available.","Отключена е нова странична мисия."):toastNotice.kind==="alliance_mine_started"?t("Your alliance placed a mine. Send an army to help construct it.","Алиансът ти постави мина. Изпрати армия, за да помогнеш със строежа."):toastNotice.kind==="alliance_mine_completed"?t("Alliance mine construction is complete. Gathering is open.","Алиансната мина е построена. Можеш да започнеш добив."):toastNotice.kind==="game_message"?t("New system message is available.","Имаш ново системно съобщение."):(toastNotice.allianceName?t("New message from your alliance leadership.","Ново съобщение от ръководството на алианса."):t("You have a new player message.","Имаш ново лично съобщение."))}</span>
+        <button type="button" onClick={()=>openBlueNotification(toastNotice)}>{toastNotice.kind==="espionage_report"?t("View report","Виж доклада"):toastNotice.kind==="side_quest_unlocked"?t("View quests","Виж мисиите"):toastNotice.kind.startsWith("alliance_mine_")?t("View alliance","Виж алианса"):t("View messages","Виж съобщенията")}</button>
         <button type="button" aria-label={t("Dismiss","Затвори")} onClick={()=>dismissNotification(activeNoticeId)}>×</button>
       </div>}
       {alliedAttacks.length>0&&<aside aria-label={t("Incoming alliance attacks","Входящи атаки срещу алианса")}
