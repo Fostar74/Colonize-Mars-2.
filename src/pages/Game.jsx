@@ -1,3 +1,4 @@
+import OrangeEmpireRules from "../shared/OrangeEmpireRules";
 import EventCountdown from "../shared/EventCountdown";
 import InvasionStandings from "../shared/InvasionStandings";
 import InvasionStartButton, {canLeadInvasion} from "../shared/InvasionStartButton";
@@ -490,6 +491,10 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
       {motherShip.rankings?.length>0&&<div style={{overflowX:"auto"}}><table><thead><tr><th>#</th><th>{t("Player","Играч")}</th><th>{t("Damage","Щети")}</th><th>{t("Attacks","Атаки")}</th></tr></thead><tbody>{motherShip.rankings.slice(0,10).map((row,index)=><tr key={row.user_id}><td>{index+1}</td><td>{row.username}</td><td>{Number(row.damage||0).toLocaleString(locale)}</td><td>{row.attacks}</td></tr>)}</tbody></table></div>}
       <button type="button" onClick={()=>navigate("/map?campaign=1")}>{t("Open command ship campaign","Отвори кампанията срещу кораба")}</button>
     </div>}
+    <details style={{margin:"12px 0",padding:12,border:"1px solid #e77d25",borderRadius:8}}>
+      <summary>🟠 Orange Empire</summary>
+      <OrangeEmpireRules />
+    </details>
     <div style={{marginTop:18,padding:20,border:"1px solid #6576b3",borderRadius:14,background:"linear-gradient(120deg,#111729,#39243c)",textAlign:"center"}}>
       <h2>⚔️ {t("Underground Labyrinth","Подземен лабиринт")}</h2>
       <p>{t("30 floors · 10 chambers per floor · Player-controlled combat","30 нива · 10 зали на ниво · Битки, управлявани от играча")}</p>

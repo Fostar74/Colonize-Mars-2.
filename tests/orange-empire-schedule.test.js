@@ -75,6 +75,10 @@ test("Orange Empire preserves daily XP order and 30-minute dispatch spacing acro
     restartAt(lateThursday);
     restartAt(lateThursday);
     assert.deepEqual(attacks().slice(4).map(a=>[a.player_id,a.slot,a.launched_at]),[[late,2,lateThursday]]);
+    const fast=attacks().at(-1);
+    assert.equal(fast.arrives_at-fast.launched_at,60000*Math.max(1,Math.abs(fast.x-fast.origin_x),Math.abs(fast.y-fast.origin_y)));
+    const original=attacks()[0];
+    assert.equal(original.returns_at-original.arrives_at,original.arrives_at-original.launched_at);
     game.scheduleOrangeEmpireAttacks(tuesday+3*day);
     assert.equal(attacks().length,5);
     assert.ok(attacks().every(a=>a.player_id!==lower&&a.player_id!==beginner));
