@@ -323,9 +323,18 @@ router.get("/reports/shared/:userId/:messageId", requireAuthenticatedPlayer, (re
   return res.json(report);
 });
 
+router.get("/reports/share-preview/:userId/:type/:id",requireAuthenticatedPlayer,(req,res)=>{
+  try{
+    const preview=db.previewReportShare(Number(req.params.userId),req.params.type,Number(req.params.id),req.query.language);
+    res.set("Cache-Control","no-store");
+    return preview?res.json(preview):res.status(404).json({message:"Report not found."});
+  }catch(error){console.error("Preview report share:",error);res.status(500).json({message:"Could not preview report."});}
+});
 router.post("/reports/share",requireSession,(req,res)=>{
   try{
-    const result=db.shareBattleReport(Number(req.body.userId),req.body.reportType,Number(req.body.reportId),req.body.scope,req.body.recipient);
+    const {userId,reportType,reportId,scope,recipient,language,destinationId}=req.body;
+    const result=language===undefined?db.shareBattleReport(Number(userId),reportType,Number(reportId),scope,recipient):
+      db.sendReportSnapshot(Number(userId),reportType,Number(reportId),scope,recipient,language,Number(destinationId));
     res.status(result.error?400:200).json(result.error?{message:result.error}:result);
   }catch(error){console.error("Share battle report:",error);res.status(500).json({message:"Could not share report."});}
 });

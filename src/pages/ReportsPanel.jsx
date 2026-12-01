@@ -1,3 +1,4 @@
+import ReportShare from "../shared/ReportShare";
 import {localizedMessageBody} from "../shared/localizedMessages";
 import InvasionReports from "../shared/InvasionReports";
 import AlienDefenseDetails from "../shared/AlienDefenseDetails";
@@ -61,42 +62,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     const timer=window.setInterval(()=>setClock(Date.now()),1000);
     return()=>window.clearInterval(timer);
   },[]);
-  const [sharing,setSharing]=useState(null);
-  const [shareScope,setShareScope]=useState("alliance");
-  const [recipientQuery,setRecipientQuery]=useState("");
-  const [selectedRecipient,setSelectedRecipient]=useState("");
-  const [recipientMatches,setRecipientMatches]=useState([]);
-  const [shareBusy,setShareBusy]=useState(false);
-  const [shareNotice,setShareNotice]=useState("");
-  useEffect(()=>{
-    if(!sharing||shareScope!=="private"||recipientQuery.trim().length<3){setRecipientMatches([]);return;}
-    let active=true;
-    fetch(api+"/reports/recipients/"+encodeURIComponent(userId)+"?q="+encodeURIComponent(recipientQuery.trim()),{headers:auth()})
-      .then(r=>r.ok?r.json():{players:[]}).then(data=>{if(active)setRecipientMatches(data.players||[]);}).catch(()=>{if(active)setRecipientMatches([]);});
-    return()=>{active=false;};
-  },[sharing,shareScope,recipientQuery,userId]);
-  const shareControls=(type,id)=><div>
-    <button type="button" onClick={()=>{setSharing(sharing?.type===type&&sharing?.id===id?null:{type,id});setShareScope("alliance");setRecipientQuery("");setSelectedRecipient("");setShareNotice("");}}>{type==="player"?t("Forward","Препрати"):t("Share","Сподели")}</button>
-    {sharing?.type===type&&sharing?.id===id&&<div style={{padding:10,marginTop:6,border:"1px solid #64839a",borderRadius:8}}>
-      <label>{t("Share with","Сподели с")}: <select value={shareScope} onChange={e=>{setShareScope(e.target.value);setRecipientQuery("");setSelectedRecipient("");}}><option value="alliance">{t("Alliance","Алианс")}</option><option value="private">{t("Player","Играч")}</option></select></label>
-      {shareScope==="private"&&<div style={{marginTop:8}}>
-        <input aria-label={t("Player name","Име на играч")} placeholder={t("At least 3 letters","Поне 3 букви")} value={recipientQuery} onChange={e=>{setRecipientQuery(e.target.value);setSelectedRecipient("");}}/>
-        {recipientQuery.trim().length>=3&&!selectedRecipient&&<div style={{display:"flex",flexDirection:"column",alignItems:"flex-start",gap:3}}>
-          {recipientMatches.map(p=><button type="button" key={p.id} onClick={()=>{setSelectedRecipient(p.username);setRecipientQuery(p.username);}}>{p.username}</button>)}
-        </div>}
-        {selectedRecipient&&<p>✓ {selectedRecipient}</p>}
-      </div>}
-      <button type="button" disabled={shareBusy||(shareScope==="private"&&!selectedRecipient)} onClick={async()=>{
-        setShareBusy(true);setShareNotice("");
-        try{
-          const response=await fetch(api+"/reports/share",{method:"POST",headers:{"Content-Type":"application/json",...auth()},body:JSON.stringify({userId:Number(userId),reportType:type,reportId:id,scope:shareScope,recipient:selectedRecipient})});
-          const data=await response.json();if(!response.ok)throw Error(data.message||"Share failed.");
-          setShareNotice(t("Report shared successfully.","Докладът е споделен успешно."));
-        }catch(error){setShareNotice(error.message);}finally{setShareBusy(false);}
-      }}>{shareBusy?t("Sharing...","Изпращане..."):t("Share","Сподели")}</button>
-      {shareNotice&&<p role="status">{localLabel(shareNotice)}</p>}
-    </div>}
-  </div>;
+  const shareControls=(type,id)=><ReportShare key={type+":"+id} api={api} userId={userId} type={type} id={id}/>;
 
   useEffect(()=>{
     const controller=new AbortController();
@@ -214,6 +180,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
         {t("Row","Ред")} {row} · {report.formation.filter(group=>group.row===row).map(group=>localLabel(group.unit)+" × "+Number(group.count).toLocaleString(locale)).join(", ")}
       </div>)}
     </details>
+    {shareControls("mothership",report.id)}
   </article>;
   const gatheringReport=report=>{
     const resource={gold:t("Gold","Злато"),iron:t("Iron","Желязо"),water:t("Water","Вода"),solar:t("Solar","Слънчева енергия")}[String(report.resource).toLowerCase()]||report.resource;
@@ -223,6 +190,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
       <p>{t("Resources collected","Източен ресурс")}: {Number(report.amount||0).toLocaleString(locale)} {resource}</p>
       {army(t("Army returned","Върната армия"),report.units)}
       <p>{new Date(report.returnedAt).toLocaleString(locale)}</p>
+      {shareControls("gathering",report.id)}
     </article>;
   };
   const espionageReport=m=><article key={"scout-"+m.id} style={card}>
@@ -291,12 +259,14 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
               </section>)}
             </details>}
             {report.result.loot&&<p><strong>{t("Resources plundered","Отнети ресурси")}:</strong> {lootSummary(report.result)}</p>}
+            {shareControls("orange",report.id)}
           </article>)}
       {data&&activeTab==="espionage"&&visibleReports.map(espionageReport)}
       {data&&activeTab==="economy"&&(economyTab==="gathering"?visibleReports.map(gatheringReport):visibleReports.map(report=><article key={report.id} style={card}>
         <h3>{t("Trade report","Търговски доклад")} · {report.sender}</h3>
         <time>{new Date(report.sentAt).toLocaleString(locale)}</time>
         <p>{localizedMessageBody(report.body,"trade",language,localLabel)}</p>
+        {shareControls("trade",report.id)}
       </article>))}
     </div></section></div>;
 }

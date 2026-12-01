@@ -1,3 +1,4 @@
+import ReportShare from "./ReportShare";
 import React,{useEffect,useState} from "react";
 import {useLanguage} from "../language";
 import {CampaignFormation} from "./CampaignArmy.jsx";
@@ -136,7 +137,7 @@ export default function InvasionReports({api,userId,inline=false,unreadOnly=fals
     }}>
       <summary>{t("Alien Invasion — Wave","Извънземно нашествие — вълна")} {result.wave??level}
         {result.base?.name&&" · "+result.base.name} · {new Date(resolvedAt).toLocaleString(locale)}</summary>
-      {opened[id]&&<InvasionWaveReport result={result} />}
+      {opened[id]&&<><InvasionWaveReport result={result} /><ReportShare api={api} userId={userId} type="invasion" id={id}/></>}
     </details></div>)}
     {state==="loading"?<p>{t("Loading…","Зареждане…")}</p>:<>
       <button type="button" onClick={()=>load()}>{t("Refresh reports","Обнови докладите")}</button>
