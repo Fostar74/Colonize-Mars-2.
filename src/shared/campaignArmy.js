@@ -7,8 +7,7 @@ const campaignCargo=(army={})=>Object.entries(army).reduce((sum,[unit,count])=>s
 const unitPopulation=unit=>profileFor(unit)?.population??1;
 
 function campaignLimit(type,target) {
-  if(type==="Support"&&!target.playerAttackId&&!target.orangeEmpireAttackId)return {max:null,basis:"population"};
-  if(type==="Defend"||(type==="Gather"&&target.type==="mine"))
+  if(type==="Gather"&&target.type==="mine")
     return {max:marchLimit,basis:"troops"};
   return {max:marchLimit,basis:"population"};
 }

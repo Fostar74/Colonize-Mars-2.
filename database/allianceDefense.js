@@ -29,13 +29,14 @@ function formation(game, ownerId, army, defaults=defaultFormation(true)) {
   }));
 }
 
-function humanDefense(game, ownerId, army, at, enemyGear={}, defaults) {
+function humanDefense(game, ownerId, army, at, enemyGear={}, defaults, knightLevel) {
+  const level=knightLevel ?? (game.knightOnReinforcement?.(ownerId)?0:game.knightLevelForReport?.(ownerId)??1);
   const current=game.syncGame(ownerId,at);
-  const equipped=game.getUserEquipment(ownerId)?.equippedItems||{};
+  const equipped=level?game.getUserEquipment(ownerId)?.equippedItems||{}:{};
   const gear=equipmentCombatBonuses(equipped);
   const protocols=game.protocolCombatBonuses(ownerId,gear,enemyGear);
   const alliance=current?.allianceBonuses||{};
-  return {ownerId,army,formation:formation(game,ownerId,army,defaults),equipped,gear,bonuses:{
+  return {ownerId,army,formation:formation(game,ownerId,army,defaults),equipped,gear,knight:level?{kind:"cyber",level,equipped}:false,bonuses:{
     ...protocols,protocolTrace:protocols,unitUpgrades:current?.unitUpgrades,unitResearch:alliance.units,
     allAttack:Number(alliance.attack)||0,allHealth:protocols.allHealth+(Number(alliance.health)||0),
     unitEffects:gear.unitEffects,enemyDebuffs:gear.enemyDebuffs,
@@ -44,19 +45,19 @@ function humanDefense(game, ownerId, army, at, enemyGear={}, defaults) {
 
 function stationed(db,game,recipient,at,enemyGear={},limit=maxSupport) {
   if(limit<=0)return [];
-  return db.prepare(`SELECT r.id,r.sender_id,r.units,r.formation_snapshot FROM alliance_reinforcements r
+  return db.prepare(`SELECT r.id,r.sender_id,r.units,r.formation_snapshot,r.knight_level FROM alliance_reinforcements r
     JOIN alliance_members a ON a.user_id=r.sender_id AND a.alliance_id=r.alliance_id
     JOIN alliance_members d ON d.user_id=r.recipient_id AND d.alliance_id=r.alliance_id
     WHERE r.recipient_id=? AND r.arrives_at<=? AND r.stationed=1
       AND r.recall_at IS NULL AND r.returned_at IS NULL
       AND EXISTS (SELECT 1 FROM json_each(r.units) WHERE value>0)
     ORDER BY r.arrives_at,r.id LIMIT ?`).all(recipient,at,limit).map(row=>({
-      id:"stationed:"+row.id,stationedId:row.id,...supportDefense(game,row.sender_id,JSON.parse(row.units),at,enemyGear,row.formation_snapshot),
+      id:"stationed:"+row.id,stationedId:row.id,...supportDefense(game,row.sender_id,JSON.parse(row.units),at,enemyGear,row.formation_snapshot,row.knight_level),
     }));
 }
 
-function supportDefense(game,ownerId,army,at,enemyGear,snapshot) {
-  const force=humanDefense(game,ownerId,army,at,enemyGear);
+function supportDefense(game,ownerId,army,at,enemyGear,snapshot,knightLevel) {
+  const force=humanDefense(game,ownerId,army,at,enemyGear,undefined,knightLevel===null?(game.knightLevelForReport?.(ownerId)??1):knightLevel);
   if(snapshot)force.formation=formationWithArmy(JSON.parse(snapshot).groups,army)??force.formation;
   return force;
 }
@@ -95,7 +96,7 @@ function summarize(game,result,forces) {
     const survivors=id==null?result.defenderSurvivors:result.contingentSurvivors[id];
     return {userId:force.ownerId,name:snapshot?.name,contingentId:id,initial:force.army,
       survivors,losses:wounds(force.army,survivors,1),regenerated:regenerated.get(id)||{},
-      protocols:force.bonuses.protocolTrace,knight:{kind:"cyber",level:game.knightLevelForReport(force.ownerId),equipped:force.equipped},
+      protocols:force.bonuses.protocolTrace,knight:force.knight,
       effectiveDamage:result.effectiveDamage[id==null?"defender":"support:"+id]||0};
   });
 }

@@ -101,6 +101,7 @@ const labelsBg = {
   "Choose another alliance member.": "Избери друг член на алианса.",
   "Choose another existing player.": "Избери друг съществуващ играч.",
   "Choose attack or defense formation.": "Избери атакуваща или защитна формация.",
+  "Cyber Knight is already on a mission.": "Cyber Knight вече е на мисия.",
   "Choose available troops within the march population limit.": "Избери налични войски в рамките на лимита на популацията за поход.",
   "Choose formation slot 1–5 and a valid row for every unit.": "Избери слот за формация от 1 до 5 и валиден ред за всяка единица.",
   "Choose free or token spin.": "Избери безплатно завъртане или завъртане с жетони.",

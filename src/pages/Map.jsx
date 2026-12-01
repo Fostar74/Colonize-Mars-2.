@@ -906,6 +906,7 @@ function Map() {
     const isStationDefense=marchDraft?.type==="Defend"&&marchDraft?.target?.type==="station";
     const isGathering=marchDraft?.type==="Gather"&&marchDraft?.target?.type==="mine";
     const isAllianceMine=marchDraft?.target?.type==="allianceMine";
+    if(knightAdded&&campaign.knightBusy){setMarchNotice("Cyber Knight is already on a mission.");return;}
     if(!isEspionage&&overCampaignLimit){setMarchNotice(t("The army exceeds the campaign limit.","Армията надвишава лимита за кампанията."));return;}
     if((isAlienAttack||isMothershipAttack)&&!knightAdded){setMarchNotice("Add Cyber Knight before launching the attack.");return;}
     if(!isEspionage&&!isAlienAttack&&!isMothershipAttack&&!isPlayerAttack&&!isSupport&&!isStationDefense&&!isGathering&&!isAllianceMine){setMarchNotice("Choose an attackable target.");return;}
@@ -925,13 +926,13 @@ function Map() {
       const formation=selectedFormation;
       const payload=isEspionage ? {userId:sessionStorage.getItem("userId"),quantity:Number(marchUnits["Rover Scout"]),target:{username:marchDraft.target.username,x:marchDraft.target.x,y:marchDraft.target.y}}
         : isSupport
-        ? {userId:Number(sessionStorage.getItem("userId")),recipientId:Number(marchDraft.target.user_id),units:selected,formationSlot:marchFormationSlot,orangeEmpireAttackId:marchDraft.target.orangeEmpireAttackId,playerAttackId:marchDraft.target.playerAttackId}
+        ? {userId:Number(sessionStorage.getItem("userId")),recipientId:Number(marchDraft.target.user_id),units:selected,formationSlot:marchFormationSlot,includeCyberKnight:knightAdded,orangeEmpireAttackId:marchDraft.target.orangeEmpireAttackId,playerAttackId:marchDraft.target.playerAttackId}
         : isGathering
         ? {userId:sessionStorage.getItem("userId"),mineId:marchDraft.target.id,units:selected}
         : isAlienAttack
         ? {userId:sessionStorage.getItem("userId"),level:marchDraft.target.level,army:selected,formation,includeCyberKnight:knightAdded,target:{x:marchDraft.target.x,y:marchDraft.target.y}}
         : isMothershipAttack ? {userId:sessionStorage.getItem("userId"),army:selected,formation,includeCyberKnight:knightAdded}
-        : isStationDefense ? {userId:sessionStorage.getItem("userId"),stationId:marchDraft.target.stationId,army:selected}
+        : isStationDefense ? {userId:sessionStorage.getItem("userId"),stationId:marchDraft.target.stationId,army:selected,includeCyberKnight:knightAdded}
         : {userId:sessionStorage.getItem("userId"),army:selected,formation,includeCyberKnight:knightAdded,target:{username:marchDraft.target.username,x:marchDraft.target.x,y:marchDraft.target.y}};
       const endpoint=isEspionage?"/player-campaign/scout":isSupport?"/alliance/reinforce":isGathering?"/map/gathering":isMothershipAttack?"/mothership/attack":isAlienAttack?"/alien-campaign/attack":isStationDefense?"/alien-stations/defend":"/player-campaign/attack";
       const sendMarch=async body=>{
@@ -1542,12 +1543,12 @@ function Map() {
               <button type="button" onClick={()=>navigate("/game?market=1")}>{t("Open marketplace","Отвори пазара")}</button>
               <button type="button" onClick={()=>setMarchDraft(null)}>{t("← Back to mission types","← Към видовете мисии")}</button>
             </div> : <>
-            {marchDraft.type === "Attack" && (marchDraft.target.type === "alien"||marchDraft.target.type==="mothership"||marchDraft.target.type==="castle") && <>
-            <p>{t("Cyber Knight leads this attack · Level","Cyber Knight води похода · Ниво")} {campaign.knightLevel || 1} {marchDraft.target.type==="castle"?t("(optional for PvP)","(по избор за PvP)"):t("(required)","(задължителен)")}</p>
-            <button type="button" disabled={marchLoading || campaign.knightBusy} aria-pressed={knightAdded} onClick={()=>setKnightAdded(added=>!added)}>
+            {["Attack","Support","Defend"].includes(marchDraft.type) && <>
+            <p>{t("Cyber Knight · Level","Cyber Knight · Ниво")} {campaign.knightLevel || 1} {["alien","mothership"].includes(marchDraft.target.type)?t("(required)","(задължителен)"):t("(optional)","(по избор)")}</p>
+            <button type="button" disabled={marchLoading || (campaign.knightBusy&&!knightAdded)} aria-pressed={knightAdded} onClick={()=>setKnightAdded(added=>!added)}>
               {knightAdded ? localLabel("Remove Cyber Knight") : localLabel("Add Cyber Knight")}
             </button>
-            {campaign.knightBusy && <p>{t("Cyber Knight is on a mission and must return before launching another attack.","Cyber Knight трябва да се върне от текущата си мисия преди нова атака.")}</p>}
+            {campaign.knightBusy && <p>{localLabel("Cyber Knight is already on a mission.")}</p>}
             </>}
             {marchDraft.type==="Espionage" ? <div style={{margin:"14px 0",padding:14,border:"1px solid #50718b",borderRadius:8}}>
               <h4>🔎 {t("Rover Scout — Espionage","Разузнавателен роувър — Шпионаж")}</h4>
@@ -1579,7 +1580,7 @@ function Map() {
             })()}
             <p>{t("Travel duration","Продължителност на пътуването")} · {formatDuration(travelMs)} · {t("Estimated arrival","Очаквано пристигане")} · {new Date(clock+travelMs).toLocaleTimeString(locale)}</p>
             <div className="campaign-actions">
-              <button type="button" disabled={marchLoading||!selectedSize||overCampaignLimit||
+              <button type="button" disabled={marchLoading||!selectedSize||overCampaignLimit||(knightAdded&&campaign.knightBusy)||
                 (marchDraft.type==="Attack"&&["alien","mothership"].includes(marchDraft.target.type)&&(campaign.knightBusy||!knightAdded))}
                 onClick={prepareMarch} style={{background:"#26765e",color:"white",padding:"10px 22px"}}>{t("Send","Изпрати")}</button>
               <button type="button" onClick={()=>setMarchDraft(null)}>{t("Back to mission types","Към видовете мисии")}</button>

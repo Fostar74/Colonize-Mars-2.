@@ -45,10 +45,11 @@ function resolve(db,game,event,attack,participant,random) {
       regenerated[action.unit]=(regenerated[action.unit]||0)+action.restored;
     }
     const snapshot=game.battleParticipant(force.ownerId);
-    const knight={kind:"cyber",level:game.knightLevelForReport(force.ownerId),equipped:force.equipped};
+    const knight=force.knight;
     if(!owners.has(force.ownerId))owners.set(force.ownerId,{userId:force.ownerId,name:snapshot?.name,knight,
       protocolTiers:snapshot?.protocolTiers,protocols:force.bonuses.protocolTrace,bonuses:force.bonuses,armies:[],effectiveDamage:0,points:0});
     const entry=owners.get(force.ownerId);
+    if(knight)entry.knight=knight;
     const casualties=Object.fromEntries(Object.keys(force.army).map(unit=>[unit,(wounded[unit]||0)+(regenerated[unit]||0)]));
     entry.armies.push({contingentId:force.id,initial:force.army,formation:force.formation,casualties,wounded,regenerated,survivors,
       effectiveDamage:result.effectiveDamage[key]||0,creditedKills:result.creditedKills[key]||{},points});
