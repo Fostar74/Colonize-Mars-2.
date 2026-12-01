@@ -536,9 +536,12 @@ class DatabaseManager {
       const columns=db.prepare(`PRAGMA table_info(${table})`).all();
       if(table!=="alliance_reinforcements"&&!columns.some(column=>column.name==="recall_started_at"))
         db.exec(`ALTER TABLE ${table} ADD COLUMN recall_started_at INTEGER`);
+      if(!columns.some(column=>column.name==="knight_level"))db.exec(`ALTER TABLE ${table} ADD COLUMN knight_level INTEGER`);
       if(!columns.some(column=>column.name==="formation_snapshot"))db.exec(`ALTER TABLE ${table} ADD COLUMN formation_snapshot TEXT`);
     }
 
+    if(!db.pragma("table_info(alliance_station_defenders)").some(column=>column.name==="knight_level"))
+      db.exec("ALTER TABLE alliance_station_defenders ADD COLUMN knight_level INTEGER");
     earthChapter.migrate(db);
     playerAvatars.migrate(db);
     orangeEmpireMines.migrate(db);
@@ -1786,7 +1789,7 @@ class DatabaseManager {
     }));
   }
 
-  sendAllianceReinforcement(userId,recipientId,units,formationSlot){
+  sendAllianceReinforcement(userId,recipientId,units,formationSlot,includeCyberKnight=false){
     if(!Number.isSafeInteger(recipientId)||recipientId<1||recipientId===userId)return {error:"Choose another alliance member."};
     if(!units||typeof units!=="object"||Array.isArray(units))return {error:"Invalid troop selection."};
     return db.transaction(()=>{
@@ -1803,14 +1806,16 @@ class DatabaseManager {
         total+=n;
       }
       if(!total)return {error:"Select troops to send."};
+      if(armyPopulation(units)>marchLimit)return {error:"Choose available troops within the march population limit."};
+      if(includeCyberKnight&&this.knightMissionBusy(userId))return {error:"Cyber Knight is already on a mission."};
       const snapshot=this.reinforcementFormation(userId,units,formationSlot);
       if(snapshot?.error)return snapshot;
       for(const [unit,n] of Object.entries(units))progress.army[unit]-=n;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(progress.army),userId);
       const now=Date.now();
       const travelMs=this.invasionSupportArrival(recipientId,now)?30000:armyTravelDuration(60000,units,this.protocolBonus(userId,"Rapid Deployment"));
-      const result=db.prepare(`INSERT INTO alliance_reinforcements(alliance_id,sender_id,recipient_id,units,launched_at,arrives_at,formation_snapshot)
-        VALUES (?,?,?,?,?,?,?)`).run(members[0].alliance_id,userId,recipientId,JSON.stringify(units),now,now+travelMs,snapshot?JSON.stringify(snapshot):null);
+      const result=db.prepare(`INSERT INTO alliance_reinforcements(alliance_id,sender_id,recipient_id,units,launched_at,arrives_at,formation_snapshot,knight_level)
+        VALUES (?,?,?,?,?,?,?,?)`).run(members[0].alliance_id,userId,recipientId,JSON.stringify(units),now,now+travelMs,snapshot?JSON.stringify(snapshot):null,includeCyberKnight?this.knightLevelForReport(userId):0);
       this.sideQuests.record(userId,"path","defender");
       return {missionId:Number(result.lastInsertRowid),arrivesAt:now+travelMs};
     }).immediate();
@@ -2017,6 +2022,22 @@ class DatabaseManager {
       return {item,amount,inventory:this.getInventory(userId)};
     }).immediate();
   }
+  knightOnReinforcement(userId) {
+    return !!db.prepare(`SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM alliance_reinforcements WHERE sender_id=@id AND knight_level>0 AND returned_at IS NULL)
+      OR EXISTS (SELECT 1 FROM player_battle_support WHERE owner_id=@id AND knight_level>0 AND returned_at IS NULL)
+      OR EXISTS (SELECT 1 FROM orange_empire_support WHERE sender_id=@id AND knight_level>0 AND returned_at IS NULL)
+      OR EXISTS (SELECT 1 FROM alliance_station_defenders WHERE user_id=@id AND knight_level>0)`).get({id:userId});
+  }
+
+  knightMissionBusy(userId) {
+    return this.knightOnReinforcement(userId)||!!db.prepare(`SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM alien_missions WHERE user_id=@id AND returned_at IS NULL)
+      OR EXISTS (SELECT 1 FROM mothership_attacks WHERE user_id=@id AND resolved_at IS NULL)
+      OR EXISTS (SELECT 1 FROM player_missions WHERE attacker_id=@id AND returned_at IS NULL
+        AND json_extract(army,'$.includeCyberKnight')=1)`).get({id:userId});
+  }
+
   hasActiveCombatMission(userId) {
     return !!db.prepare(`SELECT 1 WHERE
       EXISTS (SELECT 1 FROM alien_missions WHERE user_id=@userId AND returned_at IS NULL)
@@ -2489,6 +2510,7 @@ class DatabaseManager {
     return db.transaction(()=>{
       const current=this.syncGame(userId);
       if (!current) return {error:"Player not found."};
+      if(includeCyberKnight&&this.knightMissionBusy(userId))return {error:"Cyber Knight is already on a mission."};
       const protectionUntil=this.beginnerProtectionUntil(userId);
       if(protectionUntil&&!confirmProtectionLoss)return {error:"Attacking a player permanently ends your seven-day beginner protection. Confirm to continue.",requiresProtectionConfirmation:true,protectionUntil};
       if (!selectedArmy||typeof selectedArmy!=="object"||Array.isArray(selectedArmy)) return {error:"Choose an army."};
@@ -2641,7 +2663,7 @@ class DatabaseManager {
       const {fight,playerTypes}=require("../shared/combatEngine");
       const validDefenders=Object.fromEntries(Object.entries(defender.army).filter(([unit,count])=>playerTypes[unit]&&Number(count)>0));
       const attackerEquipment=data.includeCyberKnight?this.getUserEquipment(mission.attacker_id)?.equippedItems||{}:{};
-      const defenderEquipment=this.getUserEquipment(mission.defender_id)?.equippedItems||{};
+      const defenderEquipment=this.knightOnReinforcement(mission.defender_id)?{}:this.getUserEquipment(mission.defender_id)?.equippedItems||{};
       const attackerGear=equipmentCombatBonuses(attackerEquipment),defenderGear=equipmentCombatBonuses(defenderEquipment);
       const stationed=allianceDefense.stationed(db,this,mission.defender_id,at,attackerGear);
       const support=[...stationed,...playerBattleSupport.contingents(db,this,mission,at,attackerGear).slice(0,allianceDefense.maxSupport-stationed.length)];
@@ -2679,7 +2701,7 @@ class DatabaseManager {
       result.cyberKnightLevel=data.includeCyberKnight?data.cyberKnightLevel:null;
       result.knights={
         attacker:data.includeCyberKnight?{kind:"cyber",level:data.cyberKnightLevel,equipped:attackerEquipment}:false,
-        defender:{kind:"cyber",level:this.knightLevelForReport(mission.defender_id),equipped:defenderEquipment}
+        defender:this.knightOnReinforcement(mission.defender_id)?false:{kind:"cyber",level:this.knightLevelForReport(mission.defender_id),equipped:defenderEquipment}
       };
       const defenderWounded={};
       for(const [unit,count] of Object.entries(validDefenders)){
@@ -2754,10 +2776,10 @@ class DatabaseManager {
     return playerBattleSupport.inbound(db,userId,now);
   }
 
-  sendPlayerBattleSupport(userId,missionId,army,formationSlot){
+  sendPlayerBattleSupport(userId,missionId,army,formationSlot,includeCyberKnight=false){
     const now=Date.now();
     this.advanceCampaignTimeline(now);
-    return playerBattleSupport.send(db,this,userId,missionId,army,now,formationSlot);
+    return playerBattleSupport.send(db,this,userId,missionId,army,now,formationSlot,includeCyberKnight);
   }
 
   getPlayerMissions(userId,limit=20) {
@@ -3530,6 +3552,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       if(!event||now<event.starts_at||now>=event.ends_at)return {error:"The Alien Command Ship event is not active."};
       this.resolveMothershipAttacks(event.id);
       this.resolveAlienMissions(userId);
+      if(this.knightMissionBusy(userId))return {error:"Cyber Knight is already on a mission."};
       const used=db.prepare("SELECT COUNT(*) AS n FROM mothership_attacks WHERE event_id=? AND user_id=?").get(event.id,userId).n;
       if(used>=10)return {error:"All 10 attacks for this weekly event have been used."};
       if(db.prepare("SELECT 1 FROM mothership_attacks WHERE event_id=? AND user_id=? AND resolved_at IS NULL").get(event.id,userId))return {error:"Your Cyber Knight is still travelling to the Alien Command Ship."};
@@ -3863,7 +3886,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       return {...m, units:march.units, formation:march.formation, cyberKnightLevel:march.cyberKnightLevel, origin:march.origin, target:march.target, result:missionResult};
     });
     const knight=db.prepare("SELECT victories,knight_level,prestige,bonus_missions FROM alien_rewards WHERE user_id=?").get(userId)||{victories:0,knight_level:1,prestige:0,bonus_missions:0};
-    const knightBusy=missions.some(m=>m.returned_at===null) || !!db.prepare("SELECT 1 FROM mothership_attacks WHERE user_id=? AND resolved_at IS NULL LIMIT 1").get(userId);
+    const knightBusy=this.knightMissionBusy(userId);
     const reinforcements=this.campaignReinforcements(userId);
     const supportRoutes=reinforcements.filter(row=>(row.recall_at??row.arrives_at)>Date.now());
     const reinforcementSlots=allianceDefense.reserved(db,userId)+allianceDefense.reservedForAttack(db,userId);
@@ -3984,7 +4007,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     return result.changes;
   }
 
-  sendStationDefense(userId,stationId,selectedArmy){
+  sendStationDefense(userId,stationId,selectedArmy,includeCyberKnight=false){
     if(!Number.isInteger(stationId)||stationId<1||stationId>4)return {error:"Choose a valid station."};
     return db.transaction(()=>{
       const member=db.prepare("SELECT alliance_id FROM alliance_members WHERE user_id=?").get(userId);
@@ -3999,12 +4022,13 @@ Rewards are distributed per participating player, not once per alliance. / На�
         if(!playerTypes[unit]||!Number.isSafeInteger(count)||count<0||count>Number(current.army[unit]||0))return {error:"Invalid troop selection."};
         if(count){selected[unit]=count;total+=count;}
       }
-      if(!total||total>marchLimit)return {error:"Choose 1 to 50,000 troops."};
+      if(!total||armyPopulation(selected)>marchLimit)return {error:"Choose available troops within the march population limit."};
+      if(includeCyberKnight&&this.knightMissionBusy(userId))return {error:"Cyber Knight is already on a mission."};
       for(const [unit,count] of Object.entries(selected))current.army[unit]-=count;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
       const now=Date.now(),travelMs=armyTravelDuration(60000,selected,this.protocolBonus(userId,"Rapid Deployment"));
-      db.prepare("INSERT INTO alliance_station_defenders(station_id,alliance_id,user_id,army,status,sent_at,arrives_at) VALUES (?,?,?,?,'travelling',?,?)")
-        .run(stationId,member.alliance_id,userId,JSON.stringify(selected),now,now+travelMs);
+      db.prepare("INSERT INTO alliance_station_defenders(station_id,alliance_id,user_id,army,status,sent_at,arrives_at,knight_level) VALUES (?,?,?,?,'travelling',?,?,?)")
+        .run(stationId,member.alliance_id,userId,JSON.stringify(selected),now,now+travelMs,includeCyberKnight?this.knightLevelForReport(userId):0);
       return {success:true,stationId,army:selected,sentAt:now,arrivesAt:now+travelMs,protectedUntil:Number(station.protection_until||0)};
     })();
   }
@@ -4090,7 +4114,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const campaign=this.getAlienCampaign(userId);
       if(level>campaign.nextLevel)return {error:"Defeat the previous alien base level first."};
       if(campaign.remaining<=0)return {error:"All 20 daily attacks have been used. Reset is at 00:00 UTC."};
-      if(campaign.knightBusy)return {error:"Cyber Knight is on an Alien Base mission. Wait until the Knight returns."};
+      if(campaign.knightBusy)return {error:"Cyber Knight is already on a mission."};
       if(!selectedArmy||typeof selectedArmy!=="object"||Array.isArray(selectedArmy))return {error:"Choose an army."};
       const current=this.syncGame(userId);
       if(!current)return {error:"Player not found."};
@@ -4966,9 +4990,9 @@ Rewards are distributed per participating player, not once per alliance. / На�
     orangeEmpireCombat.schedule(db,this,now);
   }
 
-  sendOrangeEmpireSupport(userId, attackId, units, now=Date.now(), formationSlot) {
+  sendOrangeEmpireSupport(userId, attackId, units, now=Date.now(), formationSlot,includeCyberKnight=false) {
     if (!Number.isSafeInteger(attackId) || attackId < 1) return {error:"Invalid Orange Empire attack."};
-    return orangeEmpireCombat.sendSupport(db,this,userId,attackId,units,now,formationSlot);
+    return orangeEmpireCombat.sendSupport(db,this,userId,attackId,units,now,formationSlot,includeCyberKnight);
   }
 
   getOrangeEmpireReports(userId) {

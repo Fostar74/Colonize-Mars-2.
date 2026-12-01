@@ -101,7 +101,7 @@ function sameAlliance(db, first, second) {
     WHERE a.user_id=? AND b.user_id=?`).get(first, second);
 }
 
-function sendSupport(db, game, userId, attackId, units, now, formationSlot) {
+function sendSupport(db, game, userId, attackId, units, now, formationSlot, includeCyberKnight=false) {
   if (!combatEnabled()) return {error:"Orange Empire combat is disabled."};
   return db.transaction(() => {
     const attack = db.prepare("SELECT * FROM orange_empire_attacks WHERE id=? AND result IS NULL AND station_id IS NULL AND arrives_at>?").get(attackId, now);
@@ -116,12 +116,13 @@ function sendSupport(db, game, userId, attackId, units, now, formationSlot) {
     }
     const travel = 60000;
     if (now + travel > attack.arrives_at) return {error:"Reinforcements would arrive too late."};
+    if(includeCyberKnight&&game.knightMissionBusy(userId))return {error:"Cyber Knight is already on a mission."};
     const snapshot=game.reinforcementFormation(userId,units,formationSlot);
     if(snapshot?.error)return snapshot;
     for (const [unit,count] of Object.entries(units)) current.army[unit] -= count;
     writeArmy(db,userId,current.army);
-    const {lastInsertRowid} = db.prepare(`INSERT INTO orange_empire_support(attack_id,sender_id,army,arrives_at,travel_ms,formation_snapshot)
-      VALUES (?,?,?,?,?,?)`).run(attackId,userId,JSON.stringify(units),now+travel,travel,snapshot?JSON.stringify(snapshot):null);
+    const {lastInsertRowid} = db.prepare(`INSERT INTO orange_empire_support(attack_id,sender_id,army,arrives_at,travel_ms,formation_snapshot,knight_level)
+      VALUES (?,?,?,?,?,?,?)`).run(attackId,userId,JSON.stringify(units),now+travel,travel,snapshot?JSON.stringify(snapshot):null,includeCyberKnight?game.knightLevelForReport(userId):0);
     return {missionId:Number(lastInsertRowid), arrivesAt:now+travel};
   }).immediate();
 }
@@ -157,13 +158,13 @@ function settleAttack(db, game, attack, now) {
     const deployed = Object.fromEntries(Object.entries(homeArmy).filter(([unit,count])=>Object.hasOwn(playerTypes,unit)&&count>0));
     const snapshot = JSON.parse(attack.combat);
     const npcGear = equipmentCombatBonuses(snapshot.knight?.equippedItems||{});
-    const defender = humanDefense(game,attack.player_id,deployed,now,npcGear);
+    const defender = humanDefense(game,attack.player_id,deployed,now,npcGear,undefined,owner?.knight_level);
     const stationed = attack.station_id ? [] : allianceDefense.stationed(db,game,attack.player_id,now,npcGear);
     const eligibleSupport = attack.station_id ? stationTroops.filter(row=>row!==owner).slice(0,maxSupport) :
       support.filter(row=>row.arrives_at<=now && row.recall_started_at==null && sameAlliance(db,row.sender_id,attack.player_id)).slice(0,maxSupport-stationed.length);
     const contingents = eligibleSupport.map(row=>({
       id:row.id ?? row.user_id,
-      ...allianceDefense.supportDefense(game,row.sender_id ?? row.user_id,JSON.parse(row.army),now,npcGear,row.formation_snapshot)
+      ...allianceDefense.supportDefense(game,row.sender_id ?? row.user_id,JSON.parse(row.army),now,npcGear,row.formation_snapshot,row.knight_level)
     }));
     const opposingGear = allianceDefense.opponentProtocolGear(defender.gear,[...stationed,...contingents]);
     const catalog = game.talentCatalog();
@@ -249,7 +250,7 @@ function settleAttack(db, game, attack, now) {
     };
     result.knights = {
       attacker:{kind:attack.commander_id===10?"emperor":"inferno",commanderId:attack.commander_id,level:result.commanderKnightLevel,equipped:snapshot.knight?.equippedItems||{}},
-      defender:{kind:"cyber",level:game.knightLevelForReport(attack.player_id),equipped:defender.equipped}
+      defender:defender.knight
     };
   }
   const travel = attack.arrives_at - attack.launched_at;

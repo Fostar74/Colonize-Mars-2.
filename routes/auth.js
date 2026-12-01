@@ -405,10 +405,10 @@ router.post("/alliance/reinforce",requireSession,(req,res)=>{
   try{
     const userId=Number(req.body.userId);
     const result=req.body.playerAttackId != null
-      ? db.sendPlayerBattleSupport(userId,Number(req.body.playerAttackId),req.body.units,req.body.formationSlot)
+      ? db.sendPlayerBattleSupport(userId,Number(req.body.playerAttackId),req.body.units,req.body.formationSlot,req.body.includeCyberKnight===true)
       : req.body.orangeEmpireAttackId == null
-      ? db.sendAllianceReinforcement(userId,Number(req.body.recipientId),req.body.units,req.body.formationSlot)
-      : db.sendOrangeEmpireSupport(userId,Number(req.body.orangeEmpireAttackId),req.body.units,Date.now(),req.body.formationSlot);
+      ? db.sendAllianceReinforcement(userId,Number(req.body.recipientId),req.body.units,req.body.formationSlot,req.body.includeCyberKnight===true)
+      : db.sendOrangeEmpireSupport(userId,Number(req.body.orangeEmpireAttackId),req.body.units,Date.now(),req.body.formationSlot,req.body.includeCyberKnight===true);
     if(result.error)return res.status(400).json({message:result.error});res.json(result);
   }catch(e){console.error(e);res.status(500).json({message:"Reinforcement dispatch failed."});}
 });
@@ -485,7 +485,7 @@ router.post("/alien-stations/build",requireSession,(req,res)=>{
 });
 router.post("/alien-stations/defend",requireSession,(req,res)=>{
   try{
-    const result=db.sendStationDefense(Number(req.body.userId),Number(req.body.stationId),req.body.army);
+    const result=db.sendStationDefense(Number(req.body.userId),Number(req.body.stationId),req.body.army,req.body.includeCyberKnight===true);
     if(result.error)return res.status(400).json({message:result.error});
     res.json(result);
   }catch(error){console.error("Station defense march:",error);res.status(500).json({message:"Station defense march failed."});}

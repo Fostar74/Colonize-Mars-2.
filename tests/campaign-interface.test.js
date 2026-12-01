@@ -8,7 +8,7 @@ const {adjustUnit,armySize,campaignCargo,campaignFormation,campaignLimit,proport
 test("the slider allocates all 17 available units proportionally at each shortcut and at 17%",()=>{
   assert.equal(units.length,17);
   const available=Object.fromEntries(units.map((unit,index)=>[unit,(index+1)*100]));
-  const limit=campaignLimit("Support",{type:"castle"});
+  const limit={max:null,basis:"population"};
   for(const percentage of [0,17,25,50,75,100]){
     const selected=proportionalArmy(available,percentage,limit);
     for(const unit of units)assert.equal(selected[unit]||0,available[unit]*percentage/100);
@@ -21,7 +21,8 @@ test("campaign limits retain their existing basis and cap proportional and indiv
   for(const [type,target,basis] of [
     ["Attack",{type:"castle"},"population"],["Attack",{type:"alien"},"population"],
     ["Gather",{type:"mine"},"troops"],["Gather",{type:"allianceMine"},"population"],
-    ["Support",{type:"castle",playerAttackId:1},"population"],
+    ["Support",{type:"castle"},"population"],["Support",{type:"castle",playerAttackId:1},"population"],
+    ["Support",{type:"castle",orangeEmpireAttackId:1},"population"],["Defend",{type:"station"},"population"],
   ]){
     const limit=campaignLimit(type,target);
     assert.deepEqual(limit,{basis,max:50000});
@@ -33,7 +34,7 @@ test("campaign limits retain their existing basis and cap proportional and indiv
     assert.ok(armySize(edited,basis)<=limit.max);
     assert.equal(adjustUnit(edited,army,units[0],-1,limit)[units[0]],0);
   }
-  assert.ok(armyPopulation(proportionalArmy(army,100,campaignLimit("Support",{})))>50000);
+  assert.ok(armyPopulation(proportionalArmy(army,100,campaignLimit("Support",{})))<=50000);
 });
 
 test("formation and travel previews preserve preset positions, default combat rows and invasion timing",()=>{
@@ -58,6 +59,8 @@ test("one multi-unit support march reserves one slot, snapshots its formation an
   const SQLite=require("better-sqlite3");
   const dir=mkdtempSync(join(tmpdir(),"campaign-interface-"));
   process.env.DATABASE_PATH=join(dir,"game.sqlite");
+  process.env.ORANGE_EMPIRE_ENABLED="true";
+  process.env.ORANGE_EMPIRE_ATTACKS_ENABLED="true";
   const game=new(require("../database/database"))();
   const sql=new SQLite(process.env.DATABASE_PATH);
   const clock=Date.now;
@@ -70,18 +73,30 @@ test("one multi-unit support march reserves one slot, snapshots its formation an
     assert.equal(game.createAlliance(sender,"Campaign Fleet").error,undefined);
     const alliance=game.allianceState(sender).alliance.id;
     sql.prepare("INSERT INTO alliance_members(user_id,alliance_id) VALUES (?,?)").run(receiver,alliance);
-    const army={"Explorer Trooper":100,"Railgunner":40};
+    const army={"Explorer Trooper":100,"Railgunner":40,"Mech Walker":10001};
     const selected={"Explorer Trooper":20,"Railgunner":10};
     sql.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(army),sender);
     assert.match(game.sendAllianceReinforcement(sender,receiver,selected,"8").error,/formation/);
-    const first=game.sendAllianceReinforcement(sender,receiver,selected,"default");
+    const {supportDefense,humanDefense}=require("../database/allianceDefense");
+    const {normalizeEquipmentItem}=require("../src/shared/cyberKnightEquipment");
+    const boots=normalizeEquipmentItem({id:"fixture-boots",slot:"BOOTS",level:1,stars:1,effects:[{kind:"protocolBoost",target:"Battle Command"}]});
+    game.saveUserEquipment(sender,{BOOTS:boots},[],{});
+    const over={"Mech Walker":10001};
+    for(const knight of [false,true])assert.match(game.sendAllianceReinforcement(sender,receiver,over,"default",knight).error,/population/);
+    assert.deepEqual(JSON.parse(game.runtime(sender).army),army);
+    const first=game.sendAllianceReinforcement(sender,receiver,{"Mech Walker":10000},"default",true);
     assert.ok(first.missionId,first.error);
     const details=game.getAlienCampaign(receiver);
     assert.equal(details.reinforcementSlots,1);
     const [incoming]=details.reinforcements;
-    assert.deepEqual(incoming.units,selected);
+    assert.deepEqual(incoming.units,{"Mech Walker":10000});
+    assert.equal(game.getAlienCampaign(sender).knightBusy,true);
+    assert.equal(supportDefense(game,sender,selected,now,{},null,1).equipped.BOOTS.id,boots.id);
+    assert.deepEqual(supportDefense(game,sender,selected,now,{},null,0).equipped,{});
+    assert.deepEqual(humanDefense(game,sender,selected,now).equipped,{});
+    assert.match(game.sendAllianceReinforcement(sender,receiver,selected,"default",true).error,/already on a mission/);
     assert.equal(incoming.canRecall,false);
-    assert.deepEqual(incoming.formationSnapshot.groups,campaignFormation(selected,undefined,true));
+    assert.deepEqual(incoming.formationSnapshot.groups,campaignFormation({"Mech Walker":10000},undefined,true));
     assert.equal(game.campaignReinforcements(sender)[0].canRecall,true);
     assert.match(game.recallAllianceReinforcement(receiver,first.missionId).error,/unavailable/);
     const firstRecall=game.recallAllianceReinforcement(sender,first.missionId);
@@ -90,6 +105,7 @@ test("one multi-unit support march reserves one slot, snapshots its formation an
     now=firstRecall.returnsAt;
     game.advanceCampaignTimeline(now);
     assert.equal(game.campaignReinforcements(sender).length,0);
+    assert.equal(game.knightMissionBusy(sender),false);
     const second=game.sendAllianceReinforcement(sender,receiver,selected,"default");
     now=second.arrivesAt;
     game.advanceCampaignTimeline(now);
@@ -108,7 +124,8 @@ test("one multi-unit support march reserves one slot, snapshots its formation an
     const origin=positions.find(row=>row.user_id===attacker),target=positions.find(row=>row.user_id===receiver);
     const attackId=Number(sql.prepare(`INSERT INTO player_missions(attacker_id,defender_id,army,launched_at,arrives_at)
       VALUES (?,?,?,?,?)`).run(attacker,receiver,JSON.stringify({origin,target,units:{"Explorer Trooper":10}}),now,now+7200000).lastInsertRowid);
-    const targeted=game.sendPlayerBattleSupport(sender,attackId,selected,"default");
+    for(const knight of [false,true])assert.match(game.sendPlayerBattleSupport(sender,attackId,over,"default",knight).error,/population/);
+    const targeted=game.sendPlayerBattleSupport(sender,attackId,selected,"default",true);
     assert.ok(targeted.missionId,targeted.error);
     assert.equal(game.getAlienCampaign(receiver).reinforcementSlots,1);
     assert.match(game.recallAllianceReinforcement(receiver,targeted.missionId,"pvp").error,/unavailable/);
@@ -118,8 +135,28 @@ test("one multi-unit support march reserves one slot, snapshots its formation an
     now=recalled.returnsAt;
     game.advanceCampaignTimeline(now);
     assert.equal(game.campaignReinforcements(receiver).length,0);
+    assert.equal(game.knightMissionBusy(sender),false);
     const restoredAgain=JSON.parse(game.runtime(sender).army);
     for(const [unit,count] of Object.entries(army))assert.equal(restoredAgain[unit],count);
+    game.advanceOrangeEmpire(now);
+    const orangeId=Number(sql.prepare(`INSERT INTO orange_empire_attacks
+      (commander_id,player_id,week_start,slot,origin_x,origin_y,x,y,launched_at,arrives_at,army,combat)
+      VALUES (1,?,0,1,1,1,?,?,?,?,?, '{}')`).run(receiver,target.x,target.y,now,now+7200000,'{"Explorer Trooper":10}').lastInsertRowid);
+    for(const knight of [false,true])assert.match(game.sendOrangeEmpireSupport(sender,orangeId,over,now,"default",knight).error,/population/);
+    const orange=game.sendOrangeEmpireSupport(sender,orangeId,{"Mech Walker":10000},now,"default",true);
+    assert.ok(orange.missionId,orange.error);
+    assert.equal(game.knightMissionBusy(sender),true);
+    assert.equal(sql.prepare("SELECT knight_level FROM orange_empire_support WHERE id=?").pluck().get(orange.missionId),1);
+    const orangeRecall=game.recallAllianceReinforcement(sender,orange.missionId,"orange");
+    now=orangeRecall.returnsAt;
+    game.advanceCampaignTimeline(now);
+    assert.equal(game.knightMissionBusy(sender),false);
+    sql.prepare("INSERT INTO alliance_space_stations(station_id,alliance_id,unlocked_at) VALUES (1,?,?)").run(alliance,now);
+    assert.match(game.sendStationDefense(sender,1,over,true).error,/population/);
+    assert.equal(game.sendStationDefense(sender,1,{"Mech Walker":10000},true).success,true);
+    assert.equal(game.knightMissionBusy(sender),true);
+    assert.equal(game.recallStationDefense(sender,1).success,true);
+    assert.equal(game.knightMissionBusy(sender),false);
   }finally{
     Date.now=clock;
     sql.close();

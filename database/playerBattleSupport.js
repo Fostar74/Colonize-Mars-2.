@@ -28,7 +28,7 @@ function inbound(db,userId,now) {
     ORDER BY m.arrives_at,m.id`).all({viewer:userId,now});
 }
 
-function send(db,game,owner,missionId,army,now,formationSlot) {
+function send(db,game,owner,missionId,army,now,formationSlot,includeCyberKnight=false) {
   return db.transaction(()=>{
     const attack=inbound(db,owner,now).find(row=>row.id===missionId);
     if(!attack||attack.player_id===owner||attack.attacker_id===owner)return {error:"Choose an incoming attack against an ally."};
@@ -41,12 +41,13 @@ function send(db,game,owner,missionId,army,now,formationSlot) {
     const distance=Math.max(Math.abs(current.castle.x-attack.x),Math.abs(current.castle.y-attack.y));
     const travel=Math.min(3600000,Math.max(1,distance)*60000);
     if(now+travel>attack.arrives_at)return {error:"Reinforcements would arrive too late."};
+    if(includeCyberKnight&&game.knightMissionBusy(owner))return {error:"Cyber Knight is already on a mission."};
     const snapshot=game.reinforcementFormation(owner,army,formationSlot);
     if(snapshot?.error)return snapshot;
     for(const [unit,count] of Object.entries(army)) current.army[unit]-=count;
     db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),owner);
-    const insert=db.prepare(`INSERT INTO player_battle_support(mission_id,owner_id,army,launched_at,arrives_at,travel_ms,formation_snapshot)
-      VALUES (?,?,?,?,?,?,?)`).run(missionId,owner,JSON.stringify(army),now,now+travel,travel,snapshot?JSON.stringify(snapshot):null);
+    const insert=db.prepare(`INSERT INTO player_battle_support(mission_id,owner_id,army,launched_at,arrives_at,travel_ms,formation_snapshot,knight_level)
+      VALUES (?,?,?,?,?,?,?,?)`).run(missionId,owner,JSON.stringify(army),now,now+travel,travel,snapshot?JSON.stringify(snapshot):null,includeCyberKnight?game.knightLevelForReport(owner):0);
     return {missionId:Number(insert.lastInsertRowid),arrivesAt:now+travel};
   }).immediate();
 }
@@ -55,7 +56,7 @@ function contingents(db,game,mission,at,attackerGear) {
   return db.prepare(`SELECT r.* FROM player_battle_support r JOIN alliance_members a ON a.user_id=r.owner_id
     JOIN alliance_members d ON d.user_id=? AND d.alliance_id=a.alliance_id
     WHERE r.mission_id=? AND r.arrives_at<=? AND r.recall_started_at IS NULL ORDER BY r.arrives_at,r.id LIMIT 3`).all(mission.defender_id,mission.id,at)
-    .map(row=>({id:row.id,...allianceDefense.supportDefense(game,row.owner_id,JSON.parse(row.army),at,attackerGear,row.formation_snapshot)}));
+    .map(row=>({id:row.id,...allianceDefense.supportDefense(game,row.owner_id,JSON.parse(row.army),at,attackerGear,row.formation_snapshot,row.knight_level)}));
 }
 
 function finish(db,game,missionId,at,forces,result) {
