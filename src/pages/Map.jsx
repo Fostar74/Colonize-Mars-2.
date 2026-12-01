@@ -1,3 +1,4 @@
+import {IncomingAttackTiming,incomingAttacker} from "../shared/IncomingAttacks";
 import CampaignArmy, {CampaignFormation} from "../shared/CampaignArmy.jsx";
 import ResourceTransferForm,{canSendResources} from "../shared/ResourceTransferForm";
 import CampaignList from "../shared/CampaignList";
@@ -241,6 +242,7 @@ function Map() {
   const [orangeEmpireBases, setOrangeEmpireBases] = useState([]);
   const [incomingPlayerBattles,setIncomingPlayerBattles]=useState([]);
   const [orangeEmpireAttacks, setOrangeEmpireAttacks] = useState([]);
+  const [attackClockOffset,setAttackClockOffset]=useState(0);
   const [orangeEmpireReports, setOrangeEmpireReports] = useState([]);
   const [mapError, setMapError] = useState("");
   const [selectedAlien, setSelectedAlien] = useState(null);
@@ -256,6 +258,7 @@ function Map() {
       try {
         const base = (process.env.REACT_APP_API_URL || (window.location.hostname === "localhost" ? "http://localhost:3001" : window.location.origin)).replace(/\/$/, "");
         const token=sessionStorage.getItem("authToken");
+        const startedAt=Date.now();
         const response = await fetch(base + "/map/bases", { headers: { Authorization: "Bearer " + token } });
         if(response.status===401&&!cancelled&&token===sessionStorage.getItem("authToken")){
           sessionStorage.clear();
@@ -265,6 +268,7 @@ function Map() {
         if (!response.ok) throw new Error("Could not load player bases.");
         const data = await response.json();
         if (!cancelled) {
+          if(Number.isFinite(data.serverTime))setAttackClockOffset(data.serverTime-(startedAt+Date.now())/2);
           const own = JSON.parse(sessionStorage.getItem("castle") || "null");
           const bases = Array.isArray(data.bases) ? data.bases : [];
           const accountId=sessionStorage.getItem("userId");
@@ -1092,7 +1096,7 @@ function Map() {
   const allianceAttacks=[
     ...incomingPlayerBattles.map(attack=>({...attack,faction:"pvp"})),
     ...orangeEmpireAttacks.map(attack=>({...attack,faction:"orange"})),
-  ].filter(attack=>attack.arrives_at>clock);
+  ].sort((a,b)=>a.arrives_at-b.arrives_at);
   const allianceAttackRoutes=allianceAttacks.filter(attack=>attack.faction==="orange"||
     !(campaign.playerMissions||[]).some(mission=>mission.id===attack.id)).map(attack=>({
     id:attack.faction+"-incoming-"+attack.id,color:"#ff5252",
@@ -1164,7 +1168,7 @@ function Map() {
       army:m.units,formation:m.formationSnapshot?.groups??null,
       formationName:m.formationSnapshot?.name,recall:m.canRecall,
     })),
-    ...playerMarches.filter(m=>!m.returned_at&&(!m.incoming||!m.result)).map(m=>({
+    ...playerMarches.filter(m=>!m.returned_at&&!m.incoming).map(m=>({
       key:"player-"+m.id,type:"player",id:m.id,
       origin:{...m.origin,username:m.attacker_name},destination:{...m.target,username:m.defender_name},
       status:m.result?"returning":"travelling",remaining:(m.result?m.returns_at:m.arrives_at)-clock,
@@ -1207,6 +1211,26 @@ function Map() {
       setMarchNotice(t("The army is returning.","Армията се прибира."));
     }catch(error){setMarchNotice(error.message);}finally{setCampaignRecall(null);}
   };
+  const incomingAttacksPanel=(allianceAttacks.length>0&&<section aria-label={t("Incoming attacks","Входящи нападения")} style={{border:"1px solid #ff6969",padding:9,color:"#ff9e9e",marginBlock:8}}>
+          <strong>{t("Incoming attacks","Входящи нападения")}</strong>
+          {allianceAttacks.map(attack=>{
+            const ally=castles.find(base=>Number(base.user_id)===attack.player_id);
+            const attacker=incomingAttacker(attack,t);
+            return <div key={attack.faction+attack.id} style={{display:"flex",gap:7,flexWrap:"wrap"}}>
+              <button type="button" onClick={()=>{setMarchHistoryOpen(false);centerMapOn(attack.x,attack.y);}}>
+                {attacker} → {attack.username} · {attack.x}:{attack.y}
+              </button>
+              <IncomingAttackTiming arrival={attack.arrives_at} offset={attackClockOffset}/>
+              {ownBase&&ally&&ally.username!==ownUsername&&attack.attacker!==ownUsername&&!attack.station_id&&!attack.joined&&attack.support_count<3&&
+                <button type="button" onClick={()=>{
+                  const target={...ally,type:"castle",...(attack.faction==="orange"?{orangeEmpireAttackId:attack.id}:{playerAttackId:attack.id})};
+                  setMarchHistoryOpen(false);
+                  setSelectedTarget(target);
+                  openMarch("Support",target,ownBase);
+                }}>{t("Reinforce","Изпрати подкрепление")}</button>}
+            </div>;
+          })}
+        </section>);
   const screenPoint=point=>({x:(point.x-.5)*tileSize+offset.x,y:(point.y-.5)*tileSize+offset.y});
 
   return (
@@ -1317,24 +1341,7 @@ function Map() {
             <DesertionReport report={result.report} />
           </div>)}
         </details>}
-        {allianceAttacks.length>0&&<section aria-label={t("Incoming attacks","Входящи нападения")} style={{border:"1px solid #ff6969",padding:9,color:"#ff9e9e",marginBlock:8}}>
-          <strong>{t("Incoming attacks","Входящи нападения")}</strong>
-          {allianceAttacks.map(attack=>{
-            const ally=castles.find(base=>Number(base.user_id)===attack.player_id);
-            const attacker=attack.faction==="orange"?(attack.commander_id===10?t("Emperor","Император"):t("Orange Empire commander","Командир на Orange Empire")+" "+attack.commander_id):attack.attacker;
-            return <div key={attack.faction+attack.id} style={{display:"flex",gap:7,flexWrap:"wrap"}}>
-              <button type="button" onClick={()=>centerMapOn(attack.x,attack.y)}>
-                {attacker} → {attack.username} · {attack.x}:{attack.y} · {new Date(attack.arrives_at).toLocaleTimeString(locale)}
-              </button>
-              {ownBase&&ally&&ally.username!==ownUsername&&attack.attacker!==ownUsername&&!attack.station_id&&!attack.joined&&attack.support_count<3&&
-                <button type="button" onClick={()=>{
-                  const target={...ally,type:"castle",...(attack.faction==="orange"?{orangeEmpireAttackId:attack.id}:{playerAttackId:attack.id})};
-                  setSelectedTarget(target);
-                  openMarch("Support",target,ownBase);
-                }}>{t("Reinforce","Изпрати подкрепление")}</button>}
-            </div>;
-          })}
-        </section>}
+        {incomingAttacksPanel}
         {mapError && <div role="alert">{localLabel(mapError)}</div>}
         <div>{t("Coordinates:","Координати:")} {cursorCoord ? `${cursorCoord.x}:${cursorCoord.y}` : localLabel("Move cursor over map")}</div>
         <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
@@ -1597,7 +1604,7 @@ function Map() {
           <button type="button" onClick={()=>setMarchSuccess("")} style={{background:"#26765e",color:"white",padding:"10px 24px"}}>{t("Continue","Продължи")}</button>
         </div>
       </div>}
-      <button type="button" onClick={()=>{setCampaignTab("active");setMarchHistoryOpen(true);}} style={{position:"absolute",right:18,bottom:22,zIndex:12,background:"#142b39",color:"#ccecff",border:"1px solid #64a9c9",padding:"12px 20px",borderRadius:8,cursor:"pointer"}}>{t("🚀 CAMPAIGNS","🚀 КАМПАНИИ")}</button>
+      <button type="button" onClick={()=>{setCampaignTab("active");setMarchHistoryOpen(true);}} style={{position:"absolute",right:18,bottom:22,zIndex:12,background:"#142b39",color:"#ccecff",border:"1px solid #64a9c9",padding:"12px 20px",borderRadius:8,cursor:"pointer"}}>{t("🚀 CAMPAIGNS","🚀 КАМПАНИИ")}{allianceAttacks.length>0&&<span className="reports-badge" title={t("Active incoming attacks","Активни входящи нападения")}>{allianceAttacks.length}</span>}</button>
       {marchHistoryOpen && <div role="dialog" aria-modal="true" aria-labelledby="campaign-list-title" style={{position:"absolute",inset:0,zIndex:1102,background:"rgba(0,0,0,.76)",display:"grid",placeItems:"center",padding:16}}>
         <div className="campaign-modal-panel" style={{width:"min(850px,95vw)",maxHeight:"85vh",overflowY:"auto",padding:24,background:"#122334",color:"#edf6ff",border:"1px solid #69a5c2",borderRadius:12}}>
           <div style={{display:"flex",justifyContent:"space-between"}}><h2 id="campaign-list-title" style={{margin:0}}>{t("🚀 CAMPAIGNS","🚀 КАМПАНИИ")}</h2><button onClick={()=>setMarchHistoryOpen(false)}>{t("✕ Close","✕ Затвори")}</button></div>
@@ -1681,6 +1688,7 @@ function Map() {
             {formationMessage&&<p role="status">{localLabel(formationMessage)}</p>}
           </section> : <>
           {campaignTab==="active"&&<>
+            {incomingAttacksPanel}
             <CampaignList entries={activeCampaigns} slots={campaign.reinforcementSlots}
               recalling={campaignRecall} onRecall={recallCampaign} formatDuration={formatDuration}/>
             {(marchNotice||mineNotice||allianceMineNotice)&&<p role="status">{localLabel(marchNotice||mineNotice||allianceMineNotice)}</p>}
