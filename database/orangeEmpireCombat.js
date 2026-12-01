@@ -114,23 +114,31 @@ function schedule(db, game, now) {
       .run(now,launchDay,player.position);
     db.prepare("UPDATE orange_empire_dispatch_days SET next_dispatch_at=? WHERE day_start=?").run(now+dispatchInterval,launchDay);
 
-    const history = db.prepare(`SELECT COUNT(*) AS total,
-      MAX(CASE WHEN result IS NULL OR (week_start=? AND slot=?) THEN 1 ELSE 0 END) AS blocked
-      FROM orange_empire_attacks WHERE player_id=?`);
-    const stationMembership = db.prepare(`SELECT 1 FROM alliance_space_stations s
-      JOIN alliance_members m ON m.alliance_id=s.alliance_id WHERE m.user_id=?`);
-    const commanderFor = candidate=>{
-      if (candidate.x===null || staffTestIdentity(candidate.id) || !eligibleHumanTarget({
-        isHuman:true,xp:candidate.xp,protectedUntil:game.beginnerProtectionUntil(candidate.id,now)
-      },now)) return null;
-      const {total,blocked}=history.get(weekStart,slot,candidate.id);
-      return blocked?null:commanders[Math.min(total,stationMembership.get(candidate.id)?9:8)];
-    };
-    const commander = commanderFor(player);
-    if (!commander) return;
-    const outstanding = pending.filter(candidate=>commanderFor(candidate)?.id===commander.id).length;
-    const state = JSON.parse(commander.state);
-    const army = tactics.balancedArmy(state.army,Math.max(1,Math.floor(armyPopulation(state.army)/outstanding)));
+    if(player.x===null||staffTestIdentity(player.id)||!eligibleHumanTarget({
+      isHuman:true,xp:player.xp,protectedUntil:game.beginnerProtectionUntil(player.id,now)
+    },now))return;
+    if(db.prepare(`SELECT 1 FROM orange_empire_attacks WHERE player_id=?
+      AND (result IS NULL OR (week_start=? AND slot=?))`).get(player.id,weekStart,slot))return;
+
+    const regular=commanders.filter(commander=>commander.id!==10);
+    const last=db.prepare("SELECT commander_id FROM orange_empire_attacks WHERE commander_id<>10 ORDER BY launched_at DESC,id DESC LIMIT 1").pluck().get();
+    const next=(regular.findIndex(commander=>commander.id===last)+1)%regular.length;
+    const rotation=[...regular.slice(next),...regular.slice(0,next)];
+    let selected;
+    for(const commander of rotation){
+      const state=JSON.parse(commander.state);
+      const army=tactics.fullAttackArmy(state.army);
+      if(army){selected={commander,state,army};break;}
+    }
+    const emperorFallback=!selected;
+    if(emperorFallback){
+      const commander=commanders.find(row=>row.id===10);
+      const state=JSON.parse(commander.state);
+      const army=tactics.fullAttackArmy(state.army)||(armyPopulation(state.army)<50000
+        ?Object.fromEntries(Object.entries(state.army).filter(([,count])=>count>0)):tactics.balancedArmy(state.army,50000));
+      selected={commander,state,army};
+    }
+    const {commander,state,army}=selected;
     if (!validAttackArmy(army)) return;
     const station = stationForLeader(db, player.id);
     const stationTarget = station && station.protection_until <= now &&
@@ -138,7 +146,7 @@ function schedule(db, game, now) {
     const target = stationTarget ? stations.find(s => s.id === stationTarget.station_id) : player;
     const distance = Math.max(1, Math.abs(commander.x - target.x), Math.abs(commander.y - target.y));
     const plan = db.prepare("SELECT plan FROM orange_empire_practice WHERE commander_id=?").get(commander.id)?.plan || "balanced";
-    const combat = {upgrades:state.upgrades, knight:state.knight, protocols:state.protocols, plan, formation:tactics.formation(army,plan)};
+    const combat = {emperorFallback,upgrades:state.upgrades, knight:state.knight, protocols:state.protocols, plan, formation:tactics.formation(army,plan)};
     db.prepare(`INSERT INTO orange_empire_attacks
       (commander_id,player_id,week_start,slot,station_id,station_alliance_id,origin_x,origin_y,x,y,launched_at,arrives_at,army,combat)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(commander.id,player.id,weekStart,slot,
@@ -193,7 +201,8 @@ function settleAttack(db, game, attack, now) {
   const support = db.prepare("SELECT * FROM orange_empire_support WHERE attack_id=? ORDER BY id").all(attack.id);
   const targetXp = db.prepare("SELECT xp FROM player_talents WHERE user_id=?").get(attack.player_id)?.xp;
   const station = attack.station_id && stationForLeader(db, attack.player_id);
-  const empireGate = attack.commander_id !== 10 || db.prepare(`SELECT 1 FROM alliance_space_stations s
+  const snapshot = JSON.parse(attack.combat);
+  const empireGate = attack.commander_id !== 10 || snapshot.emperorFallback===true || db.prepare(`SELECT 1 FROM alliance_space_stations s
     JOIN alliance_members m ON m.alliance_id=s.alliance_id WHERE m.user_id=?`).get(attack.player_id);
   const stationGate = !attack.station_id || (station?.station_id === attack.station_id &&
     station.alliance_id === attack.station_alliance_id && station.protection_until <= now &&
@@ -209,7 +218,6 @@ function settleAttack(db, game, attack, now) {
     const current = game.syncGame(attack.player_id,now);
     const homeArmy = attack.station_id ? JSON.parse(owner?.army || "{}") : current.army;
     const deployed = Object.fromEntries(Object.entries(homeArmy).filter(([unit,count])=>Object.hasOwn(playerTypes,unit)&&count>0));
-    const snapshot = JSON.parse(attack.combat);
     const npcGear = equipmentCombatBonuses(snapshot.knight?.equippedItems||{});
     const defender = humanDefense(game,attack.player_id,deployed,now,npcGear,undefined,owner?.knight_level);
     const stationed = attack.station_id ? [] : allianceDefense.stationed(db,game,attack.player_id,now,npcGear);

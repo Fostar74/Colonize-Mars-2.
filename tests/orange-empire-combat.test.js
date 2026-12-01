@@ -136,7 +136,7 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
     game.scheduleOrangeEmpireAttacks(monday+2*day);
     assert.equal(attacks(leader).length,1);
     assert.equal(attacks(solo).length,1);
-    sql.prepare("UPDATE orange_empire_commanders SET state=json_set(state,'$.army',json(?)) WHERE id=2")
+    sql.prepare("UPDATE orange_empire_commanders SET state=json_set(state,'$.army',json(?)) WHERE id=4")
       .run('{"Mech Walker":30000}');
     const stationArmy = '{"Explorer Trooper":1000}';
     for (const member of [leader,...allies]) {
@@ -146,7 +146,7 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
     const stationHomes = new Map([leader,...allies].map(id=>[id,troops(id)["Explorer Trooper"]]));
     game.scheduleOrangeEmpireAttacks(monday+3*day+dispatchStart);
     const second = attacks(leader)[1];
-    assert.equal(second.commander_id,2);
+    assert.equal(second.commander_id,4);
     assert.equal(second.slot,2);
     assert.equal(second.station_id,1);
     assert.equal(armyPopulation(JSON.parse(second.army)),50000);
@@ -172,15 +172,14 @@ test("weekly dispatch, protected players, per-owner defense, and station gates",
     assert.equal(attacks(leader).length,2);
     assert.equal(attacks(solo).length,2);
 
-    // Seven earlier weeks bring both players to the Emperor's turn.
-    const history = sql.prepare(`INSERT INTO orange_empire_attacks
-      (commander_id,player_id,week_start,slot,origin_x,origin_y,x,y,launched_at,arrives_at,army,combat,result,returned_at)
-      VALUES (1,?,?,1,1,1,2,2,0,0,'{}','{}','{}',0)`);
-    for (let week=1;week<=7;week++) for (const id of [leader,solo]) history.run(id,monday-week*7*day);
-    sql.prepare("UPDATE orange_empire_commanders SET x=99,y=1 WHERE id=10").run();
+    // Exhaust the usual commanders and leave the Emperor as the fallback.
+    sql.prepare("UPDATE orange_empire_commanders SET state=json_set(state,'$.army',json('{}')) WHERE id<>10").run();
+    sql.prepare("UPDATE orange_empire_commanders SET x=99,y=1,state=json_set(state,'$.army',json(?)) WHERE id=10")
+      .run('{"Explorer Trooper":100000}');
     for(let index=0;index<2;index++)game.scheduleOrangeEmpireAttacks(monday+8*day+dispatchStart+index*dispatchStep);
     assert.equal(attacks(leader).at(-1).commander_id,10);
-    assert.equal(attacks(solo).at(-1).commander_id,9);
+    assert.equal(attacks(solo).at(-1).commander_id,10);
+    assert.equal(JSON.parse(attacks(leader).at(-1).combat).emperorFallback,true);
 
     delete process.env.ORANGE_EMPIRE_ATTACKS_ENABLED;
     game.advanceCampaignTimeline(monday+9*day);
