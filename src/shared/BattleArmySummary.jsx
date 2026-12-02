@@ -1,13 +1,12 @@
-import {alienUnitLabel} from "./alienDisplay";
+import TroopRoster from "./TroopRoster";
 import React from "react";
 import {useLanguage} from "../language";
 
-export default function BattleArmySummary({result}) {
-  const {t,label,locale,language}=useLanguage();
+export default function BattleArmySummary({result, showSurvivors = true}) {
+  const {t}=useLanguage();
   const rounds=(result.replay||result).report;
   const formations=rounds?.[0]?.start;
   if(!formations)return null;
-  const number=value=>Number(value).toLocaleString(locale);
   return <div className="battle-knights">
     {formations.map((formation,side)=>{
       const army={};
@@ -20,14 +19,13 @@ export default function BattleArmySummary({result}) {
           if(event.sourceSide===side&&event.restored>0)army[event.unit].losses-=event.restored;
         }
       }
-      return <section key={side}>
-        <strong>{side===0?t("Attacking army","Нападаща армия"):t("Defending army","Защитаваща армия")}</strong>
-        <ul>{Object.entries(army).map(([unit,counts])=><li key={unit}>
-          {alienUnitLabel(unit,side===1?result.alienDefense?.unitNames:null,language,label)} · {number(counts.initial)} {t("initial","начални")}
-          {counts.losses>0&&<span className="battle-replay-loss"> ({t("Losses","Загуби")}: {number(counts.losses)})</span>}
-          {result.alienDefense&&<> · {number((side===0?result.survivors:result.defenderSurvivors)?.[unit]??0)} {t("survivors","оцелели")}</>}
-        </li>)}</ul>
-      </section>;
+      const counts=key=>Object.fromEntries(Object.entries(army).map(([unit,values])=>[unit,Math.max(0,values[key])]));
+      const alien=side===1&&!!result.alienDefense;
+      return <TroopRoster key={side}
+        title={side===0?t("Attacking army","Нападаща армия"):t("Defending army","Защитаваща армия")}
+        initial={counts("initial")} losses={counts("losses")}
+        survivors={showSurvivors?(side===0?result.survivors:result.defenderSurvivors):undefined}
+        alien={alien} unitNames={alien?result.alienDefense.unitNames:undefined} />;
     })}
   </div>;
 }

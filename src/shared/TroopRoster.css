@@ -1,0 +1,30 @@
+.troop-roster { margin-block: .75rem; min-width: 0; }
+.troop-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+  margin: .35rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.troop-tiles-home { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .35rem; }
+.troop-tile {
+  box-sizing: border-box;
+  flex: 0 0 7rem;
+  padding: .3rem;
+  border: 1px solid #42617a;
+  border-radius: .4rem;
+  background: #122333;
+  font-size: .75rem;
+  line-height: 1.25;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.troop-tiles-home .troop-tile { flex: 1 0 3.4rem; }
+.troop-tile-name { display: block; margin-bottom: .2rem; }
+.troop-tile-fallback { display: block; margin: 0 auto .25rem; border-radius: 5px; object-fit: cover; }
+.troop-tile dl, .troop-tile dd { margin: 0; }
+.troop-tile dl div { display: flex; justify-content: space-between; gap: .25rem; }
+.troop-tile dd { font-weight: bold; }
+.troop-tile-loss { color: #ffb2aa; }

@@ -1,3 +1,4 @@
+import TroopRoster from "./TroopRoster";
 import ReportShare from "./ReportShare";
 import React,{useEffect,useState} from "react";
 import {useLanguage} from "../language";
@@ -29,7 +30,7 @@ export function InvasionWaveReport({result}) {
     <p>{t("Defended base","Защитавана база")} · {result.base.name} ({result.base.x}:{result.base.y})</p>
     <p>{result.victory?t("Victory","Победа"):t("Defeat","Поражение")} · {t("Defeats","Поражения")}: {result.defeats}/2</p>
     {result.level!=null&&<p>{t("Attacking alien base level","Ниво на атакуващата извънземна база")} · {result.level}</p>}
-    {result.attackingArmy&&<p>{t("Attacking army","Нападаща армия")} · {list(result.attackingArmy)}</p>}
+    {result.attackingArmy&&<TroopRoster title={t("Attacking army","Нападаща армия")} initial={result.attackingArmy} alien />}
     <p>{t("Attacking aliens","Нападащи извънземни")} · {number(result.enemyUnits)} · {t("Eliminated aliens","Елиминирани извънземни")} · {number(result.alienCasualties)}</p>
     <div style={{overflowX:"auto"}}><table>
       <thead><tr>{[[ "Player","Играч"],["Effective damage","Ефективни щети"],["Kill credit","Отчетени елиминации"],["Points","Точки"],["Casualties","Загуби"]]
@@ -47,13 +48,12 @@ export function InvasionWaveReport({result}) {
       <summary>{owner.name} · {t("Troops, protocols and equipment","Войски, протоколи и екипировка")}</summary>
       {owner.armies.map((army,index)=><section key={index}>
         <h4>{army.contingentId==null?t("Home army","Домашна армия"):t("Reinforcements","Подкрепления")}</h4>
-        <p>{t("Initial army","Начална армия")} · {list(army.initial)}</p>
+        <TroopRoster title={t("Defending troops","Защитаващи войски")} initial={army.initial??null} survivors={army.survivors??null} />
         {army.effectiveDamage!=null&&<p>{t("Effective damage","Ефективни щети")} · {number(army.effectiveDamage)} · {t("Points","Точки")} {number(army.points)} · {list(army.creditedKills)}</p>}
         {army.casualties&&<p>{t("Casualties","Загуби")} · {list(army.casualties)}</p>}
         <details><summary>{t("Formation","Формация")}</summary><CampaignFormation formation={army.formation}/></details>
         <p>{t("Hospital casualties","Ранени, изпратени в болницата")} · {list(army.wounded)}</p>
         <p>{t("Regenerated","Възстановени в боя")} · {list(army.regenerated)}</p>
-        <p>{t("Survivors","Оцелели")} · {list(army.survivors)}</p>
       </section>)}
       <p>{t("Protocol levels","Нива на протоколите")} · {Object.entries(owner.protocolTiers||{})
         .filter(([,tier])=>tier>0).map(([key,tier])=>(protocolLabels[key]?.[language==="bg"?1:0]||label(key))+" "+tier).join(" · ")||"0"}</p>
