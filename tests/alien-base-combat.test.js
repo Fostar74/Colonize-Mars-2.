@@ -154,6 +154,23 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
       assert.deepEqual(shared.knights,stored.knights);
       assert.equal(report.get(march.missionId).result,raw);
     }
+    const defeated=game.getAlienDefense(20);
+    defeated.army={Railgunner:50000};
+    setDefense.run(JSON.stringify(defeated),20);
+    setArmy.run('{"Railgunner":100}',user);
+    const beforeXp=sql.prepare("SELECT xp FROM player_talents WHERE user_id=?").pluck().get(user);
+    const lost=game.attackAlienBase(user,20,{Railgunner:100},[{unit:"Railgunner",count:100,row:1}],true);
+    assert.ok(lost.missionId,lost.error);
+    const defeat=JSON.parse(report.get(lost.missionId).result);
+    assert.equal(defeat.victory,false);
+    assert.ok(defeat.xpEarned>0);
+    assert.equal(defeat.xpEarned,require("../database/combatXp").xpForKills(defeat.creditedKills.attacker));
+    assert.equal(sql.prepare("SELECT xp FROM player_talents WHERE user_id=?").pluck().get(user)-beforeXp,defeat.xpEarned);
+    assert.equal(defeat.reward,undefined);
+    assert.equal(defeat.equipmentReward,undefined);
+    assert.equal(defeat.redCrystals,undefined);
+    game.resolveAlienMissions(user);
+    assert.equal(sql.prepare("SELECT xp FROM player_talents WHERE user_id=?").pluck().get(user)-beforeXp,defeat.xpEarned);
     const old=JSON.stringify({victory:false,knights:{defender:false},defenderSurvivors:{"Alien Infantry":10}});
     const historical=sql.prepare("INSERT INTO alien_missions(user_id,level,army,launched_at,arrives_at,resolved_at,result) VALUES (?,1,'{}',0,0,0,?)").run(user,old);
     game.getAlienCampaign(user);

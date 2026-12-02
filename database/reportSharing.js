@@ -69,7 +69,8 @@ function snapshot(db,game,userId,type,id,language){
   if(row.attacker||row.defender)text.push([row.attacker,row.defender].filter(Boolean).join(" → "));
   if(opponent?.x!=null||row.x!=null)text.push(t("Coordinates","Координати")+" "+(opponent?.x??row.x)+":"+(opponent?.y??row.y));
   if(row.level!=null)text.push(t("Level / wave","Ниво / вълна")+" "+row.level);
-  if(result.cancelled)text.push(t("Cancelled","Отменено"));
+  if(result.reversal)text.push(t("Reversed","Отменена"));
+  else if(result.cancelled)text.push(t("Cancelled","Отменено"));
   else if(typeof result.victory==="boolean")text.push(type==="invasion"?(result.victory?t("Defense held","Защитата устоя"):t("Defense defeated","Защитата е победена")):
     result.victory?t("Attacker victory","Победа на нападателя"):t("Defense held","Защитата устоя"));
   const unit=value=>result.alienDefense?.unitNames?.[value]?.[language==="bg"?1:0]||label(value);
