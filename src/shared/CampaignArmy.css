@@ -2,7 +2,6 @@
 .campaign-units { display:flex; flex-wrap:nowrap; gap:8px; padding:6px 2px 10px; overflow-x:auto; max-width:100%; overscroll-behavior-inline:contain; }
 .campaign-unit { box-sizing:border-box; flex:0 0 112px; display:flex; flex-direction:column; gap:4px; justify-content:space-between; text-align:center; font-size:.75rem; padding:8px 5px; color:#eaf5ff; background:#20384d; border:1px solid #51728d; border-radius:7px; overflow-wrap:anywhere; }
 .campaign-unit[aria-pressed="true"] { border:2px solid #80d8ff; padding:7px 4px; background:#224f68; }
-.campaign-unit-art { font-size:1.6rem; line-height:1.3; }
 .campaign-actions,.campaign-stats { display:flex; gap:8px 14px; flex-wrap:wrap; align-items:center; margin:8px 0; }
 .campaign-stats { padding:8px; background:#172e40; border-radius:7px; }
 .campaign-actions button { min-height:40px; }
