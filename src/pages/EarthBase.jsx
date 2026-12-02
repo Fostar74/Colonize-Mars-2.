@@ -23,6 +23,9 @@ const defense = ["Defense Grid", "defense", 50, 97];
 const command = ["Command Center", "command", 50, 51];
 const launch = ["Launch site", "launch", 93, 20];
 const assetRoot = (process.env.PUBLIC_URL || "") + "/earth-base";
+export const buildingArtwork = Object.fromEntries(
+  [...buildings, defense].map(([name, id]) => [name, assetRoot + "/" + id + ".webp"])
+);
 const initialCamera = {x: 0, y: 0, zoom: 1};
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
