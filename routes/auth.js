@@ -558,6 +558,10 @@ router.get("/events/invasion-reports/:userId",requireSession,(req,res)=>{
   res.set("Cache-Control","no-store").json(db.getInvasionReports(Number(req.params.userId),before,req.query.unread==="1"));
 });
 
+router.get("/events/labyrinth/crystals/:userId", requireAuthenticatedPlayer, (req, res) => {
+  res.set("Cache-Control", "no-store").json({crystals: db.getPersonalLabyrinthCrystals(Number(req.params.userId))});
+});
+
 router.get("/events/:userId",requireSession,(req,res)=>{
   try{
     const userId=Number(req.params.userId);

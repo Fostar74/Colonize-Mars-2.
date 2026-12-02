@@ -3744,6 +3744,12 @@ Rewards are distributed per participating player, not once per alliance. / На�
     return {level,bonusHp:bonus,maxHp:Math.round((10000+bonus)*(1+armor/100)),attack:Math.round(1000*(1+helmet/100)),healing:boots,enemyAttackReduction:weapon,enemyHpReduction:shield,enemyHealingReduction:gloves,gear:{armor,helmet,boots,weapon,shield,gloves}};
   }
 
+  getPersonalLabyrinthCrystals(userId) {
+    const row = db.prepare("SELECT crystals FROM labyrinth_players WHERE user_id=?").get(userId);
+    const crystals = JSON.parse(row?.crystals || "{}");
+    return Object.fromEntries(["yellow", "blue", "orange", "purple"].map(color => [color, Number(crystals[color]) || 0]));
+  }
+
   getLabyrinthStatus(userId){
     const knightLevel=Number(db.prepare("SELECT knight_level FROM alien_rewards WHERE user_id=?").get(userId)?.knight_level||1);
     const today=new Date().toISOString().slice(0,10);

@@ -86,6 +86,16 @@ test("logins repair missing records, preserve progress, and survive a restart",a
     assert.deepEqual(session.gameProgress.castle,{username:first.username,...position});
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM player_talents WHERE user_id=? AND xp>0").get(userId).n,0);
     assert.notEqual(db.prepare("SELECT token_hash FROM login_sessions WHERE user_id=?").get(userId).token_hash,session.token);
+    const crystalsPath="/events/labyrinth/crystals/"+userId;
+    await request(crystalsPath,{},401);
+    await request("/events/labyrinth/crystals/"+legacyId,{token:session.token},403);
+    assert.deepEqual(await request(crystalsPath,{token:session.token}),{crystals:{yellow:0,blue:0,orange:0,purple:0}});
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM labyrinth_players WHERE user_id=?").get(userId).n,0);
+    db.prepare("INSERT INTO labyrinth_players(user_id,mission_day,crystals,maze,current_room) VALUES (?,?,?,?,?)")
+      .run(userId,"fixture",JSON.stringify({yellow:4,blue:3,orange:2,purple:1,green:60,red:20}),"{}","0:0");
+    assert.deepEqual(await request(crystalsPath,{token:session.token}),{crystals:{yellow:4,blue:3,orange:2,purple:1}});
+    assert.equal(db.prepare("SELECT mission_day FROM labyrinth_players WHERE user_id=?").get(userId).mission_day,"fixture");
+    db.prepare("DELETE FROM labyrinth_players WHERE user_id=?").run(userId);
     await stop();
     await start();
     const path="/get-progress/"+userId;

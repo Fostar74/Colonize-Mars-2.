@@ -4,7 +4,8 @@ import "./CyberKnightPanel.css";
 import craftingCosts from "../shared/craftingCosts";
 import {rarityUnlockLevel,protocolLabels,protocolRanges,unitRanges} from "../shared/cyberKnightEquipment";
 import GameProgressManager from "../utils/gameProgress";
-import cyberKnightImage from "../images/cyber-knight-expanded.jpg";
+import NovaPanel from "./NovaPanel";
+import {novaArt} from "../shared/LabyrinthCrystals";
 
 export function PlasmaGearIcon({slot}) {
   const common={fill:"none",stroke:"currentColor",strokeWidth:2.4,strokeLinecap:"round",strokeLinejoin:"round"};
@@ -21,6 +22,7 @@ export function PlasmaGearIcon({slot}) {
 
 function CyberKnightPanel({ onClose }) {
   const { t , label: localLabel, language} = useLanguage();
+  const [view, setView] = useState("knight");
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [equippedItems, setEquippedItems] = useState({});
   const [rarityTab, setRarityTab] = useState("Common");
@@ -178,19 +180,25 @@ function CyberKnightPanel({ onClose }) {
           </button>
         </div>
 
+        <nav className="cyber-character-tabs" aria-label={t("Characters", "Герои")}>
+          <button type="button" aria-pressed={view === "knight"} onClick={() => setView("knight")}>Cyber Knight</button>
+          <button type="button" aria-pressed={view === "nova"} onClick={() => setView("nova")}>NOVA</button>
+        </nav>
         <div className="cyber-panel-body">
+          {view === "nova" ? <NovaPanel /> : <>
           <div className="equipment-status"><strong>{t("Cyber Knight level:","Ниво на Cyber Knight:")} {knightLevel}/50 <span>·</span> {t("Prestige:","Престиж:")} {knightLevel>=50?20:prestige%20}/20 {knightLevel<50&&<>{t("to level","до ниво")} {knightLevel+1}</>}</strong><div>{t("Gear inventory:","Екипировка:")} {inventory.length} <span>·</span> {t("Equipped:","Облечени:")} {Object.values(equippedItems).filter(Boolean).length}/6</div><div>{t("Unlocks: Uncommon 10 · Rare 20 · Epic 30 · Legendary 40","Отключване: необикновена 10 · рядка 20 · епична 30 · легендарна 40")}</div>{equipmentNotice&&<div className="equipment-confirmation" role="status">✓ {localLabel(equipmentNotice)}</div>}</div>
           <div className="equipment-layout">
             {gearColumns.map(column=><section key={column.side} className={`equipment-column ${column.side}`}>
               <h3>{t(column.title,column.titleBg)}</h3>
-              {[...column.slots].sort((a,b)=>Number(!!equippedItems[b])-Number(!!equippedItems[a])).map(slot=>{const currentItem=equippedItems[slot],slotCount=inventory.filter(item=>(item.slot||item.type||"").toUpperCase()===slot).length;return <button key={slot} className={`gear-slot ${currentItem?"is-equipped":""}`} onClick={()=>handleSlotClick(slot)} aria-pressed={!!currentItem}>
+              {column.slots.map(slot=>{const currentItem=equippedItems[slot],slotCount=inventory.filter(item=>(item.slot||item.type||"").toUpperCase()===slot).length;return <button key={slot} className={`gear-slot ${currentItem?"is-equipped":""}`} onClick={()=>handleSlotClick(slot)} aria-pressed={!!currentItem}>
                 <span className="gear-icon-frame"><PlasmaGearIcon slot={slot}/></span>
                 <span className="gear-slot-text"><strong>{localLabel(slot)}</strong><small>{currentItem?t("Equipped","Екипирано")+" · "+localLabel(currentItem.rarity)+" · "+t("Level","Ниво")+" "+(Number(currentItem.level)||0):t("Not equipped","Не е екипирано")}</small><small>{slotCount} {t("in inventory","в инвентара")}</small></span>
                 {currentItem&&<span className={`equipped-rarity rarity-${rarityClasses[currentItem.rarity]||"common"}`}>✓</span>}
               </button>})}
             </section>)} 
-            <div className="cyber-image-container"><img className="cyber-image" src={cyberKnightImage} alt={t("Cyber Knight in Martian armor","Cyber Knight с марсианска броня")} /></div>
+            <div className="cyber-image-container"><img className="cyber-image" src={novaArt + "/cyber-knight.webp"} alt={t("Cyber Knight in armor","Cyber Knight в броня")} /></div>
           </div>
+          </>}
         </div>
       </div>
 

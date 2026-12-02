@@ -17,10 +17,15 @@ const dynamicLabels = [
   [/^Each side of an offer is limited to ([\d,.\s]+) resources\.$/, amount=>`Всяка страна на офертата е ограничена до ${amount.replace(/[,\s]/g," ")} ресурса.`],
   [/^Daily transfer limit: 50,000 total resources \(UTC\)\. Remaining: (\d+)\.$/, amount=>`Дневен лимит за изпращане на ресурси: 50 000 (UTC). Остават: ${Number(amount).toLocaleString("bg-BG")}.`],
 ];
+const spaceBaseMessages = {
+  "Choose the plasma wall or spaceport.": "Choose the Plasma Wall or the Space Base.",
+  "Reach Plasma Wall level 20 to unlock the Spaceport.": "Reach Plasma Wall level 20 to unlock the Space Base.",
+  "The Spaceport has already been completed.": "The Space Base has already been completed.",
+};
 export function localizedLabel(value,language) {
   if (typeof value!=="string") return value;
   if (Object.hasOwn(protocolAliases,value)) return protocolAliases[value][language==="bg"?1:0];
-  if (language!=="bg") return value;
+  if (language!=="bg") return Object.hasOwn(spaceBaseMessages,value) ? spaceBaseMessages[value] : value;
   if (Object.hasOwn(labelsBg,value)) return labelsBg[value];
   const reward = value.match(/^(.+) × ([\d,]+)$/);
   if (reward && Object.hasOwn(labelsBg,reward[1])) return labelsBg[reward[1]]+" × "+Number(reward[2].replace(/,/g,"")).toLocaleString("bg-BG");

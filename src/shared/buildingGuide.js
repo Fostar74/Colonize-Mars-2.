@@ -16,7 +16,7 @@ const purposes={
   "Combat Simulator":["Unlocks battle simulations at level 1 and selected mobile units at later levels.","Отключва симулации на ниво 1 и определени мобилни единици на следващите нива."],
   "Vehicle Bay":["Unlocks units that require this building.","Отключва единиците, които изискват тази сграда."],
   "Drone Factory":["Unlocks ranged troops and heavy systems that require this building.","Отключва стрелковите войски и тежките системи, които изискват тази сграда."],
-  Order:["Unlocks elite units.","Отключва елитни единици."],
+  Order:["Unlocks AI General training at level 1 and Gene Warrior training at level 3.","Отключва обучението на Генерал с ИИ на ниво 1 и на Генетичен воин на ниво 3."],
 };
 const availableUnits=Object.values(categories).flat();
 
