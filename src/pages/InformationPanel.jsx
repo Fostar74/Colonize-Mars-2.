@@ -1,6 +1,6 @@
 import GameFAQ from "../shared/GameFAQ";
 import OrangeEmpireRules from "../shared/OrangeEmpireRules";
-import React,{useState} from "react";
+import React,{useRef,useState} from "react";
 import {useLanguage} from "../language";
 import {buildingNames,buildingGuide} from "../shared/buildingGuide";
 import {baseProductionPerHour,unitUpgradeLabReduction,buildingMaxLevel,buildingRequirements,defenseGridLevels} from "../shared/unitEconomy";
@@ -43,9 +43,10 @@ const commanderProtocols=[
  {en:"Accelerated Training",bg:"Ускорено обучение",effectEn:"Training speed",effectBg:"Скорост на обучение",khanEn:"Overseer",khanBg:"Надзирател",values:[10,20,30]}
 ];
 
-export default function InformationPanel(){
+export default function InformationPanel({onClose}){
  const {locale,t,label}=useLanguage();
  const [page,setPage]=useState("home");
+ const content=useRef(null);
  const [wallLevel,setWallLevel]=useState(1);
  const [guideBuilding,setGuideBuilding]=useState("Gold Synthesizer");
  const [guideLevel,setGuideLevel]=useState(1);
@@ -199,7 +200,19 @@ export default function InformationPanel(){
   heavy:["The statistics of siege units are affected by the following Commander Protocols: Nano Armor Systems and Siege Engineering.","Статистиките на обсадните единици биват повлияни от следните Протоколи на командира: Системи за наноброня и Обсадно инженерство."],
  };
  const card={display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:9,minHeight:140,padding:14,textAlign:"center",background:"#172432",border:"1px solid #54758a",borderRadius:10,color:"#f5f0e6",cursor:"pointer"};
- return <div style={{color:"#f5f0e6",padding:12}}>
+ const title=t("GAME INFORMATION","ИНФОРМАЦИЯ ЗА ИГРАТА");
+ return <div className="popup" style={{zIndex:1007}}>
+  <div className="popup-header" style={{gap:16}}>
+   {home?<span>{title}</span>:<button type="button" onClick={()=>{
+    setSelectedProtocol(null);
+    setPage("home");
+    content.current.scrollTop=0;
+   }} style={{background:"none",border:0,color:"#bcefff",font:"inherit",padding:0,textAlign:"left",cursor:"pointer"}}>
+    <span aria-hidden="true">← </span>{title}
+   </button>}
+   <button type="button" className="close-button" aria-label={t("Close","Затвори")} onClick={onClose}>X</button>
+  </div>
+  <div className="popup-content" ref={content}><div style={{color:"#f5f0e6",padding:12}}>
   {crumbs.length>0&&<nav aria-label={t("Help navigation","Навигация в помощта")} style={{display:"flex",flexWrap:"wrap",alignItems:"center",marginBottom:14}}>{crumbs.map(breadcrumb)}</nav>}
   {home&&<>
    <div style={cardGrid}>{homeSections.map(item=><button key={item.id} onClick={()=>setPage(item.id)} style={card}>
@@ -379,5 +392,6 @@ export default function InformationPanel(){
    <p>{t("For example, Elite 6% against Initiate 2% means 4% of the weaker side’s remaining active troops leave that round. The game rounds down to whole troops for each owner. Deserters return alive after combat and do not count as casualties, hospital wounds, regeneration, combat XP or loot capacity.","Например елитна степен с 6% срещу начална с 2% означава, че 4% от оставащите действащи войски на по-слабата страна се оттеглят през рунда. Броят се закръгля надолу до цели единици за всеки собственик. Дезертьорите се връщат живи след битката и не се броят за загуби, ранени, регенерация, боен опит или товароносимост за плячка.")}</p>
    <h3>{t("Protocol bonuses","Бонуси на протокола")}</h3><ul><li>{t("Initiate: 2%","Начална: 2%")}</li><li>{t("Advanced: 4%","Напреднала: 4%")}</li><li>{t("Elite: 6%","Елитна: 6%")}</li></ul>
   </>:<><h2>{t(section.en,section.bg)}</h2><p style={{padding:14,background:"#172432",border:"1px solid #54758a",borderRadius:10}}>{t("Allocate Protocol Points (PP) to improve commander protocols. Each protocol has three tiers: Initiate, Advanced and Elite. Their bonuses are listed below in tier order.","Разпределяй точки за протоколи (ТП), за да подобряваш протоколите на командира. Всеки протокол има три степени: начална, напреднала и елитна. Бонусите по-долу са подредени по степени.")}<br/>{t("Upgrade costs: Initiate 1 PP · Advanced 2 PP · Elite 3 PP.","Цена за подобрение: Начална 1 ТП · Напреднала 2 ТП · Елитна 3 ТП.")}</p><div style={cardGrid}>{commanderProtocols.map(item=><article key={item.en} style={{padding:14,background:"#172432",border:"1px solid #54758a",borderRadius:10}}>{["Neural Command","Combat Augmentation","Precision Targeting","Assault Mobility","Nano Armor Systems","Hyperdrive Navigation","Quantum Logistics","Nano Regeneration","Siege Engineering","Probability Matrix","Neural Learning Matrix","Accelerated Training","Deep Core Extraction"].includes(item.en)?<button onClick={()=>setSelectedProtocol(item.en)} style={{display:"block",width:"100%",padding:0,textAlign:"left",color:"inherit",background:"none",border:0,cursor:"pointer"}}><h3 style={{marginTop:0,textDecoration:"underline"}}>{t(item.en,item.bg)}</h3></button>:<h3 style={{marginTop:0}}>{t(item.en,item.bg)}</h3>}<p>{t(item.effectEn,item.effectBg)} · {t("bonus","бонус")}</p><p><strong>{t("Tier bonuses","Бонуси по степени")}:</strong> {item.values.map(v=>v+"%").join(" / ")}</p><p style={{opacity:.8,fontSize:13}}>{t("Initiate / Advanced / Elite","Начална / Напреднала / Елитна")}</p></article>)}</div></>)}{page==="orange-empire"&&<article style={{padding:16,border:"1px solid #e77d25",borderRadius:10,background:"#172432"}}><h2 style={{color:"#ff9a45"}}>🟠 {label("The Orange Empire")}</h2><p><strong>{t("Scheduled attacks start December 1, 2026 at 10:00 UTC.","Планираните нападения започват на 1 декември 2026 г. в 10:00 UTC.")}</strong></p><h3>{t("A new alien civilization","Нова извънземна цивилизация")}</h3><p>{t("Ten autonomous alien commanders will inhabit Mars, develop their bases, economy, armies, Cyber Knights and commander protocols. Their level ceiling will be five levels above the human maximum. Their heavily defended bases will be extremely difficult to conquer early in the game.","Десет автономни извънземни командири ще населяват Марс и ще развиват своите бази, икономика, армии, Cyber Knight и протоколи. Максималното им ниво ще бъде с пет нива над човешкия максимум. В началото техните силно защитени бази ще бъдат изключително трудни за превземане.")}</p><OrangeEmpireRules /><h3>{t("The Emperor and the Space Base","Императорът и Космическата база")}</h3><p>{t("Once Space Base construction begins, alliance bases become strategic targets. Humanity must cooperate to defend its future.","При започване на строежа на Космическата база алиансовите бази ще се превърнат в стратегически цели. Човечеството трябва да се обедини, за да защити бъдещето си.")}</p><p>{t("Details may change during development and balancing.","Подробностите могат да се променят по време на разработката и балансирането.")}</p></article>}{section&&section.id!=="faq"&&section.id!=="orange-empire"&&section.id!=="units"&&section.id!=="skills"&&section.id!=="buildings"&&<><h2>{t(section.en,section.bg)}</h2><p style={{padding:14,background:"#172432",border:"1px solid #54758a",borderRadius:10}}>{section.id==="knight"?t("Cyber Knight information will be added later.","Информацията за Cyber Knight ще бъде добавена по-късно."):section.id==="campaigns"?t("Campaign types and details will be added here later.","Тук по-късно ще добавим видовете кампании и подробности за тях."):t("Information for this section will be added later.","Информацията за този раздел ще бъде добавена по-късно.")}</p></>}
+  </div></div>
  </div>;
 }
