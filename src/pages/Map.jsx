@@ -1,3 +1,5 @@
+import HomeTroopRoster from "../shared/HomeTroopRoster";
+import TroopRoster from "../shared/TroopRoster";
 import {IncomingAttackTiming,incomingAttacker} from "../shared/IncomingAttacks";
 import CampaignArmy, {CampaignFormation} from "../shared/CampaignArmy.jsx";
 import ResourceTransferForm,{canSendResources} from "../shared/ResourceTransferForm";
@@ -1606,7 +1608,7 @@ function Map() {
       </div>}
       <button type="button" onClick={()=>{setCampaignTab("active");setMarchHistoryOpen(true);}} style={{position:"absolute",right:18,bottom:22,zIndex:12,background:"#142b39",color:"#ccecff",border:"1px solid #64a9c9",padding:"12px 20px",borderRadius:8,cursor:"pointer"}}>{t("🚀 CAMPAIGNS","🚀 КАМПАНИИ")}{allianceAttacks.length>0&&<span className="reports-badge" title={t("Active incoming attacks","Активни входящи нападения")}>{allianceAttacks.length}</span>}</button>
       {marchHistoryOpen && <div role="dialog" aria-modal="true" aria-labelledby="campaign-list-title" style={{position:"absolute",inset:0,zIndex:1102,background:"rgba(0,0,0,.76)",display:"grid",placeItems:"center",padding:16}}>
-        <div className="campaign-modal-panel" style={{width:"min(850px,95vw)",maxHeight:"85vh",overflowY:"auto",padding:24,background:"#122334",color:"#edf6ff",border:"1px solid #69a5c2",borderRadius:12}}>
+        <div className="campaign-modal-panel" style={{width:"min(1040px,95vw)",maxHeight:"85vh",overflowY:"auto",padding:24,background:"#122334",color:"#edf6ff",border:"1px solid #69a5c2",borderRadius:12}}>
           <div style={{display:"flex",justifyContent:"space-between"}}><h2 id="campaign-list-title" style={{margin:0}}>{t("🚀 CAMPAIGNS","🚀 КАМПАНИИ")}</h2><button onClick={()=>setMarchHistoryOpen(false)}>{t("✕ Close","✕ Затвори")}</button></div>
           <nav aria-label={t("Campaign sections","Раздели на кампаниите")} style={{display:"flex",flexWrap:"wrap",gap:8,margin:"16px 0"}}>
             {[
@@ -1707,6 +1709,7 @@ function Map() {
               }}>{attack.targetName} · {attack.targetX}:{attack.targetY} · 🛡 {t("Open base","Към базата")}</button>
             </div>)}
           </section>}
+          {campaignTab==="active"&&<HomeTroopRoster />}
           {campaignTab==="reports"&&<>
           <h3>{t("Reconnaissance","Разузнаване")}</h3>
           {scoutMarches.map(mission=>{
@@ -1732,9 +1735,8 @@ function Map() {
               {m.result.greenCrystals>0&&<p>💚 {t("Green crystals earned:","Спечелени зелени кристали:")} {Number(m.result.greenCrystals).toLocaleString(locale)}</p>}
               {m.result.redCrystals>0&&<p>🔴 {t("Red crystals earned:","Спечелени червени кристали:")} {Number(m.result.redCrystals).toLocaleString(locale)}</p>}
               {m.result.wounded&&Object.keys(m.result.wounded).length>0&&<p>{t("Sent to hospital (30%)","Изпратени в болницата (30%)")}: {Object.entries(m.result.wounded).map(([unit,count])=>`${localLabel(unit)}: ${Number(count).toLocaleString(locale)}`).join(", ")}</p>}
-              <p><strong>{t("Starting army:","Начална армия:")}</strong> {Object.entries(m.units||{}).filter(([,count])=>Number(count)>0).map(([unit,count])=>`${localLabel(unit)}: ${Number(count).toLocaleString(locale)}`).join(", ")}</p>
-              <p><strong>{t("Losses:","Загуби:")}</strong> {Object.entries(m.units||{}).map(([unit,count])=>[unit,Math.max(0,Number(count)-Number(m.result.survivors?.[unit]||0))]).filter(([,count])=>count>0).map(([unit,count])=>`${localLabel(unit)}: ${count.toLocaleString(locale)}`).join(", ")||"0"}</p>
-              <p><strong>{t("Survivors:","Оцелели:")}</strong> {Object.entries(m.result.survivors||{}).filter(([,count])=>Number(count)>0).map(([unit,count])=>`${localLabel(unit)}: ${Number(count).toLocaleString(locale)}`).join(", ")||"0"}</p>
+              <TroopRoster title={t("Attacking army","Нападаща армия")} initial={m.units??null} survivors={m.result.survivors??null}
+                losses={Object.fromEntries(Object.entries(m.units||{}).map(([unit,count])=>[unit,Math.max(0,Number(count)-Number(m.result.survivors?.[unit]||0))]))} />
               {m.result.alienDefense?<details>
                 <summary>{t("Full report","Пълен доклад")}</summary>
                 <AlienDefenseDetails defense={m.result.alienDefense} />
@@ -1753,7 +1755,9 @@ function Map() {
             : t("Travelling","На път");
           return <details key={"player-"+m.id} style={{marginBottom:10,borderBottom:"1px solid #536c80",paddingBottom:8}}>
             <summary>{m.incoming?t("Incoming attack from","Вражеска атака от")+" "+m.attacker_name:t("Attack on","Атака срещу")+" "+m.defender_name} · {m.target?.x}:{m.target?.y} · {outcome}{!m.returned_at&&` · ${m.result?t("Returning","Връщане"):t("Arrival","Пристигане")} · ${formatDuration((m.result?m.returns_at:m.arrives_at)-clock)}`}</summary>
-            <p>{t("Sent troops:","Изпратени войници:")} {Object.entries(m.units||{}).map(([unit,count])=>`${count.toLocaleString(locale)} ${localLabel(unit)}`).join(", ")}</p>
+            {m.result&&campaignTab==="reports"
+              ? <TroopRoster title={t("Attacking army","Нападаща армия")} initial={m.units??null} survivors={m.result.survivors??null} />
+              : <p>{t("Sent troops:","Изпратени войници:")} {Object.entries(m.units||{}).map(([unit,count])=>`${count.toLocaleString(locale)} ${localLabel(unit)}`).join(", ")}</p>}
             {m.formation?.length>0&&<ul>{m.formation.map((group,index)=><li key={index}>{group.count.toLocaleString(locale)} {localLabel(group.unit)} · {t("Row","Ред")} {group.row}</li>)}</ul>}
             {m.result&&<div>
               {m.result.shielded&&<p>{m.incoming?t("Your protection blocked this attack; the troops return safely.","Протекцията ти спря атаката; войските се връщат невредими."):t("The target’s protection blocked this attack; your troops return safely.","Протекцията на целта спря атаката; войските ти се връщат невредими.")}</p>}

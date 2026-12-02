@@ -1,3 +1,4 @@
+import TroopRoster from "../shared/TroopRoster";
 import ReportShare from "../shared/ReportShare";
 import {localizedMessageBody} from "../shared/localizedMessages";
 import InvasionReports from "../shared/InvasionReports";
@@ -112,14 +113,15 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
       <p>{outcome}{!m.result.recalled&&" · "+t("Rounds","Рундове")+": "+(m.result.rounds??"—")}</p>
       {!m.incoming&&m.cyberKnightLevel&&<p>{t("Commander: Cyber Knight level","Командир: Cyber Knight ниво")} {m.cyberKnightLevel}</p>}
       {m.result.loot&&!m.result.recalled&&<p><strong>{m.incoming?t("Resources plundered","Отнети ресурси"):t("Loot","Плячка")}:</strong> {lootSummary(m.result)}</p>}
-      {army(t("Your starting army","Твоята начална армия"),ownInitialRecorded?ownInitial:null)}
-      {army(t("Your losses","Твоите загуби"),diff(ownInitial,ownRemaining))}
-      {army(t("Your survivors","Твоите оцелели"),ownRemaining)}
-      {m.incoming&&Object.keys(enemyInitial||{}).length>0&&<details><summary>{t("Attacking force","Нападателна армия")}</summary>{army(t("Starting army","Начална армия"),enemyInitial)}{army(t("Losses","Загуби"),diff(enemyInitial,enemyRemaining))}{army(t("Survivors","Оцелели"),enemyRemaining)}</details>}
+      <TroopRoster title={m.incoming?t("Your defending army","Твоята защитаваща армия"):t("Your attacking army","Твоята нападаща армия")}
+        initial={ownInitialRecorded?ownInitial:null} survivors={ownRemaining} losses={ownInitialRecorded?diff(ownInitial,ownRemaining):undefined} />
+      {m.incoming&&Object.keys(enemyInitial||{}).length>0&&<details><summary>{t("Attacking force","Нападателна армия")}</summary>
+        <TroopRoster title={t("Attacking army","Нападаща армия")} initial={enemyInitial} survivors={enemyRemaining} losses={diff(enemyInitial,enemyRemaining)} />
+      </details>}
       {m.result.recalled&&<p>{t("No battle took place; the attacking army returned unchanged.","Битка не е имало; нападателната армия се е върнала непокътната.")}</p>}
-      {!m.incoming&&!m.result.recalled&&m.result.defenderSurvivors&&army(t("Enemy surviving defenders","Оцелели защитници на противника"),m.result.defenderSurvivors)}
+      {!m.incoming&&!m.result.recalled&&m.result.defenderSurvivors&&<TroopRoster title={t("Enemy surviving defenders","Оцелели защитници на противника")} survivors={m.result.defenderSurvivors} />}
       {m.result.error&&<p>{localLabel(m.result.error)}</p>}
-      <BattleArmySummary result={m.result} />
+      <BattleArmySummary result={m.result} showSurvivors={false} />
     <DesertionReport report={m.result.report} recorded={!!m.result.traceVersion} />
       <div className="battle-report-actions">
         {!m.result.recalled&&!m.result.shielded&&<FullBattleReport result={m.result} />}
@@ -166,7 +168,8 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     {m.result.alienDefense&&<BattleArmySummary result={m.result} />}
     <DesertionReport report={m.result.report} recorded={!!m.result.traceVersion} unitNames={m.result.alienDefense?.unitNames} />
     <div className="battle-report-actions"><FullBattleReport result={m.result} />{shareControls("alien",m.id)}</div>
-    {army(t("Starting army","Начална армия"),m.units)}{army(t("Losses","Загуби"),diff(m.units,m.result.survivors||{}))}{army(t("Survivors","Оцелели"),m.result.survivors||{})}
+    <TroopRoster title={t("Attacking army","Нападаща армия")} initial={m.units??null} survivors={m.result.survivors??null}
+      losses={diff(m.units,m.result.survivors)} />
   </article>;
   };
   const mothershipReport=report=><article key={"mothership-"+report.id} style={card}>
