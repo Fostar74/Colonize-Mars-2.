@@ -1,20 +1,18 @@
 import React,{useState} from "react";
 import {useLanguage} from "../language";
 import {units,cellsPerRow} from "./formations";
-import {categories} from "./unitEconomy";
+import UnitArtwork from "./UnitArtwork";
 import {armyPopulation} from "./unitProfiles";
 import {adjustUnit,armySize,campaignCargo,proportionalArmy} from "./campaignArmy";
 import "./CampaignArmy.css";
 
-const categoryArt={Ground:"🪖",Ranged:"🎯",Mobile:"🚙","Heavy Systems":"🤖",Elite:"⚔️"};
-const unitArt=Object.fromEntries(Object.entries(categories).flatMap(([category,names])=>names.map(unit=>[unit,categoryArt[category]])));
 const fmt=(value,locale)=>Number(value||0).toLocaleString(locale);
 
 export function CampaignUnits({army,available,onSelect,selectedUnit}) {
   const {t,label,locale}=useLanguage();
   return <div className="campaign-units" aria-label={t("Army units","Военни единици")} tabIndex={0}>
     {units.filter(unit=>available||army[unit]>0).map(unit=>{
-      const contents=<><span className="campaign-unit-art" aria-hidden="true">{unitArt[unit]}</span>
+      const contents=<><UnitArtwork unit={unit}/>
         <strong>{label(unit)}</strong>
         {available&&<span>{t("Available","Налични")} {fmt(available[unit],locale)}</span>}
         <span>{available?t("Selected","Избрани"):t("Count","Брой")} <b>{fmt(army[unit],locale)}</b></span></>;
@@ -40,7 +38,7 @@ export function CampaignFormation({formation}) {
       {[4,3,2,1].map(row=><React.Fragment key={row}>
         <strong>{t("Row","Ред")} {row}</strong>
         {cells[row-1].map((groups,column)=><div key={column}>
-          {groups.map((group,index)=><span key={index}>{unitArt[group.unit]} {label(group.unit)} <b>× {fmt(group.count,locale)}</b></span>)}
+          {groups.map((group,index)=><span key={index}><UnitArtwork unit={group.unit} size={24} inline/>{label(group.unit)} <b>× {fmt(group.count,locale)}</b></span>)}
         </div>)}
       </React.Fragment>)}
     </div>

@@ -1,3 +1,4 @@
+import UnitArtwork from "../shared/UnitArtwork";
 import {structureTypes} from "./EarthBase";
 import { useLanguage } from "../language";
 // Final StructurePanel.jsx with internal tab buttons restored
@@ -332,7 +333,7 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
 
           return (
             <div key={unit} ref={questTarget?.unit === unit ? questDestination : null} className="unit-card" style={{filter:unlocked?"none":"grayscale(1)",opacity:unlocked?1:0.62,border:unlocked?"1px solid #40a7b9":"1px solid #777",transition:"filter .25s, opacity .25s, border-color .25s"}}>
-              <div aria-hidden="true" style={{fontSize:36,filter:unlocked?"none":"grayscale(1)",marginBottom:4}}>{unitTab==="Ground"?"🪖":unitTab==="Ranged"?"🎯":unitTab==="Mobile"?"🚙":unitTab==="Heavy Systems"?"🤖":"⚔️"}</div>
+              <UnitArtwork unit={unit} size={72}/>
               <h4>{localLabel(unit)}{unit==="Rover Scout"&&<span style={{display:"inline-block",marginLeft:8,padding:"3px 8px",borderRadius:6,background:"#205c78",color:"#fff",fontSize:12}}>🔎 {t("Espionage unit","Разузнавач · за шпионаж")}</span>}</h4>
               <p style={{margin:"6px 0",fontWeight:700,color:"#aee8ff"}}>👥 {t("Population per unit:","Популация за 1 войник:")} {Number(profileFor(unit)?.population??1)}</p>
               {qty>0&&<p style={{margin:"4px 0",color:"#c8d8e5"}}>{t("Population for selected quantity:","Популация за избраното количество:")} {(qty*Number(profileFor(unit)?.population??1)).toLocaleString(locale)}</p>}
