@@ -1,5 +1,5 @@
 import UnitArtwork from "../shared/UnitArtwork";
-import {structureTypes} from "./EarthBase";
+import {buildingArtwork, structureTypes} from "./EarthBase";
 import { useLanguage } from "../language";
 // Final StructurePanel.jsx with internal tab buttons restored
 import React, { useState, useEffect, useRef } from "react";
@@ -187,7 +187,6 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
     focusedQuest.current = questTarget;
   }, [questTarget, questSection, activeTab, expandedSections, unitTab, questUnitCategory]);
 
-  const buildingImages = { "Gold Synthesizer": goldIcon, "Iron Driller": ironIcon, "Solar Array": solarIcon, "Water Extractor": waterIcon };
   const renderStructures = () => (
     <>
       <h2 style={{ textAlign: "center" }}>{t("Structures","Сгради")}</h2>
@@ -257,8 +256,8 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
                 return prerequisiteLevel >= minimum;
               });
               const wallStats = name === "Defense Grid" ? defenseGridLevels[level] : null;
-              return <div key={name} ref={questTarget?.building === name ? questDestination : null} className="building" style={{padding:14}}>
-                {buildingImages[name] && <img src={buildingImages[name]} alt="" style={{width:44,height:44,objectFit:"contain"}} />}
+              return <div key={name} ref={questTarget?.building === name ? questDestination : null} className="building building-card">
+                <img className="building-card-art" src={buildingArtwork[name]} alt="" width={112} height={88} loading="lazy" decoding="async" />
                 <h4 style={{margin:"6px 0"}}>{localLabel(name)}</h4>
                 <div>{t("Level","Ниво")} {level} / {maxLevel}</div>
                 {wallStats && <p>{t("Attack","Атака")}: {wallStats.attack} · {t("Health","Живот")}: {wallStats.health}</p>}
