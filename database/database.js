@@ -2385,7 +2385,7 @@ class DatabaseManager {
       ...military,...protocols,protocolTrace:protocols,allHealth:protocols.allHealth+allHealth,
       unitEffects:gear.unitEffects,enemyDebuffs:gear.enemyDebuffs,
     },{
-      trace:true,alienBaseDefense:true,defenderFormation:alienBaseCombat.defenseFormation(defense.army),
+      trace:true,trackCasualties:true,alienBaseDefense:true,defenderFormation:alienBaseCombat.defenseFormation(defense.army),
       defenderBonuses:{
         ...defenderProtocols,protocolTrace:defenderProtocols,unitUpgrades:alien.unitUpgrades,
         unitEffects:alien.gear.unitEffects,enemyDebuffs:alien.gear.enemyDebuffs,
@@ -3918,7 +3918,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const highestDefeated=row?.highest_defeated||0;
     const nextLevel=Math.min(20,highestDefeated+1);
     const today=new Date().toISOString().slice(0,10);
-    const used=db.prepare("SELECT COUNT(*) AS n FROM alien_missions WHERE user_id=? AND launched_at>=? AND launched_at<?").get(userId,Date.parse(today+"T00:00:00Z"),Date.parse(today+"T00:00:00Z")+86400000).n;
+    const used=db.prepare("SELECT COUNT(*) AS n FROM alien_missions WHERE user_id=? AND launched_at>=? AND launched_at<? AND json_extract(result,'$.reversal') IS NULL").get(userId,Date.parse(today+"T00:00:00Z"),Date.parse(today+"T00:00:00Z")+86400000).n;
     let equipmentState=this.getUserEquipment(userId);
     const recentMissionIds=reportHistory?new Set(db.prepare("SELECT id FROM alien_missions WHERE user_id=? ORDER BY id DESC LIMIT 15").pluck().all(userId)):null;
     const missions=db.prepare("SELECT id,level,launched_at,arrives_at,resolved_at,returns_at,returned_at,result,army FROM alien_missions WHERE user_id=@userId AND (@history OR returned_at IS NULL OR id IN (SELECT id FROM alien_missions WHERE user_id=@userId ORDER BY id DESC LIMIT 15)) ORDER BY id DESC").all({userId,history:Number(reportHistory)}).map(({army,result,...m})=>{
@@ -4244,7 +4244,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
           if(saved>0)wounded[unit]=saved;
         }
         result.wounded=wounded;
-        result.xpEarned=0;
+        result.xpEarned=result.victory?0:awardHuman(db,userId,xpForKills(result.creditedKills?.attacker));
         if(Object.keys(wounded).length)this.recordHospitalWounds(userId,"alien-base",mission.id,wounded,"waiting",null,mission.arrives_at);
         if(result.victory){
           // Alien Base equipment is awarded only for a victory.
