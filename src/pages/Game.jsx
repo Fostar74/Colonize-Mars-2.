@@ -1,3 +1,4 @@
+import LabyrinthCrystals from "../shared/LabyrinthCrystals";
 import {IncomingAttackTiming,incomingAttacker} from "../shared/IncomingAttacks";
 import OrangeEmpireRules from "../shared/OrangeEmpireRules";
 import EventCountdown from "../shared/EventCountdown";
@@ -512,7 +513,7 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
           <strong>🛡️ {t("Stage","Ниво")} {labyrinth.stage} / 30 · {t("Chamber","Зала")} {labyrinth.chamber} / 10</strong>
           <strong>⚔️ {t("Daily battles","Дневни битки")}: {labyrinth.missionsToday} / {labyrinth.missionsPerDay} · {t("Extra battles","Допълнителни битки")}: {labyrinth.bonusBattles||0}</strong>
           <span>💚 {t("Green crystals","Зелени кристали")}: {labyrinth.crystals?.green||0}</span>
-          <span>💛 {labyrinth.crystals?.yellow||0} · 💙 {labyrinth.crystals?.blue||0} · 🧡 {labyrinth.crystals?.orange||0} · 💜 {labyrinth.crystals?.purple||0}</span>
+          <LabyrinthCrystals balances={labyrinth.crystals} />
         </div>
         <div style={{display:"flex",gap:5,marginBottom:14}}>
           {Array.from({length:10},(_,i)=><div key={i} title={String(i+1)} style={{flex:1,textAlign:"center",borderRadius:5,padding:"7px 0",fontSize:12,fontWeight:700,background:i+1<labyrinth.chamber?"#286b59":i+1===labyrinth.chamber?"#7952a8":"#262334",border:"1px solid #5e5275"}}>{i+1}</div>)}

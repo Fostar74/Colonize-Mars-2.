@@ -223,8 +223,8 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
             {section === "Order" && <div className="building" style={{padding:14}}>
               <h4 style={{margin:"6px 0"}}>{t("Information", "Информация")}</h4>
               <p>{t(
-                "The Order is one of the most important buildings in the game. Level 1 unlocks training for both special units.",
-                "Орденът е една от най-важните сгради в играта. На ниво 1 се отключва обучението на двете специални единици."
+                "Order level 1 unlocks AI General training. Level 3 unlocks Gene Warrior training.",
+                "Орденът отключва обучението на Генерал с ИИ на ниво 1 и на Генетичен воин на ниво 3."
               )}</p>
               <ul>
                 <li><strong>{localLabel("AI General")}</strong> · {t(

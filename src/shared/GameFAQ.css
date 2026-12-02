@@ -1,0 +1,9 @@
+.game-faq details {
+  margin-block: .6rem;
+  padding: .75rem;
+  border: 1px solid #54758a;
+  border-radius: .6rem;
+  background: #172432;
+}
+.game-faq summary { cursor: pointer; font-weight: 700; }
+.game-faq summary::marker { color: #74edff; }
