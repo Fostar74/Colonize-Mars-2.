@@ -13,7 +13,7 @@ const migrateAllianceMines = require("./allianceMineSchema");
 const {hour, constructionTarget, constructionApUnit, firstTime, gatheringStart, cargoFullAt, settleWork} = require("./allianceMineWork");
 const marketProducts = require("../src/shared/allianceMarket");
 const {boostedDuration} = require("./marketBoosts");
-const {labyrinthMonster,createBattle,updateFormerBoss,strike} = require("./labyrinthCombat");
+const {labyrinthMonster,createBattle,updateFormerBoss,strike,strikeAutomatically} = require("./labyrinthCombat");
 const {replenishMissingMines} = require("./externalMines");
 const {placedMapObjects}=require("./mapObjects");
 const {calculateCargoCapacity,calculateLoot,resourceNames,unprotectedResources} = require("./pvpLoot");
@@ -3830,7 +3830,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
         // Persist unfinished fights between requests. This is a work budget,
         // independent of the round number and the outcome of the fight.
         for(let step=0;step<64;step++){
-          outcome=strike(active);
+          outcome=strikeAutomatically(active);
           if(outcome.error||outcome.victory||outcome.defeat)break;
         }
       }else outcome=strike(active,action==="strike"?"attack":action);

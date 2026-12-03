@@ -138,4 +138,11 @@ function strike(active,action="attack"){
   if(action!=="attack")return {error:"Special abilities require a new battle."};
   return active.combatVersion===2?strikeV2(active):strikeV1(active);
 }
-module.exports={attackMultipliers,COMBAT_VERSION,BALANCE,knightHealSoftCapRatio,labyrinthMonster,createBattle,updateFormerBoss,counterattackPower,strike,strikeV1,strikeV2,strikeV3};
+function strikeAutomatically(active){
+  if(active.combatVersion===3){
+    if(active.round===0&&!active.criticalUsed)return strike(active,"critical");
+    if(!active.regenUsed&&active.knightHp>0&&active.knightHp*5<active.knight.maxHp)return strike(active,"regen");
+  }
+  return strike(active);
+}
+module.exports={attackMultipliers,COMBAT_VERSION,BALANCE,knightHealSoftCapRatio,labyrinthMonster,createBattle,updateFormerBoss,counterattackPower,strike,strikeAutomatically,strikeV1,strikeV2,strikeV3};
