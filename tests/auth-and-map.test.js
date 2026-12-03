@@ -96,6 +96,29 @@ test("logins repair missing records, preserve progress, and survive a restart",a
     assert.deepEqual(await request(crystalsPath,{token:session.token}),{crystals:{yellow:4,blue:3,orange:2,purple:1}});
     assert.equal(db.prepare("SELECT mission_day FROM labyrinth_players WHERE user_id=?").get(userId).mission_day,"fixture");
     db.prepare("DELETE FROM labyrinth_players WHERE user_id=?").run(userId);
+    const simulator="/battle-simulator/simulate";
+    const progressSnapshot=db.prepare("SELECT * FROM game_progress WHERE user_id=?").get(userId);
+    db.prepare("UPDATE game_progress SET structures=? WHERE user_id=?").run(
+      JSON.stringify({...JSON.parse(progressSnapshot.structures),"Combat Simulator":1}),userId);
+    db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run('{"Explorer Trooper":10}',userId);
+    const tables=["game_progress","game_runtime","player_talents","user_equipment"];
+    const snapshot=()=>tables.map(table=>db.prepare("SELECT * FROM "+table+" WHERE user_id=?").get(userId));
+    const beforeSimulation=snapshot();
+    const simulate=(army,mode,status=200)=>request(simulator,{token:session.token,body:{
+      userId,level:1,army,mode,formation:Object.entries(army).map(([unit,count])=>({unit,count,row:1,column:0})),
+    }},status);
+    assert.ok((await simulate({"Explorer Trooper":10})).result);
+    await simulate({"Railgunner":22},"current",400);
+    assert.ok((await simulate({"Railgunner":22},"custom")).result);
+    assert.ok((await simulate({"Explorer Trooper":11},"custom")).result);
+    await simulate({"Mech Walker":50000},"custom",400);
+    await simulate({"Railgunner":1.5},"custom",400);
+    await simulate({"Railgunner":-1},"custom",400);
+    await simulate({"toString":1},"custom",400);
+    await simulate({"Explorer Trooper":1},"other",400);
+    assert.deepEqual(snapshot(),beforeSimulation);
+    db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run("{}",userId);
+    db.prepare("UPDATE game_progress SET structures=? WHERE user_id=?").run(progressSnapshot.structures,userId);
     await stop();
     await start();
     const path="/get-progress/"+userId;

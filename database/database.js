@@ -4124,38 +4124,52 @@ Rewards are distributed per participating player, not once per alliance. / На�
     })();
   }
 
-  simulateAlienBattle(userId,level,selectedArmy,formation) {
+  simulateAlienBattle(userId,level,selectedArmy,formation,mode="current") {
+    if(!["current","custom"].includes(mode))return {error:"Invalid simulation mode."};
     if(!Number.isInteger(level)||level<1||level>20)return {error:"Choose an alien base level between 1 and 20."};
     if(!selectedArmy||typeof selectedArmy!=="object"||Array.isArray(selectedArmy))return {error:"Choose troops for the simulation."};
     return db.transaction(()=>{
-      const current=this.syncGame(userId);
-      if(!current)return {error:"Player not found."};
-      if(Number(current.structures["Combat Simulator"]||0)<1)return {error:"Build the Combat Simulator to level 1 first."};
-      const {playerTypes}=require("../shared/combatEngine");
-      const selected={};
-      let total=0;
-      for(const [unit,count] of Object.entries(selectedArmy)){
-        if(!playerTypes[unit]||!Number.isSafeInteger(count)||count<0||count>Number(current.army[unit]||0))return {error:"Invalid troop selection."};
-        if(count>0){selected[unit]=count;total+=count;}
+      // Read a synchronized snapshot while discarding all gameplay writes made to obtain it.
+      db.exec("SAVEPOINT simulation_snapshot");
+      let computed;
+      try {
+        computed=(()=>{
+          const current=this.syncGame(userId,Date.now(),{settlePlayerScouts:false});
+          if(!current)return {error:"Player not found."};
+          if(Number(current.structures["Combat Simulator"]||0)<1)return {error:"Build the Combat Simulator to level 1 first."};
+          const {playerTypes}=require("../shared/combatEngine");
+          const selected={};
+          let total=0;
+          for(const [unit,count] of Object.entries(selectedArmy)){
+            if(!Object.hasOwn(playerTypes,unit)||!Number.isSafeInteger(count)||count<0||count>marchLimit||(mode==="current"&&count>Number(current.army[unit]||0)))return {error:"Invalid troop selection."};
+            if(count>0){selected[unit]=count;total+=count;}
+          }
+          if(!total)return {error:"Select at least one unit."};
+          if(mode==="custom"&&armyPopulation(selected)>marchLimit)return {error:"A simulation can include at most 50,000 population."};
+          if(total>marchLimit)return {error:"A simulation can include at most 50,000 troops."};
+          if(!Array.isArray(formation)||!formation.length||formation.length>100)return {error:"Choose a formation."};
+          const tally={};
+          for(const group of formation){
+            if(!group||!Object.hasOwn(playerTypes,group.unit)||!Number.isSafeInteger(group.count)||group.count<1||group.count>(selected[group.unit]||0)||!Number.isInteger(group.row)||group.row<1||group.row>4)return {error:"Invalid formation."};
+            tally[group.unit]=(tally[group.unit]||0)+group.count;
+          }
+          if(Object.keys({...selected,...tally}).some(unit=>(selected[unit]||0)!==(tally[unit]||0)))return {error:"Formation does not match the selected troops."};
+          const activeBuffs=db.prepare("SELECT kind FROM alliance_market_buffs WHERE user_id=? AND expires_at>?").all(userId,Date.now());
+          const alliance=current.allianceBonuses||{};
+          const equipped=this.getUserEquipment(userId)?.equippedItems||{};
+          const result=this.fightAlienBase(userId,level,selected,formation,equipped,{
+            allHealth:(alliance.health||0)+(activeBuffs.some(buff=>buff.kind==="health")?10:0),
+            allAttack:(alliance.attack||0)+(activeBuffs.some(buff=>buff.kind==="attack")?10:0),
+            unitUpgrades:current.unitUpgrades,
+            unitResearch:Object.fromEntries(Object.keys(selected).map(unit=>[unit,alliance.units?.[unit]||{}])),
+          });
+          return {selected,result};
+        })();
+      } finally {
+        db.exec("ROLLBACK TO simulation_snapshot; RELEASE simulation_snapshot");
       }
-      if(!total)return {error:"Select at least one unit."};
-      if(total>marchLimit)return {error:"A simulation can include at most 50,000 troops."};
-      if(!Array.isArray(formation)||!formation.length)return {error:"Choose a formation."};
-      const tally={};
-      for(const group of formation){
-        if(!group||!playerTypes[group.unit]||!Number.isSafeInteger(group.count)||group.count<1||!Number.isInteger(group.row)||group.row<1||group.row>4)return {error:"Invalid formation."};
-        tally[group.unit]=(tally[group.unit]||0)+group.count;
-      }
-      if(Object.keys({...selected,...tally}).some(unit=>(selected[unit]||0)!==(tally[unit]||0)))return {error:"Formation does not match the selected troops."};
-      const activeBuffs=db.prepare("SELECT kind FROM alliance_market_buffs WHERE user_id=? AND expires_at>?").all(userId,Date.now());
-      const alliance=current.allianceBonuses||{};
-      const equipped=this.getUserEquipment(userId)?.equippedItems||{};
-      const result=this.fightAlienBase(userId,level,selected,formation,equipped,{
-        allHealth:(alliance.health||0)+(activeBuffs.some(buff=>buff.kind==="health")?10:0),
-        allAttack:(alliance.attack||0)+(activeBuffs.some(buff=>buff.kind==="attack")?10:0),
-        unitUpgrades:current.unitUpgrades,
-        unitResearch:Object.fromEntries(Object.keys(selected).map(unit=>[unit,alliance.units?.[unit]||{}])),
-      });
+      if(computed.error)return computed;
+      const {selected,result}=computed;
       const simulatedAt=Date.now();
       const insert=db.prepare("INSERT INTO battle_simulations(user_id,level,army,formation,simulated_at,result) VALUES (?,?,?,?,?,?)")
         .run(userId,level,JSON.stringify(selected),JSON.stringify(formation),simulatedAt,JSON.stringify(result));

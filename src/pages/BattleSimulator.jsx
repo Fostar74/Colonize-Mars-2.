@@ -1,3 +1,7 @@
+import FormationBoard from "../shared/FormationBoard";
+import UnitArtwork from "../shared/UnitArtwork";
+import {unitPopulation} from "../shared/campaignArmy";
+import {armyPopulation} from "../shared/unitProfiles";
 import AlienDefenseDetails from "../shared/AlienDefenseDetails";
 import BattleArmySummary from "../shared/BattleArmySummary";
 import BattleKnights from "../shared/BattleKnights";
@@ -20,7 +24,13 @@ export default function BattleSimulator(){
   const [structures,setStructures]=useState({});
   const [campaign,setCampaign]=useState(null);
   const [level,setLevel]=useState(1);
-  const [selected,setSelected]=useState({});
+  const [mode,setMode]=useState("current");
+  const [currentArmy,setCurrentArmy]=useState({});
+  const [customArmy,setCustomArmy]=useState({});
+  const [customRows,setCustomRows]=useState(null);
+  const custom=mode==="custom";
+  const selected=custom?customArmy:currentArmy;
+  const setSelected=custom?setCustomArmy:setCurrentArmy;
   const [formationSlot,setFormationSlot]=useState("default");
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
@@ -50,8 +60,10 @@ export default function BattleSimulator(){
 
   const saved=campaign?.formations?.attackPresets||campaign?.formations?.presets||{};
   const names=campaign?.formations?.attackNames||campaign?.formations?.names||{};
-  const rows=normalizeFormation(saved[formationSlot]||defaultFormation());
-  const total=Object.values(selected).reduce((sum,count)=>sum+(Number(count)||0),0);
+  const preset=normalizeFormation(saved[formationSlot]||defaultFormation());
+  const rows=custom&&customRows?customRows:preset;
+  const selectionSize=custom?armyPopulation:army=>Object.values(army).reduce((sum,count)=>sum+count,0);
+  const total=selectionSize(selected);
   const garrison=campaign?.garrisons?.[level]||{};
   const defense=campaign?.alienDefenses?.[level];
   const previewBoard=[4,3,2,1].map(row=>({
@@ -63,11 +75,14 @@ export default function BattleSimulator(){
   }));
 
   const setQuantity=(unit,value)=>{
-    const max=Number(army[unit]||0);
+    const cost=custom?unitPopulation(unit):1;
+    const max=custom?marchLimit:Number(army[unit]||0);
+    const count=Number(value);
+    if(!Number.isSafeInteger(count)||count<0)return;
     setSelected(previous=>{
-      const currentTotal=Object.values(previous).reduce((sum,count)=>sum+(Number(count)||0),0);
-      const allowed=Math.max(0,marchLimit-currentTotal+(Number(previous[unit])||0));
-      return {...previous,[unit]:Math.max(0,Math.min(max,allowed,Math.floor(Number(value)||0)))};
+      const currentTotal=selectionSize(previous);
+      const allowed=Math.max(0,Math.floor((marchLimit-currentTotal)/cost)+(previous[unit]||0));
+      return {...previous,[unit]:Math.min(max,allowed,count)};
     });
   };
   const selectUpToLimit=()=>{
@@ -80,21 +95,26 @@ export default function BattleSimulator(){
     setBusy(true);setNotice("");setResult(null);
     try{
       const formation=units.filter(unit=>Number(selected[unit]||0)>0).map(unit=>({unit,count:Number(selected[unit]),row:rows[unit]||1,column:rows.columns[unit]}));
-      const response=await fetch(api+"/battle-simulator/simulate",{method:"POST",headers:headers(),body:JSON.stringify({userId,level:Number(level),army:selected,formation})});
+      const response=await fetch(api+"/battle-simulator/simulate",{method:"POST",headers:headers(),body:JSON.stringify({userId,level:Number(level),army:selected,formation,mode})});
       const data=await response.json();
       if(!response.ok)throw Error(data.message||"Simulation failed.");
       setResult(data.result);
       setSimulationInfo(data);
-      window.dispatchEvent(new Event("game-progress-updated"));
     }catch(error){setNotice(error.message);}
     finally{setBusy(false);}
   };
 
   return <div style={{color:"#edf6ff",padding:12}}>
     <h2 style={{marginTop:0}}>{t("Tactical Battle Simulator","Тактически боен симулатор")}</h2>
-    <p>{t("Choose an alien base, troops and a saved attack formation. Simulations never consume troops or grant battle rewards.","Избери извънземна база, войници и запазена атакуваща формация. Симулацията не отнема войници и не дава бойни награди.")}</p>
+    <p>{t("Choose an alien base and use your current army or create a custom test army. Simulations never consume troops or grant battle rewards.","Избери извънземна база и използвай текущата си армия или създай тестова. Симулацията не отнема войници и не дава бойни награди.")}</p>
     {notice&&<p role="alert" style={{color:"#ffbd9b"}}>{label(notice)}</p>}
     {!campaign?<p>{t("Loading simulator...","Зареждане на симулатора…")}</p>:<>
+      <label>{t("Army mode","Режим на армията")}{" "}
+        <select value={mode} disabled={busy} onChange={event=>{setMode(event.target.value);setResult(null);setSimulationInfo(null);setNotice("");}}>
+          <option value="current">{t("Current army","Текуща армия")}</option>
+          <option value="custom">{t("Custom test army","Тестова армия")}</option>
+        </select>
+      </label>
       <div style={{display:"flex",gap:12,flexWrap:"wrap",alignItems:"center",margin:"12px 0"}}>
         <label>{t("Alien base level","Ниво на извънземната база")}{" "}
           <select value={level} onChange={event=>{setLevel(Number(event.target.value));setResult(null);}}>
@@ -102,7 +122,7 @@ export default function BattleSimulator(){
           </select>
         </label>
         <label>{t("Attack formation","Формация за атака")}{" "}
-          <select value={formationSlot} onChange={event=>setFormationSlot(event.target.value)}>
+          <select value={formationSlot} onChange={event=>{setFormationSlot(event.target.value);setCustomRows(null);}}>
             <option value="default">{t("Default attack","Стандартна атака")}</option>
             {Object.keys(saved).map(slot=><option key={slot} value={slot}>{names[slot]||t("Attack formation","Формация за атака")+" "+slot}</option>)}
           </select>
@@ -120,19 +140,25 @@ export default function BattleSimulator(){
           <BattleKnights knights={{defender:defense.knight}} alienUnitNames={defense.unitNames} />
         </details>}
       </section>
-      <p>{t("Selected troops:","Избрани войници:")} {total.toLocaleString(locale)} / {marchLimit.toLocaleString(locale)}</p>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(185px,1fr))",gap:8}}>
-        {units.filter(unit=>Number(army[unit]||0)>0).map(unit=><label key={unit} style={{display:"grid",gap:5,padding:9,background:"#20384d",border:"1px solid #46637a",borderRadius:6}}>
+      <p>{custom?t("Selected population:","Избрана популация:"):t("Selected troops:","Избрани войници:")} {total.toLocaleString(locale)} / {marchLimit.toLocaleString(locale)}</p>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(185px,100%),1fr))",gap:8}}>
+        {units.filter(unit=>custom||Number(army[unit]||0)>0).map(unit=><label key={unit} style={{display:"grid",gap:5,padding:9,background:"#20384d",border:"1px solid #46637a",borderRadius:6}}>
+          <UnitArtwork unit={unit} size={52} />
           <strong>{label(unit)}</strong>
-          <small>{t("Available:","Налични:")} {Number(army[unit]).toLocaleString(locale)}</small>
-          <input type="number" min="0" max={Number(army[unit])} value={selected[unit]||0} disabled={busy}
+          {custom?<small>{t("Population per unit","Популация на единица")} · {unitPopulation(unit)}</small>:
+            <small>{t("Available:","Налични:")} {Number(army[unit]).toLocaleString(locale)}</small>}
+          <input type="number" min="0" step="1" max={custom?Math.floor(marchLimit/unitPopulation(unit)):Number(army[unit])} value={selected[unit]||0} disabled={busy}
             onChange={event=>setQuantity(unit,event.target.value)}/>
         </label>)}
       </div>
       <div style={{display:"flex",gap:8,flexWrap:"wrap",margin:"12px 0"}}>
-        <button type="button" disabled={busy} onClick={selectUpToLimit}>{t("Select up to 50,000","Избери до 50 000")}</button>
+        {!custom&&<button type="button" disabled={busy} onClick={selectUpToLimit}>{t("Select up to 50,000","Избери до 50 000")}</button>}
         <button type="button" disabled={busy} onClick={()=>setSelected({})}>{t("Clear","Изчисти")}</button>
       </div>
+      {custom&&<details>
+        <summary>{t("Arrange test formation","Подреди тестовата формация")}</summary>
+        <FormationBoard key={formationSlot} rows={rows} setRows={update=>setCustomRows(previous=>update(previous||preset))} />
+      </details>}
       <h3>{t("Formation preview · Row 4 is the rear","Преглед на формацията · ред 4 е най-отзад")}</h3>
       <div style={{overflowX:"auto"}}><div style={{minWidth:620,display:"grid",gridTemplateColumns:"52px repeat(7,minmax(0,1fr))",gap:5}}>
         {previewBoard.map(({row,units:rowUnits})=><React.Fragment key={row}><strong style={{alignSelf:"center",textAlign:"center"}}>{row}<br/>{t("ROW","РЕД")}</strong>
