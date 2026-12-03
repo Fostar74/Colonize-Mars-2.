@@ -72,7 +72,7 @@ function resolve(db,game,event,attack,participant,random) {
   }:null;
   const battle={
     level,wave:participant.waves+1,at,defeats,victory,base:{name:owners.get(attack.user_id).name,x:current?.castle.x,y:current?.castle.y},
-    rounds:result.rounds,report:result.report,traceVersion:result.traceVersion,
+    rounds:result.rounds,report:result.report,traceVersion:result.traceVersion,survivors:result.survivors,
     knights:{attacker:false,defender:owners.get(attack.user_id).knight},
     owners:[...owners.values()],attackingArmy:aliens,defenseGrid,enemyUnits,alienCasualties,alliancePoints,troopsWounded,troopsLost:troopsWounded,
     remaining:total(result.defenderSurvivors)+Object.values(result.contingentSurvivors).reduce((sum,army)=>sum+total(army),0),

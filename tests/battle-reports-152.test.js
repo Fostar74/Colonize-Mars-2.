@@ -70,6 +70,35 @@ test("completed alien reports can be shared, and attachments use the recorded sn
     assert.match(game.previewReportShare(owner,"gathering",Number(gathering.lastInsertRowid),"en").text,/Gold × 250/);
     assert.equal(game.previewReportShare(recipient,"gathering",Number(gathering.lastInsertRowid),"en"),null);
 
+    sql.prepare("UPDATE player_messages SET sent_at=0 WHERE sender_id=?").run(owner);
+    const alliance=Number(sql.prepare("INSERT INTO alliances(name,leader_id) VALUES ('Reports',?)").run(owner).lastInsertRowid);
+    sql.prepare("INSERT INTO alliance_members(user_id,alliance_id,role) VALUES (?,?,'Leader'),(?,?,'Member')").run(owner,alliance,recipient,alliance);
+    assert.ok(game.sendReportSnapshot(owner,"alien",mission.missionId,"alliance",null,"en",alliance).success);
+    const forwarded=game.listMessages(recipient,"alliance").messages[0];
+    assert.equal(forwarded.hasBattleReport,1);
+    assert.ok(forwarded.body.split("\n").length<=4);
+    const insertReport=sql.prepare("INSERT INTO alien_missions(user_id,level,army,launched_at,arrives_at,resolved_at,result) VALUES (?,1,'{}',0,0,?,'{}')");
+    for(let i=0;i<101;i++)insertReport.run(owner,Date.now()+60000+i);
+    const personalKeys=game.getReportInboxKeys(owner);
+    assert.equal(personalKeys.length,100);
+    assert.ok(!personalKeys.includes("alien:"+mission.missionId));
+    assert.equal(game.getSharedBattleReport(outsider,forwarded.id),null);
+    const visual=game.getSharedBattleReport(recipient,forwarded.id).battle;
+    assert.deepEqual(visual.result.knights,stored.knights);
+    assert.deepEqual(visual.result.report,stored.report);
+    sql.prepare("INSERT INTO alliance_members(user_id,alliance_id,role) VALUES (?,?,'Member')").run(outsider,alliance);
+    assert.equal(game.getSharedBattleReport(outsider,forwarded.id),null);
+    sql.prepare("UPDATE player_messages SET sent_at=0 WHERE sender_id=?").run(owner);
+
+    const now=Date.now();
+    const marchId=Number(sql.prepare(`INSERT INTO player_missions
+      (attacker_id,defender_id,army,launched_at,arrives_at,returns_at) VALUES (?,?,?,?,?,?)`)
+      .run(owner,recipient,JSON.stringify({units:{"Explorer Trooper":1},target:{x:2,y:2}}),now,now+60000,now+120000).lastInsertRowid);
+    const inbound=game.getIncomingPlayerBattles(recipient,now).find(attack=>attack.id===marchId);
+    assert.equal(inbound.population,1);
+    assert.equal(Object.hasOwn(inbound,"dispatched_army"),false);
+    assert.equal(Object.hasOwn(inbound,"army"),false);
+
     const historical=sql.prepare("INSERT INTO alien_missions(user_id,level,army,launched_at,arrives_at,resolved_at,result) VALUES (?,1,'{}',0,0,0,'{}')").run(owner);
     assert.ok(game.shareBattleReport(owner,"alien",Number(historical.lastInsertRowid),"private","Receiver").success);
     const old=game.listMessages(recipient,"private").messages[0];

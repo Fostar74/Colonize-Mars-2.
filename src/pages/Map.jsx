@@ -1148,7 +1148,7 @@ function Map() {
               <button type="button" onClick={()=>{setMarchHistoryOpen(false);centerMapOn(attack.x,attack.y);}}>
                 {attacker} → {attack.username} · {attack.x}:{attack.y}
               </button>
-              <IncomingAttackTiming arrival={attack.arrives_at} offset={attackClockOffset}/>
+              <IncomingAttackTiming arrival={attack.arrives_at} offset={attackClockOffset} population={attack.population}/>
               {ownBase&&ally&&ally.username!==ownUsername&&attack.attacker!==ownUsername&&!attack.station_id&&!attack.joined&&attack.support_count<3&&
                 <button type="button" onClick={()=>{
                   const target={...ally,type:"castle",...(attack.faction==="orange"?{orangeEmpireAttackId:attack.id}:{playerAttackId:attack.id})};
@@ -1239,6 +1239,7 @@ function Map() {
         {t("GO BACK","НАЗАД")}
       </button>
         </div>
+        {incomingAttacksPanel}
         <div id="map-menu-controls" hidden={!mapMenuOpen}>
         <div>{t("Alien campaign: defeated level","Извънземна кампания: победено ниво")} {campaign.highestDefeated}{t("/20 · Next: level","/20 · Следващо ниво")} {campaign.nextLevel} {t("· Attacks left:","· Оставащи атаки:")} {campaign.remaining??"—"}{t("/20 · Cyber Knight Lv","/20 · Cyber Knight ниво")} {campaign.knightLevel||1}</div>
         <div style={{fontSize:12}}>{t("Instant Alien Base battles · Daily reset: 00:00 UTC","Мигновени битки с извънземните · Нулиране в 00:00 UTC")}</div>
@@ -1269,7 +1270,6 @@ function Map() {
             <DesertionReport report={result.report} />
           </div>)}
         </details>}
-        {incomingAttacksPanel}
         {mapError && <div role="alert">{localLabel(mapError)}</div>}
         <div>{t("Coordinates:","Координати:")} {cursorCoord ? `${cursorCoord.x}:${cursorCoord.y}` : localLabel("Move cursor over map")}</div>
         <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>

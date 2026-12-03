@@ -4,7 +4,8 @@ import React, {useEffect,useState} from "react";
 import {localizedMessageBody} from "../shared/localizedMessages";
 import {useLanguage} from "../language";
 
-const messageCategory=message=>message.messageType==="alliance_broadcast"||message.replyTo?"mass":message.hasBattleReport?"reports":"chat";
+const legacyReport=message=>/^(?:⚔️ +)?(?:Battle report|Alien base report|Orange Empire report|Alien Invasion|Боен доклад|Доклад за извънземна база|Доклад за Orange Empire|Извънземно нашествие) (?:\/|#)/i.test(message.body);
+const messageCategory=message=>message.messageType==="alliance_broadcast"||message.replyTo?"mass":(message.hasBattleReport||legacyReport(message))?"reports":"chat";
 
 export default function AllianceMessages({api,markDisplayed,playerAction,canBroadcast,initialView="chat",seen}) {
   const {t,language,label:localLabel}=useLanguage();
@@ -119,8 +120,14 @@ export default function AllianceMessages({api,markDisplayed,playerAction,canBroa
     {visible.map(message=><article key={message.id} style={{padding:12,margin:"8px 0",borderRadius:14,background:String(message.senderId)===userId?"#174b69":"#20354a",border:"1px solid #385a72",overflowWrap:"anywhere"}}>
       <PlayerAvatar player={{id:message.senderId,avatarId:message.senderAvatarId,avatarVersion:message.senderAvatarVersion}} size={34} />{" "}<strong>{playerAction?playerAction({id:message.senderId,username:message.sender,avatarId:message.senderAvatarId,avatarVersion:message.senderAvatarVersion}):message.sender}</strong>
       {" · "}<time dateTime={new Date(message.sentAt).toISOString()}>{new Date(message.sentAt).toLocaleString(language)}</time>
-      <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",marginTop:8}}>{localizedMessageBody(message.body,message.messageType,language,localLabel)}</div>
-      {!!message.hasBattleReport&&<SharedBattleReport messageId={message.id} api={api}/>}
+      {message.hasBattleReport||legacyReport(message)
+        ? <><p>{localizedMessageBody(message.body,message.messageType,language,localLabel).split("\n").slice(0,3).join(" · ")}</p>
+          {!!message.hasBattleReport&&<SharedBattleReport messageId={message.id} api={api}/>}
+          <details><summary>{t("Original message","Оригинално съобщение")}</summary>
+            <div style={{whiteSpace:"pre-wrap"}}>{localizedMessageBody(message.body,message.messageType,language,localLabel)}</div>
+          </details></>
+        : <div style={{whiteSpace:"pre-wrap",marginTop:8}}>{localizedMessageBody(message.body,message.messageType,language,localLabel)}</div>}
+
     </article>)}
   </section>;
 }

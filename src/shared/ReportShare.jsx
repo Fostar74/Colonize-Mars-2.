@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from "react";
 import {useLanguage} from "../language";
 
-export default function ReportShare({api,userId,type,id}) {
+export default function ReportShare({api,userId,type,id,forward=false}) {
   const {t,label,language}=useLanguage();
   const [open,setOpen]=useState(false);
   const [preview,setPreview]=useState(null);
@@ -68,13 +68,14 @@ export default function ReportShare({api,userId,type,id}) {
     finally{setBusy(false);}
   };
   return <div style={{marginBlock:8,minWidth:0}}>
-    <button type="button" aria-expanded={open} onClick={()=>setOpen(!open)}>{t("Share report","Сподели доклада")}</button>
+    <button type="button" aria-expanded={open} onClick={()=>setOpen(!open)}>{forward?t("Forward","Препрати"):t("Share report","Сподели доклада")}</button>
     {open&&<div style={{display:"grid",gap:8,marginTop:8,minWidth:0}}>
       {notice&&<p role="status">{notice}</p>}
       {!preview&&!notice&&<p>{t("Loading report…","Докладът се зарежда…")}</p>}
       {preview&&<>
-        <textarea aria-label={t("Report preview","Преглед на доклада")} readOnly value={preview.text} rows={9}
-          style={{width:"100%",boxSizing:"border-box",resize:"vertical"}} onFocus={event=>event.currentTarget.select()}/>
+        {forward?<details><summary>{t("Text preview","Текстов преглед")}</summary><textarea aria-label={t("Report preview","Преглед на доклада")} readOnly value={preview.text} rows={9}
+          style={{width:"100%",boxSizing:"border-box",resize:"vertical"}} onFocus={event=>event.currentTarget.select()}/></details>:<textarea aria-label={t("Report preview","Преглед на доклада")} readOnly value={preview.text} rows={9}
+          style={{width:"100%",boxSizing:"border-box",resize:"vertical"}} onFocus={event=>event.currentTarget.select()}/>}
         <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
           <button type="button" onClick={copy}>{t("Copy report","Копирай доклада")}</button>
           {typeof navigator.share==="function"&&<button type="button" onClick={share}>{t("Device share","Сподели чрез устройството")}</button>}

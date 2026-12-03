@@ -31,16 +31,21 @@ const inbox=`WITH reports(kind,id,at,legacy_read) AS (
     SELECT 1 FROM player_notifications n WHERE n.recipient_id=@user AND n.kind='trade_message' AND n.created_at=m.sent_at AND n.read_at IS NULL)
     FROM player_messages m WHERE m.recipient_id=@user AND m.message_type='trade'
   UNION ALL SELECT 'orange',a.id,a.arrives_at,a.arrives_at<(SELECT started_at FROM report_read_version WHERE id=1)
-    FROM orange_empire_attacks a WHERE a.result IS NOT NULL AND (a.player_id=@user OR EXISTS (SELECT 1 FROM orange_empire_support s WHERE s.attack_id=a.id AND s.sender_id=@user) OR (a.station_id IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(a.result,'$.contingentSurvivors') WHERE CAST(key AS INTEGER)=@user)))
+    FROM orange_empire_attacks a WHERE a.result IS NOT NULL AND (a.player_id=@user OR EXISTS (SELECT 1 FROM orange_empire_support s WHERE s.attack_id=a.id AND s.sender_id=@user) OR EXISTS (SELECT 1 FROM json_each(a.result,'$.defenseRewards') WHERE json_extract(value,'$.userId')=@user) OR (a.station_id IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(a.result,'$.contingentSurvivors') WHERE CAST(key AS INTEGER)=@user)))
   UNION ALL SELECT 'invasion',r.id,r.resolved_at,r.resolved_at<(SELECT started_at FROM report_read_version WHERE id=1)
     FROM saturday_invasion_report_viewers v JOIN saturday_invasion_reports r ON r.id=v.report_id WHERE v.user_id=@user
   UNION ALL SELECT 'invasion',a.id,a.resolved_at,a.resolved_at<(SELECT started_at FROM report_read_version WHERE id=1)
     FROM saturday_invasion_attacks a WHERE a.user_id=@user AND a.result IS NOT NULL AND a.resolved_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM saturday_invasion_reports r WHERE r.id=a.id)
-), inbox AS (SELECT DISTINCT kind,id,at,legacy_read,kind||':'||id AS report_key FROM reports)`;
+), inbox AS (SELECT DISTINCT kind,id,at,legacy_read,kind||':'||id AS report_key FROM reports
+  ORDER BY at DESC,id DESC,kind LIMIT 100)`;
 const unread="legacy_read=0 AND NOT EXISTS (SELECT 1 FROM report_reads r WHERE r.user_id=@user AND r.report_key=inbox.report_key)";
 const categories=new Set(["player","alien","mothership","scout","gathering","trade","orange","invasion"]);
 const validCategory=value=>categories.has(value);
 const validKey=key=>typeof key==="string"&&/^(player|alien|mothership|scout|gathering|trade|orange|invasion):[1-9]\d{0,15}$/.test(key);
+function inboxKeys(db,user) {
+  return db.prepare(inbox+" SELECT report_key FROM inbox").pluck().all({user});
+}
+
 function unreadReports(db,user) {
   const unreadKeys=db.prepare(inbox+" SELECT report_key FROM inbox WHERE "+unread).pluck().all({user});
   const economy=unreadKeys.filter(key=>key.startsWith("gathering:")||key.startsWith("trade:")).length;
@@ -66,4 +71,4 @@ function readReports(db,user,{all=false,keys=[],category}={}) {
   }).immediate();
 }
 
-module.exports={initializeReportReads,unreadReports,readReports,validCategory};
+module.exports={initializeReportReads,unreadReports,readReports,validCategory,inboxKeys};

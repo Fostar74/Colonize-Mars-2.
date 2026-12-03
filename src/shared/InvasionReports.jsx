@@ -1,3 +1,4 @@
+import VisualCombatReport from "./VisualCombatReport";
 import TroopRoster from "./TroopRoster";
 import ReportShare from "./ReportShare";
 import React,{useEffect,useState} from "react";
@@ -102,6 +103,7 @@ export default function InvasionReports({api,userId,inline=false,unreadOnly=fals
     setState("loading");
     try {
       const params=new URLSearchParams();
+      if(inline&&!unreadOnly)params.set("inbox","1");
       if(before)params.set("before",before);
       if(unreadOnly)params.set("unread","1");
       const url=api+"/events/invasion-reports/"+encodeURIComponent(userId)+(params.size?"?"+params:"");
@@ -131,7 +133,14 @@ export default function InvasionReports({api,userId,inline=false,unreadOnly=fals
 
     {state==="error"&&<p role="alert">{t("Reports unavailable","Докладите са недостъпни")}</p>}
     {state==="ready"&&!visible.length&&!next&&<p>{unreadOnly?t("No unread reports.","Няма непрочетени доклади."):t("No reports yet","Все още няма доклади")}</p>}
-    {visible.slice((page-1)*5,page*5).map(({id,result,resolvedAt,level})=><div key={id}>{unreadControl?.(id)}<details onToggle={event=>{
+    {visible.slice((page-1)*5,page*5).map(({id,result,resolvedAt,level})=>inline&&!unreadOnly
+      ? <VisualCombatReport key={id} battle={{at:resolvedAt,units:result.attackingArmy,result,defenseVictory:true,
+          attacker:{kind:"alien",name:t("Alien Invasion — Wave","Извънземно нашествие — вълна")+" "+(result.wave??level)},
+          defender:{name:result.base?.name,coordinates:result.base}}}
+          forward={<ReportShare api={api} userId={userId} type="invasion" id={id} forward/>}>
+          <InvasionWaveReport result={result}/>
+        </VisualCombatReport>
+      : <div key={id}>{unreadControl?.(id)}<details onToggle={event=>{
       const open=event.currentTarget.open;
       setOpened(previous=>({...previous,[id]:open}));
     }}>

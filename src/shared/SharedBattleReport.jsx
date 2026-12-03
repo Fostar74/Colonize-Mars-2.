@@ -1,3 +1,4 @@
+import VisualCombatReport from "./VisualCombatReport";
 import BattleArmySummary from "./BattleArmySummary";
 import AlienDefenseDetails from "./AlienDefenseDetails";
 import BattleReportHeader from "./BattleReportHeader";
@@ -24,9 +25,9 @@ export default function SharedBattleReport({messageId,api}) {
     }
   }
   return <details onToggle={load}>
-    <summary>{t("Full report","Пълен доклад")}</summary>
+    <summary>{t("Open battle report","Отвори бойния доклад")}</summary>
     {state?.loading&&<p role="status">{t("Loading report…","Зареждане на доклада…")}</p>}
     {state?.error&&<p role="alert">{t("Report unavailable.","Докладът не е наличен.")}</p>}
-    {state?.result&&<><BattleReportHeader result={state.result} /><AlienDefenseDetails defense={state.result.alienDefense} /><BattleKnights knights={state.result.knights} alienUnitNames={state.result.alienDefense?.unitNames} />{state.result.alienDefense&&<BattleArmySummary result={state.result} />}<BattleReplay result={state.result} /></>}
+    {state?.result?.battle?<VisualCombatReport battle={state.result.battle}/>:state?.result&&<><BattleReportHeader result={state.result} /><AlienDefenseDetails defense={state.result.alienDefense} /><BattleKnights knights={state.result.knights} alienUnitNames={state.result.alienDefense?.unitNames} />{state.result.alienDefense&&<BattleArmySummary result={state.result} />}<BattleReplay result={state.result} /></>}
   </details>;
 }

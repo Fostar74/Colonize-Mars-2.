@@ -520,8 +520,17 @@ router.get("/reports/:userId",requireSession,(req,res)=>{
     const shieldImpacts=playerMissions.filter(mission=>mission.incoming&&mission.resolved_at>=recentSince&&
       mission.result&&!mission.result.shielded&&!mission.result.error).map(mission=>"player:"+mission.id);
     for(const id of db.getRecentInvasionImpacts(userId,recentSince))shieldImpacts.push("invasion:"+id);
-    res.set("Cache-Control","no-store").json({...campaign,serverTime:now,...(reportHistory?{tradeReports:db.listMessages(userId,"trade",-1).messages}:{}),reportUnread:db.getUnreadReports(userId),incomingPlayerBattles:db.getIncomingPlayerBattles(userId),orangeEmpireAttacks:db.getOrangeEmpireCombat(userId).orangeEmpireAttacks||[],mothershipReports:db.getMothershipReports(userId,reportHistory?-1:50),orangeEmpireReports:db.getOrangeEmpireReports(userId),shieldImpacts,
-      unreadIncoming:playerMissions.filter(mission=>mission.incoming&&!mission.result&&!mission.returned_at&&Number(mission.arrives_at)>now).length});
+    const payload={...campaign,serverTime:now,...(reportHistory?{tradeReports:db.listMessages(userId,"trade",-1).messages}:{}),reportUnread:db.getUnreadReports(userId),incomingPlayerBattles:db.getIncomingPlayerBattles(userId),orangeEmpireAttacks:db.getOrangeEmpireCombat(userId).orangeEmpireAttacks||[],mothershipReports:db.getMothershipReports(userId,reportHistory?-1:50),orangeEmpireReports:db.getOrangeEmpireReports(userId),shieldImpacts,
+      unreadIncoming:playerMissions.filter(mission=>mission.incoming&&!mission.result&&!mission.returned_at&&Number(mission.arrives_at)>now).length};
+    if(reportHistory){
+      const inbox=new Set(db.getReportInboxKeys(userId));
+      for(const [field,kind] of Object.entries({missions:"alien",playerMissions:"player",playerScoutMissions:"scout",
+        gatheringReports:"gathering",tradeReports:"trade",mothershipReports:"mothership",orangeEmpireReports:"orange"})){
+        payload[field]=payload[field]?.filter(row=>inbox.has(kind+":"+row.id)||
+          (kind==="player"&&row.incoming&&!row.result&&!row.returned_at));
+      }
+    }
+    res.set("Cache-Control","no-store").json(payload);
   }catch(error){console.error("Report inbox:",error);res.status(500).json({message:"Reports unavailable."});}
 });
 router.post("/reports/read",requireSession,(req,res)=>{
@@ -555,7 +564,7 @@ router.post("/battle-simulator/simulate",requireAuthenticatedPlayer,(req,res)=>{
 router.get("/events/invasion-reports/:userId",requireSession,(req,res)=>{
   const before=req.query.before===undefined?Number.MAX_SAFE_INTEGER:Number(req.query.before);
   if(!Number.isSafeInteger(before)||before<1)return res.status(400).json({message:"Invalid report cursor."});
-  res.set("Cache-Control","no-store").json(db.getInvasionReports(Number(req.params.userId),before,req.query.unread==="1"));
+  res.set("Cache-Control","no-store").json(db.getInvasionReports(Number(req.params.userId),before,req.query.unread==="1",req.query.inbox==="1"));
 });
 
 router.get("/events/labyrinth/crystals/:userId", requireAuthenticatedPlayer, (req, res) => {

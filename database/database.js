@@ -1,4 +1,4 @@
-const {initializeReportReads,unreadReports,readReports}=require("./reportReads");
+const {initializeReportReads,unreadReports,readReports,inboxKeys}=require("./reportReads");
 const applicationManagerRoles=["Leader","Co-Leader","Diplomat"];
 const {staffFields,staffCombatBlocked,staffCombatMessage,officialAllianceProfile}=require("./staffTesting");
 const {initializeAccountCleanup}=require("./untouchedAccounts");
@@ -1303,11 +1303,11 @@ class DatabaseManager {
     return tier&&protocol?protocol.values[tier-1]:0;
   }
   battleParticipant(userId,coordinates) {
-    const row=db.prepare(`SELECT u.username,a.name AS alliance,COALESCE(p.xp,0) AS xp,p.talents
-      FROM users u LEFT JOIN alliance_members m ON m.user_id=u.id LEFT JOIN alliances a ON a.id=m.alliance_id
-      LEFT JOIN player_talents p ON p.user_id=u.id WHERE u.id=?`).get(userId);
+    const row=db.prepare(`SELECT n.username,a.name AS alliance,COALESCE(p.xp,0) AS xp,p.talents,profile.avatar_id AS avatarId
+      FROM users u JOIN player_history_names n ON n.id=u.id LEFT JOIN alliance_members m ON m.user_id=u.id LEFT JOIN alliances a ON a.id=m.alliance_id
+      LEFT JOIN player_talents p ON p.user_id=u.id LEFT JOIN player_profiles profile ON profile.user_id=u.id WHERE u.id=?`).get(userId);
     if(!row)return null;
-    return {name:row.username,alliance:row.alliance,level:this.playerLevel(row.xp),
+    return {name:row.username,alliance:row.alliance,avatarId:row.avatarId,level:this.playerLevel(row.xp),
       coordinates:{x:coordinates?.x,y:coordinates?.y},protocolTiers:JSON.parse(row.talents||"{}")};
   }
 
@@ -1505,7 +1505,10 @@ class DatabaseManager {
       if(latest&&now-latest.sent_at<1000)return {error:"Wait a moment before sending another message."};
       if(scope==="alliance"){
         if(preview.alliance?.id!==destinationId)return {error:"Your alliance has changed. Preview the report again."};
-        this.storeAllianceMessage(userId,destinationId,preview.text,now,"alliance");
+        const {combatTypes,snapshot}=require("./reportSharing");
+        const battle=combatTypes.has(type)?snapshot(db,this,userId,type,id,language,true):null;
+        const compact=battle?preview.text.split("\n").slice(0,4).join("\n"):preview.text;
+        this.storeAllianceMessage(userId,destinationId,compact,now,"alliance",battle?{type:"visual:"+type,id}:null);
       }else{
         const recipient=this.findPublicPlayer(String(recipientName||"").trim());
         if(!recipient||recipient.id===userId||recipient.id!==destinationId)return {error:"Select an existing player."};
@@ -1579,10 +1582,16 @@ class DatabaseManager {
   }
 
   getSharedBattleReport(userId,messageId) {
-    const attachment=db.prepare(`SELECT battle_report_type AS type,battle_report_id AS id FROM player_messages m
-      WHERE m.id=? AND ((m.recipient_id IS NOT NULL AND (m.sender_id=? OR m.recipient_id=?))
-      OR (m.recipient_id IS NULL AND EXISTS(SELECT 1 FROM alliance_members WHERE alliance_id=m.alliance_id AND user_id=?)))`)
-      .get(messageId,userId,userId,userId);
+    const attachment=db.prepare(`SELECT battle_report_type AS type,battle_report_id AS id,sender_id AS sender
+      FROM player_messages m WHERE m.id=? AND ((m.recipient_id IS NOT NULL AND (m.sender_id=? OR m.recipient_id=?))
+      OR (m.recipient_id IS NULL AND EXISTS(SELECT 1 FROM alliance_members WHERE alliance_id=m.alliance_id AND user_id=?)
+        AND (m.battle_report_type NOT LIKE 'visual:%' OR m.sender_id=? OR EXISTS(
+           SELECT 1 FROM alliance_message_receipts WHERE message_id=m.id AND recipient_id=?))))`)
+      .get(messageId,userId,userId,userId,userId,userId);
+    if(attachment?.type?.startsWith("visual:")){
+      const battle=require("./reportSharing").snapshot(db,this,attachment.sender,attachment.type.slice(7),attachment.id,"en",true);
+      return battle?{battle}:null;
+    }
     const table=attachment?.type==="player"?"player_missions":attachment?.type==="alien"?"alien_missions":null;
     if(!table)return null;
     const row=db.prepare(`SELECT result FROM ${table} WHERE id=? AND resolved_at IS NOT NULL`).get(attachment.id);
@@ -2815,6 +2824,8 @@ class DatabaseManager {
     })();
   }
 
+  getReportInboxKeys(userId) { return inboxKeys(db,userId); }
+
   getUnreadReports(userId) { return unreadReports(db,userId); }
 
   markReportsRead(userId,selection) { return readReports(db,userId,selection); }
@@ -3552,8 +3563,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
     return {name:"Alien Invasion",regularSchedule,startsAt:test?novaInvasionTestStart:window.startsAt,endsAt:test?novaInvasionTestEnd:window.endsAt,active:!!test||isOpen,settled:!test&&!!season?.settled,reward:test?null:reward,alliance:alliance?{...alliance,run:myRun?{id:myRun.id,status:myRun.status}:null,testAttempts:test?{remaining:test.remaining,total:test.total,blocked:test.blocked}:null,canStart:["Leader","Co-Leader"].includes(alliance.role)&&(test?test.remaining>0&&!test.blocked:isOpen&&!myRun)}:null,myResult:mine,myAttacks,alliances,players,rewards:[50000,30000,15000].map((amount,index)=>({rank:index+1,resources:amount})),nextStartsAt:now>=window.endsAt?window.startsAt+7*86400000:window.startsAt};
   }
 
-  getInvasionReports(userId,before,unreadOnly=false) {
-    const keys=unreadOnly?JSON.stringify(this.getUnreadReports(userId).unreadKeys):null;
+  getInvasionReports(userId,before,unreadOnly=false,inboxOnly=false) {
+    const keys=unreadOnly?JSON.stringify(this.getUnreadReports(userId).unreadKeys):inboxOnly?JSON.stringify(this.getReportInboxKeys(userId)):null;
     const rows=db.prepare(`SELECT id,wave AS level,resolved_at AS resolvedAt,result FROM (
       SELECT r.id,r.wave,r.resolved_at,r.result
       FROM saturday_invasion_report_viewers v JOIN saturday_invasion_reports r ON r.id=v.report_id
