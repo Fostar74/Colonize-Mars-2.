@@ -1,6 +1,6 @@
 const assert=require("node:assert/strict");
 const {test}=require("node:test");
-const {createBattle,labyrinthMonster,strike,updateFormerBoss,counterattackPower}=require("../database/labyrinthCombat");
+const {createBattle,labyrinthMonster,strike,strikeAutomatically,updateFormerBoss,counterattackPower}=require("../database/labyrinthCombat");
 
 const knight={maxHp:33247,attack:1000,healing:0,enemyAttackReduction:0,enemyHpReduction:0,enemyHealingReduction:0};
 
@@ -64,6 +64,45 @@ test("floor 30 retains its existing monster stats and rewards",()=>{
   }
 });
 
+test("automatic special abilities use the existing strike, threshold and per-battle limits",()=>{
+  const monster={...labyrinthMonster(1),hp:50000,damage:1,heal:0};
+  const hero={...knight,maxHp:10000};
+  const battle=createBattle(monster,hero,0);
+  strikeAutomatically(battle);
+  assert.equal(battle.log[0].action,"critical");
+  assert.equal(battle.log[0].damage,2000);
+  battle.knightHp=2000;
+  strikeAutomatically(battle);
+  assert.equal(battle.log.at(-2).action,"attack");
+  assert.ok(battle.knightHp<2000);
+  strikeAutomatically(battle);
+  assert.equal(battle.log.at(-2).action,"regen");
+  assert.equal(battle.log.at(-2).heal,5000);
+  battle.knightHp=1999;
+  strikeAutomatically(battle);
+  assert.equal(battle.log.at(-2).action,"attack");
+
+  const legacy=createBattle(monster,hero,0);
+  legacy.combatVersion=2;
+  legacy.knightHp=1000;
+  assert.deepEqual(strikeAutomatically(legacy),{victory:false,defeat:false});
+  assert.equal(legacy.criticalUsed,false);
+  assert.equal(legacy.regenUsed,false);
+
+  const manual=createBattle(monster,hero,0);
+  manual.knightHp=1900;
+  strike(manual);
+  assert.equal(manual.log[0].action,"attack");
+  strike(manual,"critical");
+  assert.match(strike(manual,"critical").error,/already used/);
+  manual.knightHp=5000;
+  strike(manual,"regen");
+  assert.equal(manual.log.at(-2).heal,5000);
+  assert.match(strike(manual,"regen").error,/already used/);
+  manual.knightHp=0;
+  assert.deepEqual(strikeAutomatically(manual),{victory:false,defeat:true});
+});
+
 test("automatic batches persist a live battle beyond round 100 and match manual resolution",()=>{
   const {mkdtempSync,rmSync}=require("node:fs");
   const {tmpdir}=require("node:os");
@@ -90,9 +129,8 @@ test("automatic batches persist a live battle beyond round 100 and match manual 
     const started=game.labyrinthBattle(manualId,"start");
     assert.ok(started.battle);
     let manual=started;
-    for(let round=1;round<=151;round++){
-      if(round===65)manual=game.labyrinthBattle(manualId,"regen");
-      manual=game.labyrinthBattle(manualId,"strike");
+    for(let round=1;round<=150;round++){
+      manual=game.labyrinthBattle(manualId,round===1?"critical":"strike");
     }
     assert.equal(manual.victory,true);
 
@@ -106,12 +144,9 @@ test("automatic batches persist a live battle beyond round 100 and match manual 
     assert.equal(game.labyrinthBattle(autoId,"status").battle.round,64);
     assert.match(game.runLabyrinthMission(autoId,{automaticId:"wrong"}).error,/no longer active/);
 
-    const regenerated=game.labyrinthBattle(autoId,"regen");
-    assert.equal(regenerated.battle.round,65);
-    assert.equal(regenerated.battle.regenUsed,true);
-    assert.equal(regenerated.battle.log.at(-2).heal,128);
+    assert.equal(first.battle.log[0].action,"critical");
     const second=game.runLabyrinthMission(autoId,{automaticId});
-    assert.equal(second.battle.round,129);
+    assert.equal(second.battle.round,128);
     assert.ok(second.battle.knightHp>0&&second.battle.monsterHp>0);
     assert.equal(second.status.missionsToday,1);
     const final=game.runLabyrinthMission(autoId,{automaticId});
@@ -122,6 +157,21 @@ test("automatic batches persist a live battle beyond round 100 and match manual 
     assert.equal(final.status.missionsToday,1);
     assert.deepEqual(final.log,manual.log);
     assert.match(game.runLabyrinthMission(autoId,{automaticId}).error,/Start a battle first/);
+    // A replay activates regeneration after crossing the threshold in the next chunk.
+    const originalKnight=game.labyrinthKnight.bind(game);
+    game.labyrinthKnight=id=>id===autoId?{...originalKnight(id),maxHp:10000,healing:0}:originalKnight(id);
+    game.labyrinthMonster=room=>room===50?{...roomMonster,hp:100500,damage:62.5,heal:0}:labyrinthMonster(room);
+    const replay=game.runLabyrinthMission(autoId,{room:50});
+    assert.equal(replay.battle.round,64);
+    assert.equal(replay.battle.knightHp,2000);
+    assert.equal(replay.battle.regenUsed,false);
+    const replayDone=game.runLabyrinthMission(autoId,{automaticId:replay.battle.automaticId});
+    assert.equal(replayDone.victory,true);
+    assert.equal(replayDone.status.room,51);
+    assert.equal(replayDone.status.missionsToday,2);
+    assert.deepEqual(replayDone.log.filter(({action})=>action==="critical"||action==="regen")
+      .map(({action,round})=>[action,round]),[["critical",1],["regen",66]]);
+    game.labyrinthKnight=originalKnight;
     const guardedId=player("GuardedKnight",50,23247);
     const individualId=player("IndividualKnight",50,23247);
     let guarded=game.labyrinthBattle(guardedId,"start");

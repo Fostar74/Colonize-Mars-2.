@@ -552,7 +552,7 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
           {lastLabyrinthCounter&&<p style={{background:"#060c1dcc",padding:10,borderRadius:8,textAlign:"center"}}>
             {lastLabyrinthAction&&<>{t("Last action","Последно действие")} · {lastLabyrinthAction.action==="regen"
               ? t("Regeneration","Регенерация")+" +"+Number(lastLabyrinthAction.heal).toLocaleString(locale)
-              : t("Damage dealt","Нанесена щета")+" "+Number(lastLabyrinthAction.damage).toLocaleString(locale)}<br/></>}
+              : (lastLabyrinthAction.action==="critical"?t("Critical Hit","Критичен удар"):t("Damage dealt","Нанесена щета"))+" "+Number(lastLabyrinthAction.damage).toLocaleString(locale)}<br/></>}
             {t("Last counterattack","Последна контраатака")} · {t("Damage dealt","Нанесена щета")} {Number(lastLabyrinthCounter.damage).toLocaleString(locale)}
             {lastLabyrinthCounter.knightRegen>0&&<>
               {" · "}{t("Knight HP recovered","Възстановен живот на рицаря")} +{Number(lastLabyrinthCounter.knightRegen).toLocaleString(locale)}
@@ -589,7 +589,9 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
         <p>💚 {labyrinth.dailyRewardClaimed?t("Today's green crystal collected.","Днешният зелен кристал е получен."):t("Your first battle today awards a green crystal.","Първата битка за деня носи зелен кристал.")}</p>
         {labyrinthBatchProgress!==null&&<p role="status">{t("Attacks completed","Изпълнени атаки")} · {labyrinthBatchProgress}/10</p>}
         {labyrinthNotice&&<p role="status" style={{fontWeight:700,color:"#f2d58f"}}>{label(labyrinthNotice)}</p>}
-        {(labyrinth.combatLog||[]).length>0&&<details><summary>{t("Last battle · turn-by-turn report","Последна битка · доклад по рундове")}</summary><div style={{maxHeight:260,overflowY:"auto"}}>{labyrinth.combatLog.map((entry,i)=><p key={i} style={{margin:"4px 0",fontSize:12}}>{(entry.round??entry.turn)!=null&&<>{t("Round","Рунд")} {entry.round??entry.turn} · </>}{entry.actor==="knight"?"Cyber Knight":t("Monster","Чудовище")}: −{entry.damage} · 🛡️ {Number(entry.knightHp).toLocaleString(locale)} {t("HP","живот")} · 👾 {Number(entry.monsterHp).toLocaleString(locale)} {t("HP","живот")}</p>)}</div></details>}
+        {(labyrinth.combatLog||[]).length>0&&<details><summary>{t("Last battle · turn-by-turn report","Последна битка · доклад по рундове")}</summary><div style={{maxHeight:260,overflowY:"auto"}}>{labyrinth.combatLog.map((entry,i)=><p key={i} style={{margin:"4px 0",fontSize:12}}>{(entry.round??entry.turn)!=null&&<>{t("Round","Рунд")} {entry.round??entry.turn} · </>}{entry.actor==="knight"?"Cyber Knight":t("Monster","Чудовище")}: {entry.action==="regen"
+          ? <>{t("Regeneration","Регенерация")} +{Number(entry.heal).toLocaleString(locale)}</>
+          : <>{entry.action==="critical"&&t("Critical Hit","Критичен удар")+" · "}−{entry.damage}</>} · 🛡️ {Number(entry.knightHp).toLocaleString(locale)} {t("HP","живот")} · 👾 {Number(entry.monsterHp).toLocaleString(locale)} {t("HP","живот")}</p>)}</div></details>}
       </>}
         </>}
 
