@@ -6,7 +6,7 @@ const {join}=require("node:path");
 const SQLite=require("better-sqlite3");
 const {commanderXpThresholds}=require("../src/shared/playerTargeting");
 
-test("verified staff IDs protect both sides of PvP and stay outside the Orange Empire queue",()=>{
+test("verified staff IDs satisfy shield-blocked missions and remain protected from PvP and Orange Empire",()=>{
   const folder=mkdtempSync(join(tmpdir(),"staff-209-"));
   process.env.DATABASE_PATH=join(folder,"game.sqlite");
   process.env.RENDER="true";
@@ -34,6 +34,36 @@ test("verified staff IDs protect both sides of PvP and stay outside the Orange E
       assert.match(game.launchPlayerScout(source,target,1).error,/Staff test accounts/);
       assert.deepEqual(JSON.parse(game.runtime(source).army),army);
     }
+    assert.equal(db.prepare("SELECT COUNT(*) FROM player_missions").pluck().get(),0);
+    assert.equal(db.prepare("SELECT COUNT(*) FROM player_scout_missions").pluck().get(),0);
+    const catalog=require("../database/sideQuestCatalog");
+    const spy=catalog.find(quest=>quest.kind==="spy");
+    const pathQuest=catalog.find(quest=>quest.kind==="path");
+    const mission=(id,quest)=>game.sideQuests.state(id).missions[quest.id-1];
+    const place=db.prepare("INSERT OR REPLACE INTO player_side_quests(user_id,mission,progress) VALUES (?,?,?)");
+    place.run(22,spy.id-1,catalog[spy.id-2].target);
+    assert.equal(mission(22,spy).status,"locked");
+    assert.ok(!game.sideQuests.claim(22,spy.id-1).error);
+    place.run(24,spy.id,0);
+    place.run(25,spy.id,0);
+    for(const id of [22,24]){
+      const protections=()=>game.getInventory(id).items.protection||0;
+      const before=protections();
+      assert.equal(mission(id,spy).status,"complete");
+      assert.equal(game.sideQuests.unreadReward(id),spy.id);
+      assert.equal(protections(),before);
+      assert.equal(mission(id,catalog[spy.id]).status,"locked");
+      assert.ok(!game.sideQuests.claim(id,spy.id).error);
+      assert.equal(protections(),before+1);
+      assert.ok(game.sideQuests.claim(id,spy.id).error);
+      assert.equal(protections(),before+1);
+      place.run(id,pathQuest.id,0);
+      assert.equal(mission(id,pathQuest).status,"active");
+    }
+    assert.equal(mission(25,spy).status,"active");
+    assert.ok(game.sideQuests.claim(25,spy.id).error);
+    game.sideQuests.record(25,"spy");
+    assert.equal(mission(25,spy).status,"complete");
     assert.equal(db.prepare("SELECT COUNT(*) FROM player_missions").pluck().get(),0);
     assert.equal(db.prepare("SELECT COUNT(*) FROM player_scout_missions").pluck().get(),0);
     const base=id=>game.getPublicBases().find(row=>row.user_id===id);
