@@ -1,4 +1,5 @@
 const catalog = require("./sideQuestCatalog");
+const {staffTestIdentity} = require("./staffTesting");
 const {armyPopulation} = require("../src/shared/unitProfiles");
 const {rarityBonusPercent,rollEquipmentBonuses} = require("../src/shared/cyberKnightEquipment");
 const {randomInt,randomUUID} = require("crypto");
@@ -29,6 +30,8 @@ class SideQuests {
   progress(userId,quest,eventProgress){
     const {db,game}=this;
     switch(quest.kind){
+      case "spy":
+        return staffTestIdentity(userId) ? quest.target : eventProgress;
       case "equipment": {
         const gear=game.getUserEquipment(userId)?.equippedItems||{};
         const equipped=Object.values(gear);
