@@ -20,7 +20,7 @@ function migrate(db) {
   )`);
 }
 
-function balancedArmy(army, budget) {
+function balancedArmy(army, budget, weightDispatchRoles=false) {
   const result = {};
   let remaining = Math.min(marchLimit,budget);
   const groups = Object.values(categories).filter(units=>units.some(unit=>army[unit]>0));
@@ -36,36 +36,56 @@ function balancedArmy(army, budget) {
     }
     remaining-=limit-left;
   };
-  for (let index=0;index<groups.length;index++) take(groups[index],Math.floor(remaining/(groups.length-index)));
+  // Scale each role by the square root of its available population so abundant
+  // roles contribute more without letting one stockpile dominate the sample.
+  const roleWeights=groups.map(units=>weightDispatchRoles
+    ? Math.sqrt(armyPopulation(Object.fromEntries(units.map(unit=>[unit,army[unit]||0])))) : 1);
+  let weightLeft=roleWeights.reduce((sum,weight)=>sum+weight,0);
+  for (const [index,units] of groups.entries()) {
+    take(units,Math.floor(remaining*roleWeights[index]/weightLeft));
+    weightLeft-=roleWeights[index];
+  }
   if (remaining) take(groups.flat(),remaining);
   return result;
 }
 
 function fullAttackArmy(army) {
   if(armyPopulation(army)<marchLimit)return null;
-  const balanced=balancedArmy(army,marchLimit);
+  const balanced=balancedArmy(army,marchLimit,true);
   if(armyPopulation(balanced)===marchLimit)return balanced;
-  // The balanced mix can leave a gap that requires exchanging units of different weights.
-  const units=Object.entries(army).filter(([unit,count])=>playerTypes[unit]&&count>0);
-  const previous=new Int32Array(marchLimit+1).fill(-1);
-  const usedUnit=new Int16Array(marchLimit+1);
-  const available=new Int32Array(marchLimit+1);
+  // Keep the role mix and exchange a small number of troops before falling
+  // back to the exact solver for inventories that cannot support that mix.
+  const reserve=Object.fromEntries(Object.entries(balanced).map(([unit,count])=>[unit,Math.max(0,count-20)]));
+  const available=Object.fromEntries(Object.entries(army).map(([unit,count])=>[unit,count-(reserve[unit]||0)]));
+  const repair=exactArmy(available,marchLimit-armyPopulation(reserve));
+  if(repair){
+    for(const [unit,count] of Object.entries(repair))reserve[unit]=(reserve[unit]||0)+count;
+    return Object.fromEntries(Object.entries(reserve).filter(([,count])=>count>0));
+  }
+  return exactArmy(army,marchLimit);
+}
+
+function exactArmy(army,budget){
+  const units=Object.entries(army).filter(([unit,count])=>Object.hasOwn(playerTypes,unit)&&count>0);
+  const previous=new Int32Array(budget+1).fill(-1);
+  const usedUnit=new Int16Array(budget+1);
+  const supply=new Int32Array(budget+1);
   previous[0]=0;
   for(const [index,[unit,count]] of units.entries()){
     const weight=profileFor(unit)?.population||1;
-    for(let population=0;population<=marchLimit;population++){
-      if(previous[population]>=0)available[population]=count;
-      else if(population>=weight&&available[population-weight]>0){
+    for(let population=0;population<=budget;population++){
+      if(previous[population]>=0)supply[population]=count;
+      else if(population>=weight&&supply[population-weight]>0){
         previous[population]=population-weight;
         usedUnit[population]=index;
-        available[population]=available[population-weight]-1;
-      }else available[population]=0;
+        supply[population]=supply[population-weight]-1;
+      }else supply[population]=0;
     }
-    if(previous[marchLimit]>=0)break;
+    if(previous[budget]>=0)break;
   }
-  if(previous[marchLimit]<0)return null;
+  if(previous[budget]<0)return null;
   const full={};
-  for(let population=marchLimit;population>0;population=previous[population]){
+  for(let population=budget;population>0;population=previous[population]){
     const [unit]=units[usedUnit[population]];
     full[unit]=(full[unit]||0)+1;
   }

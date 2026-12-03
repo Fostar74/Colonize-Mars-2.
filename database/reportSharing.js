@@ -9,7 +9,9 @@ const titles={
   gathering:["Gathering report","Доклад за добив"],trade:["Trade report","Търговски доклад"],
 };
 
-function snapshot(db,game,userId,type,id,language){
+const combatTypes=new Set(["player","alien","orange","invasion","mothership"]);
+
+function snapshot(db,game,userId,type,id,language,structured=false){
   if(!Object.hasOwn(titles,type)||!Number.isSafeInteger(id)||id<1)return null;
   const parse=(json,fallback=null)=>json?JSON.parse(json):fallback;
   let row, result={},army,formation,opponent,tradeBody;
@@ -19,11 +21,11 @@ function snapshot(db,game,userId,type,id,language){
       row=query(`SELECT m.*,a.username AS attacker,d.username AS defender FROM player_missions m
         JOIN player_history_names a ON a.id=m.attacker_id JOIN player_history_names d ON d.id=m.defender_id
         WHERE m.id=? AND m.result IS NOT NULL AND m.resolved_at IS NOT NULL AND (m.attacker_id=? OR m.defender_id=?)`,userId,userId);
-      if(row){const data=parse(row.army,{});army=data.units;formation=data.formation;opponent=data.target;result=parse(row.result);}
+      if(row){const data=parse(row.army,{});army=data.units;formation=data.formation;opponent=data.target;row.origin=data.origin;result=parse(row.result);}
       break;
     case "alien":
       row=query("SELECT * FROM alien_missions WHERE id=? AND user_id=? AND result IS NOT NULL AND resolved_at IS NOT NULL",userId);
-      if(row){const data=parse(row.army,{});army=data.units;formation=data.formation;result=parse(row.result);}
+      if(row){const data=parse(row.army,{});army=data.units;formation=data.formation;row.origin=data.origin;opponent=data.target;result=parse(row.result);}
       break;
     case "orange":
       row=query(`SELECT a.*,n.username AS defender FROM orange_empire_attacks a
@@ -60,11 +62,28 @@ function snapshot(db,game,userId,type,id,language){
       break;
   }
   if(!row)return null;
+  const timestamp=row.resolved_at??row.resolvedAt??row.arrives_at??row.returned_at??row.sent_at;
+  if(structured&&combatTypes.has(type)){
+    const coordinates=(x,y)=>({x,y});
+    const defender=result.base?.name??row.defender;
+    const safeResult={...result};
+    if(type==="player"&&row.defender_id!==userId){
+      delete safeResult.defenderInitial;
+      delete safeResult.defenderWounded;
+    }
+    const battle={
+      at:timestamp,units:army,result:safeResult,defenseVictory:type==="invasion",
+      attacker:{name:row.attacker,kind:type==="invasion"?"alien":type==="orange"?"orange":undefined,
+        commanderId:row.commander_id,coordinates:row.origin??coordinates(row.origin_x,row.origin_y)},
+      defender:{name:defender,kind:type==="alien"?"alien":undefined,coordinates:opponent??coordinates(row.x??result.base?.x,row.y??result.base?.y)},
+    };
+    // Keep legacy email-derived names private in immutable report references.
+    return hideLegacyNames(()=>game.legacyPublicNames())(battle);
+  }
   const t=(en,bg)=>language==="bg"?bg:en;
   const label=value=>language==="bg"?(Object.hasOwn(labels,value)?labels[value]:value):value;
   const num=value=>Number(value).toLocaleString(language==="bg"?"bg-BG":"en-US",{maximumFractionDigits:4});
   const text=[t(...titles[type])+" #"+id];
-  const timestamp=row.resolved_at??row.resolvedAt??row.arrives_at??row.returned_at??row.sent_at;
   if(timestamp!=null)text.push(new Date(timestamp).toISOString().replace("T"," ").replace("Z"," UTC"));
   if(row.attacker||row.defender)text.push([row.attacker,row.defender].filter(Boolean).join(" → "));
   if(opponent?.x!=null||row.x!=null)text.push(t("Coordinates","Координати")+" "+(opponent?.x??row.x)+":"+(opponent?.y??row.y));
@@ -163,4 +182,4 @@ function snapshot(db,game,userId,type,id,language){
   return hideLegacyNames(()=>game.legacyPublicNames())(text.join("\n"));
 }
 
-module.exports={snapshot};
+module.exports={snapshot,combatTypes};

@@ -15,7 +15,7 @@ function migrate(db) {
 }
 
 function inbound(db,userId,now) {
-  return db.prepare(`SELECT m.id,m.attacker_id,m.defender_id AS player_id,m.launched_at,m.arrives_at,
+  return db.prepare(`SELECT m.army AS dispatched_army,m.id,m.attacker_id,m.defender_id AS player_id,m.launched_at,m.arrives_at,
     a.username AS attacker,d.username, json_extract(m.army,'$.origin.x') AS origin_x,
     json_extract(m.army,'$.origin.y') AS origin_y,json_extract(m.army,'$.target.x') AS x,
     json_extract(m.army,'$.target.y') AS y,
@@ -25,7 +25,8 @@ function inbound(db,userId,now) {
     WHERE m.resolved_at IS NULL AND m.arrives_at>@now AND (m.defender_id=@viewer OR EXISTS
       (SELECT 1 FROM alliance_members ally JOIN alliance_members me ON me.alliance_id=ally.alliance_id
        WHERE me.user_id=@viewer AND ally.user_id=m.defender_id))
-    ORDER BY m.arrives_at,m.id`).all({viewer:userId,now});
+    ORDER BY m.arrives_at,m.id`).all({viewer:userId,now})
+    .map(({dispatched_army,...row})=>({...row,population:armyPopulation(JSON.parse(dispatched_army).units||{})}));
 }
 
 function send(db,game,owner,missionId,army,now,formationSlot,includeCyberKnight=false) {

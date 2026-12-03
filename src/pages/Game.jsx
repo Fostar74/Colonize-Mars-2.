@@ -637,6 +637,7 @@ function Game() {
   const [hospitalWoundedCount,setHospitalWoundedCount]=useState(0);
   const [hospitalEntries,setHospitalEntries]=useState([]);
   const [incomingAlert,setIncomingAlert]=useState(false);
+  const incomingPanel=useRef(null);
   const [alliedAttacks,setAlliedAttacks]=useState([]);
   const [attackClockOffset,setAttackClockOffset]=useState(0);
   const [shieldImpact,setShieldImpact]=useState(0);
@@ -1035,6 +1036,18 @@ function Game() {
     else setMessageRecipient("");
   };
 
+  useEffect(()=>{
+    const banner=incomingPanel.current;
+    if(!banner)return;
+    const chapter=banner.parentElement;
+    const measure=()=>chapter.style.setProperty("--incoming-bottom",Math.ceil(banner.getBoundingClientRect().bottom)+"px");
+    measure();
+    const observer=new ResizeObserver(measure);
+    observer.observe(chapter);
+    observer.observe(banner);
+    window.addEventListener("resize",measure);
+    return()=>{observer.disconnect();window.removeEventListener("resize",measure);chapter.style.removeProperty("--incoming-bottom");};
+  },[alliedAttacks.length]);
   const questRewardCount=mainRewards.length+sideQuestUnread;
 
   return (
@@ -1053,6 +1066,16 @@ function Game() {
         </button>
         <div className="utc-clock" aria-label={t("Server time in UTC","Сървърно време UTC")}><span>{t("Server time","Сървърно време")}</span><strong>{utcClock} UTC</strong></div>
       </div>
+
+      {alliedAttacks.length>0&&<aside ref={incomingPanel} aria-label={t("Incoming alliance attacks","Входящи атаки срещу алианса")}
+        className="earth-incoming-attacks">
+        {alliedAttacks.map(attack=><div key={attack.faction+attack.id}>
+          <button type="button" onClick={()=>{sessionStorage.setItem("mapReportTarget",JSON.stringify({x:attack.x,y:attack.y}));navigate("/map");}}>
+            {incomingAttacker(attack,t)+" → "+attack.username+" · "+attack.x+":"+attack.y}
+          </button>
+          <IncomingAttackTiming arrival={attack.arrives_at} offset={attackClockOffset} population={attack.population}/>
+        </div>)}
+      </aside>}
 
       <EarthBase progress={baseProgress} hospitalEntries={hospitalEntries} playerId={notificationUserId} shieldImpact={shieldImpact}
         onBuilding={building=>{setQuestTarget({building,tab:"structures"});setShowPopup(true);}}
@@ -1090,7 +1113,7 @@ function Game() {
       </div>
 
       {optionsVisible && (
-        <div id="optionsMenu" style={{position:"fixed",top:"max(8px, env(safe-area-inset-top))",bottom:"auto",right:8,maxWidth:"calc(100vw - 16px)",maxHeight:"calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom))",overflowY:"auto",overscrollBehavior:"contain",boxSizing:"border-box",zIndex:2000}}>
+        <div id="optionsMenu" className="earth-settings">
           <div style={{position:"sticky",top:0,zIndex:2,display:"flex",justifyContent:"flex-end",background:"#111820",padding:6}}><button type="button" aria-label={t("Close","Затвори")} onClick={()=>{setOptionsVisible(false);setShowAvatarPicker(false);}} style={{background:"#b71926",color:"white",fontWeight:700,minWidth:44,minHeight:36}}>X</button></div>
           <label>{t("Language","Език")}{" "}
             <select value={language} onChange={event=>choose(event.target.value)}>
@@ -1229,15 +1252,6 @@ function Game() {
         <button type="button" onClick={()=>openBlueNotification(toastNotice)}>{toastNotice.kind==="espionage_report"?t("View report","Виж доклада"):toastNotice.kind==="side_quest_unlocked"?t("View quests","Виж мисиите"):toastNotice.kind.startsWith("alliance_mine_")?t("View alliance","Виж алианса"):t("View messages","Виж съобщенията")}</button>
         <button type="button" aria-label={t("Dismiss","Затвори")} onClick={()=>dismissNotification(activeNoticeId)}>×</button>
       </div>}
-      {alliedAttacks.length>0&&<aside aria-label={t("Incoming alliance attacks","Входящи атаки срещу алианса")}
-        style={{position:"fixed",bottom:14,right:14,zIndex:900,maxWidth:"min(92vw,520px)",maxHeight:"30vh",overflow:"auto",padding:8,background:"#5d2029",color:"white",border:"1px solid #ff7373"}}>
-        {alliedAttacks.map(attack=><div key={attack.faction+attack.id}>
-          <button type="button" onClick={()=>{sessionStorage.setItem("mapReportTarget",JSON.stringify({x:attack.x,y:attack.y}));navigate("/map");}}>
-            {incomingAttacker(attack,t)+" → "+attack.username}
-          </button>
-          <IncomingAttackTiming arrival={attack.arrives_at} offset={attackClockOffset}/>
-        </div>)}
-      </aside>}
       {showReports&&<ReportsPanel initialTab={reportsTab} onClose={()=>setShowReports(false)} onRead={handleReportsRead}/>}
       {showQuests && (
         <div className="popup">

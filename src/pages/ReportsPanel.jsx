@@ -1,3 +1,5 @@
+import VisualCombatReport from "../shared/VisualCombatReport";
+import {IncomingAttackTiming,incomingAttacker} from "../shared/IncomingAttacks";
 import TroopRoster from "../shared/TroopRoster";
 import ReportShare from "../shared/ReportShare";
 import {localizedMessageBody} from "../shared/localizedMessages";
@@ -63,7 +65,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     const timer=window.setInterval(()=>setClock(Date.now()),1000);
     return()=>window.clearInterval(timer);
   },[]);
-  const shareControls=(type,id)=><ReportShare key={type+":"+id} api={api} userId={userId} type={type} id={id}/>;
+  const shareControls=(type,id,forward=false)=><ReportShare key={type+":"+id} api={api} userId={userId} type={type} id={id} forward={forward}/>;
 
   useEffect(()=>{
     const controller=new AbortController();
@@ -80,7 +82,10 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     return()=>controller.abort();
   },[userId]);
   const allPlayer=(data?.playerMissions||[]).filter(m=>m.result);
-  const activeIncoming=(data?.playerMissions||[]).filter(m=>m.incoming&&!m.result&&!m.returned_at);
+  const activeIncoming=[
+    ...(data?.incomingPlayerBattles||[]).map(row=>({...row,faction:"pvp"})),
+    ...(data?.orangeEmpireAttacks||[]).map(row=>({...row,faction:"orange"})),
+  ];
   const alienReports=[
     ...(data?.missions||[]).filter(m=>m.result).map(report=>({type:"alien",report})),
     ...(data?.mothershipReports||[]).map(report=>({type:"mothership",report})),
@@ -210,20 +215,36 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     </>}
     {shareControls("scout",m.id)}
   </article>;
-  const incomingMarch=m=><article key={"march-"+m.id} style={card}>
-    <h3>{t("Attack in progress from","Идваща атака от")} {m.attacker_name} · {coordinateLink(m.target?.x,m.target?.y)}</h3>
-    <p>{t("The attack is on the way. No battle report exists yet.","Походът е в движение. Все още няма боен доклад.")}</p>
-    <p>{t("Expected arrival","Очаквано пристигане")}: {new Date(m.arrives_at).toLocaleTimeString(locale)}</p>
+  const incomingMarch=attack=><article key={attack.faction+":"+attack.id} style={card}>
+    <strong>{incomingAttacker(attack,t)} → {attack.username} · {coordinateLink(attack.x,attack.y)}</strong>{" · "}
+    <IncomingAttackTiming arrival={attack.arrives_at} population={attack.population}/>
   </article>;
+  const visual=(type,row,details)=>{
+    const me=sessionStorage.getItem("username");
+    const battle={at:row.resolved_at??row.arrives_at,units:row.units??row.army,result:row.result,
+      attacker:{name:row.attacker_name??me,coordinates:row.origin},
+      defender:{name:row.defender_name,coordinates:row.target}};
+    if(type==="alien")battle.defender={name:t("Alien Base","Извънземна база")+" "+row.level,kind:"alien",coordinates:row.target};
+    if(type==="orange"){
+      battle.attacker={name:incomingAttacker({...row,faction:"orange"},t),kind:"orange",commanderId:row.commander_id,
+        coordinates:{x:row.origin_x,y:row.origin_y}};
+      battle.defender={coordinates:{x:row.x,y:row.y}};
+    }
+    if(type==="mothership"){
+      battle.defender={name:t("Alien Command Ship","Команден кораб на извънземните"),kind:"alien"};
+      battle.result={xpEarned:row.xp,knights:row.knights};
+    }
+    return <VisualCombatReport key={type+":"+row.id} battle={battle} forward={shareControls(type,row.id,true)}>{details}</VisualCombatReport>;
+  };
   const reportTime=r=>Number(r.resolved_at??r.returnedAt??r.sentAt??r.report?.scoutedAt??r.arrives_at)||0;
   const selectedReports=activeTab==="economy"?(economyTab==="trade"?tradeReports:gathering):activeTab==="espionage"?scoutReports:militaryTab==="player"?allPlayer:militaryTab==="orange"?orangeEmpireReports:alienReports.filter(x=>x.type===militaryTab).map(x=>x.report);
   const orderedReports=[...selectedReports].sort((a,b)=>reportTime(b)-reportTime(a)||Number(b.id)-Number(a.id));
-  const pageCount=Math.max(1,Math.ceil(orderedReports.length/5));
+  const pageCount=Math.max(1,Math.min(20,Math.ceil(orderedReports.length/5)));
   const currentPage=Math.min(page,pageCount);
   const visibleReports=orderedReports.slice((currentPage-1)*5,currentPage*5);
-  return <div style={overlay} onClick={onClose}><section style={panel} onClick={e=>e.stopPropagation()}>
-    <header style={header}><span>{t("REPORTS","ДОКЛАДИ")}</span><button onClick={onClose} style={close}>×</button></header>
-    <div style={{padding:20,overflowY:"auto",maxHeight:"calc(90vh - 70px)"}}>
+  return <div className="combat-inbox-overlay" style={overlay} onClick={onClose}><section role="dialog" aria-modal="true" aria-label={t("Reports","Доклади")} style={panel} onClick={e=>e.stopPropagation()}>
+    <header style={header}><span title={t("Latest 100 reports across all categories","Последните 100 доклада от всички категории")}>{t("REPORTS","ДОКЛАДИ")}</span><button aria-label={t("Close reports","Затвори докладите")} onClick={onClose} style={close}>×</button></header>
+    <div className="combat-inbox-scroll" style={{padding:"clamp(8px,2vw,20px)",overflowY:"auto",maxHeight:"calc(90vh - 70px)"}}>
       {error&&<p role="alert">{localLabel(error)}</p>}{!data&&!error&&<p>{t("Loading reports…","Зареждане на докладите…")}</p>}
       {data&&<div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:16}}>
         <button type="button" onClick={()=>selectTab("military")} style={{...tabButton,background:activeTab==="military"?"#24629b":"#293443"}}>{t("Military","Военни")}{badge(countFor("player","alien","mothership","orange"))}</button>
@@ -239,13 +260,13 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
       </div>}
       {data&&activeTab==="military"&&<><div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:12}}>
         {[["player",t("Player battles","Битки с играчи")],["alien",t("Alien bases","Извънземни бази")],["mothership",t("Command ship","Команден кораб")],["orange",t("Orange Empire","Orange Empire")]].map(([key,label])=><button key={key} type="button" style={{...tabButton,background:militaryTab===key?"#24629b":"#293443"}} onClick={()=>{setMilitaryTab(key);setPage(1);}}>{label}{badge(countFor(key))}</button>)}
-      </div>{militaryTab==="player"&&activeIncoming.length>0&&<><h2>{t("Attacks in progress","Походи към теб")}</h2>{activeIncoming.map(incomingMarch)}</>}</>}
-      {data&&activeTab!=="invasion"&&pageCount>1&&<nav aria-label={t("Report pages","Страници с доклади")} style={{position:"sticky",top:0,zIndex:1,background:"#182333",padding:"6px 0",marginBottom:8,display:"flex",alignItems:"center",justifyContent:"center",gap:12}}><button type="button" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>{t("Previous","Предишна")}</button><span aria-live="polite">{currentPage} / {pageCount}</span><button type="button" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}>{t("Next","Следваща")}</button></nav>}
+      </div>{militaryTab==="player"&&activeIncoming.length>0&&<section className="combat-inbox-incoming"><h2>{t("Attacks in progress","Походи към теб")}</h2>{activeIncoming.map(incomingMarch)}</section>}</>}
+
       {data&&activeTab!=="invasion"&&visibleReports.length===0&&<p>{t("No reports yet.","Все още няма доклади.")}</p>}
-      {data&&activeTab==="military"&&militaryTab==="player"&&visibleReports.map(playerReport)}
-      {data&&activeTab==="military"&&militaryTab==="alien"&&visibleReports.map(alienReport)}
-      {data&&activeTab==="military"&&militaryTab==="mothership"&&visibleReports.map(mothershipReport)}
-      {data&&activeTab==="military"&&militaryTab==="orange"&&visibleReports.map(report=><article key={report.id} style={card}>
+      {data&&activeTab==="military"&&militaryTab==="player"&&visibleReports.map(row=>visual("player",row,playerReport(row)))}
+      {data&&activeTab==="military"&&militaryTab==="alien"&&visibleReports.map(row=>visual("alien",row,alienReport(row)))}
+      {data&&activeTab==="military"&&militaryTab==="mothership"&&visibleReports.map(row=>visual("mothership",row,mothershipReport(row)))}
+      {data&&activeTab==="military"&&militaryTab==="orange"&&visibleReports.map(report=>visual("orange",report,<article style={card}>
             <h3>{t("The Orange Empire","Orange Empire")} · {report.commander_id===10?t("Emperor","Император"):t("Commander","Командир")+" "+report.commander_id} · {coordinateLink(report.x,report.y)}</h3>
             <p>{new Date(report.arrives_at).toLocaleString(locale)} · {report.result.cancelled?t("Attack cancelled","Нападението е отменено"):report.result.victory?t("Orange Empire victory","Победа за Orange Empire"):t("Defense held","Защитата устоя")}</p>
             <BattleArmySummary result={report.result} />
@@ -262,8 +283,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
               </section>)}
             </details>}
             {report.result.loot&&<p><strong>{t("Resources plundered","Отнети ресурси")}:</strong> {lootSummary(report.result)}</p>}
-            {shareControls("orange",report.id)}
-          </article>)}
+          </article>))}
       {data&&activeTab==="espionage"&&visibleReports.map(espionageReport)}
       {data&&activeTab==="economy"&&(economyTab==="gathering"?visibleReports.map(gatheringReport):visibleReports.map(report=><article key={report.id} style={card}>
         <h3>{t("Trade report","Търговски доклад")} · {report.sender}</h3>
@@ -271,11 +291,12 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
         <p>{localizedMessageBody(report.body,"trade",language,localLabel)}</p>
         {shareControls("trade",report.id)}
       </article>))}
+      {data&&activeTab!=="invasion"&&pageCount>1&&<nav aria-label={t("Report pages","Страници с доклади")} className="combat-inbox-pages"><button type="button" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>{t("Previous","Предишна")}</button>{Array.from({length:pageCount},(_,i)=><button key={i+1} type="button" aria-current={currentPage===i+1?"page":undefined} onClick={()=>setPage(i+1)}>{i+1}</button>)}<button type="button" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}>{t("Next","Следваща")}</button></nav>}
     </div></section></div>;
 }
 const tabButton={border:"1px solid #64839a",borderRadius:6,color:"white",padding:"9px 14px",cursor:"pointer",fontWeight:"bold"};
 const overlay={position:"fixed",inset:0,zIndex:10000,background:"rgba(0,0,0,.8)",display:"grid",gridTemplateColumns:"minmax(0,1fr)",placeItems:"center",padding:12};
-const panel={width:"min(100%,1050px)",boxSizing:"border-box",maxHeight:"90vh",background:"#111",border:"3px solid #777",color:"#eef5ff",overflow:"hidden",boxShadow:"0 10px 40px #000"};
-const header={position:"sticky",top:0,display:"flex",alignItems:"center",justifyContent:"space-between",background:"#333",padding:"14px 20px",fontSize:22};
+const panel={width:"min(100%,1050px)",boxSizing:"border-box",maxHeight:"90vh",background:"#c5d9e8",border:"3px solid #6a94ad",color:"#122c42",overflow:"hidden",boxShadow:"0 10px 40px #000"};
+const header={position:"sticky",top:0,display:"flex",alignItems:"center",justifyContent:"space-between",background:"#234057",color:"#f4fbff",padding:"14px 20px",fontSize:22};
 const close={background:"red",color:"white",border:0,fontSize:28,fontWeight:"bold",width:44,height:44,cursor:"pointer"};
-const card={border:"1px solid #64839a",borderRadius:10,background:"#182c3e",padding:"12px 16px",marginBottom:12,lineHeight:1.7};
+const card={border:"1px solid #64839a",borderRadius:10,background:"#182c3e",color:"#eef5ff",padding:"12px 16px",marginBottom:12,lineHeight:1.7};

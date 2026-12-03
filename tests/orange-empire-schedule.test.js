@@ -36,7 +36,7 @@ test("Orange Empire preserves daily XP order and 30-minute dispatch spacing acro
     const lower=player("LowerLevel",maxXp-1);
     const beginner=player("Beginner",maxXp+40,true);
     const late=player("Late",0);
-    sql.prepare("INSERT INTO alliance_market_buffs(user_id,kind,expires_at) VALUES (?,'protection',?)").run(first,start+day);
+    sql.prepare("INSERT INTO alliance_market_buffs(user_id,kind,expires_at) VALUES (?,'protection',?)").run(first,Math.max(start,Date.now())+day);
     const target={username:"First",...sql.prepare("SELECT x,y FROM base_positions WHERE user_id=?").get(first)};
     assert.match(game.launchPlayerAttack(tied,{"Explorer Trooper":1},null,target,false,true).error,/Plasma Shield/);
     game.advanceOrangeEmpire(tuesday-day);
@@ -46,6 +46,10 @@ test("Orange Empire preserves daily XP order and 30-minute dispatch spacing acro
     game.scheduleOrangeEmpireAttacks(start);
     game.scheduleOrangeEmpireAttacks(start);
     assert.deepEqual(attacks().map(a=>[a.player_id,a.launched_at]),[[first,start]]);
+    const visible=game.getOrangeEmpireCombat(first).orangeEmpireAttacks[0];
+    assert.equal(visible.population,50000);
+    assert.equal(Object.hasOwn(visible,"dispatched_army"),false);
+    assert.equal(Object.hasOwn(visible,"army"),false);
     assert.deepEqual(sql.prepare("SELECT player_id FROM orange_empire_dispatch_queue WHERE day_start=? ORDER BY position").pluck().all(tuesday),
       [first,tied,middle,lowest]);
     game.awardPlayerXp(lowest,1000);
@@ -95,4 +99,14 @@ test("a full march rearranges weighted units when the balanced mix falls short",
   assert.equal(armyPopulation(selected),50000);
   assert.ok(Object.entries(selected).every(([unit,count])=>count<=army[unit]));
   assert.equal(fullAttackArmy({"Hover Drone Rider":20000}),null);
+});
+
+
+test("exact weighted dispatch retains a ranged and heavy role instead of filling from the first weight",()=>{
+  const {fullAttackArmy}=require("../database/orangeEmpireTactics");
+  const stock={"Railgunner":60000,"Hover Drone Rider":20000,"Particle Blaster":20000,"Rover Scout":2000};
+  const selected=fullAttackArmy(stock);
+  assert.equal(armyPopulation(selected),50000);
+  assert.ok(selected["Particle Blaster"]>0&&selected["Rover Scout"]>0&&selected["Railgunner"]>0&&selected["Hover Drone Rider"]>0);
+  assert.ok(Object.entries(selected).every(([unit,n])=>n<=stock[unit]));
 });

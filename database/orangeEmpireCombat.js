@@ -134,8 +134,8 @@ function schedule(db, game, now) {
     if(emperorFallback){
       const commander=commanders.find(row=>row.id===10);
       const state=JSON.parse(commander.state);
-      const army=tactics.fullAttackArmy(state.army)||(armyPopulation(state.army)<50000
-        ?Object.fromEntries(Object.entries(state.army).filter(([,count])=>count>0)):tactics.balancedArmy(state.army,50000));
+      const army=tactics.fullAttackArmy(state.army);
+      if(!army)return;
       selected={commander,state,army};
     }
     const {commander,state,army}=selected;
@@ -351,22 +351,25 @@ function settle(db, game, now) {
 
 function mapAttacks(db, userId) {
   if (!combatEnabled()) return [];
-  return db.prepare(`SELECT a.id,a.commander_id,a.player_id,a.station_id,a.origin_x,a.origin_y,a.x,a.y,a.launched_at,a.arrives_at,u.username,
+  return db.prepare(`SELECT a.army AS dispatched_army,a.id,a.commander_id,a.player_id,a.station_id,a.origin_x,a.origin_y,a.x,a.y,a.launched_at,a.arrives_at,u.username,
       (SELECT COUNT(*) FROM orange_empire_support s WHERE s.attack_id=a.id AND s.returns_at IS NULL) AS support_count,
       EXISTS(SELECT 1 FROM orange_empire_support s WHERE s.attack_id=a.id AND s.sender_id=?) AS joined
     FROM orange_empire_attacks a JOIN users u ON u.id=a.player_id
     WHERE a.result IS NULL AND (a.player_id=? OR a.player_id IN (
       SELECT ally.user_id FROM alliance_members me JOIN alliance_members ally ON ally.alliance_id=me.alliance_id WHERE me.user_id=?))
-    ORDER BY a.arrives_at,a.id`).all(userId,userId,userId);
+    ORDER BY a.arrives_at,a.id`).all(userId,userId,userId)
+    .map(({dispatched_army,...row})=>({...row,population:armyPopulation(JSON.parse(dispatched_army||"{}"))}));
 }
 
 function reports(db,userId,limit=20,includeReplay=false) {
   return db.prepare(`SELECT a.id,a.commander_id,a.player_id,a.station_id,a.arrives_at,
-      a.x,a.y,json_extract(a.result,'$.cancelled') AS cancelled, json_extract(a.result,'$.victory') AS victory,
+      a.x,a.y,a.origin_x,a.origin_y,a.army AS dispatched_army,json_extract(a.result,'$.cancelled') AS cancelled, json_extract(a.result,'$.victory') AS victory,
       json_extract(a.result,'$.loot') AS loot,json_extract(a.result,'$.totalLoot') AS totalLoot,
       json_extract(a.result,'$.cargoCapacity') AS cargoCapacity, json_extract(a.result,'$.report') AS report, json_extract(a.result,'$.knights') AS knights, json_extract(a.result,'$.traceVersion') AS traceVersion,
       json_extract(a.result,'$.participants') AS participants,json_extract(a.result,'$.combatXp') AS combatXp,
-      json_extract(a.result,'$.defenseRewards') AS defenseRewards
+      json_extract(a.result,'$.defenseRewards') AS defenseRewards,
+      json_extract(a.result,'$.survivors') AS survivors,json_extract(a.result,'$.defenderSurvivors') AS defenderSurvivors,
+      json_extract(a.result,'$.defendingArmies') AS defendingArmies
     FROM orange_empire_attacks a WHERE a.result IS NOT NULL AND (a.player_id=? OR EXISTS
       (SELECT 1 FROM orange_empire_support s WHERE s.attack_id=a.id AND s.sender_id=?) OR
       EXISTS (SELECT 1 FROM json_each(a.result,'$.defenseRewards') WHERE json_extract(value,'$.userId')=?) OR
@@ -374,14 +377,14 @@ function reports(db,userId,limit=20,includeReplay=false) {
         SELECT 1 FROM json_each(a.result,'$.contingentSurvivors') WHERE CAST(key AS INTEGER)=?
       )))
     ORDER BY a.arrives_at DESC,a.id DESC LIMIT ?`).all(userId,userId,userId,userId,limit)
-    .map(({cancelled,victory,loot,totalLoot,cargoCapacity,report,knights,traceVersion,participants,combatXp,defenseRewards,...row})=>{
+    .map(({cancelled,victory,loot,totalLoot,cargoCapacity,report,knights,traceVersion,participants,combatXp,defenseRewards,survivors,defenderSurvivors,defendingArmies,dispatched_army,...row})=>{
       const rounds=JSON.parse(report||"[]");
-      return {...row,result:{
+      return {...row,units:JSON.parse(dispatched_army||"{}"),result:{
         cancelled:!!cancelled,victory:!!victory,...(loot?{loot:JSON.parse(loot),totalLoot,cargoCapacity}:{}),
         report:rounds.map(round=>({
           round:round.round,events:(round.events||[]).filter(event=>event.deserted>0)
         })).filter(round=>round.events.length),
-        ...(includeReplay?{defenseRewards:defenseRewards?JSON.parse(defenseRewards):null,participants:participants?JSON.parse(participants):null,combatXp:combatXp?JSON.parse(combatXp):null,knights:knights?JSON.parse(knights):null,replay:traceVersion?{traceVersion,report:rounds}:null}:{})
+        ...(includeReplay?{survivors:JSON.parse(survivors||"null"),defenderSurvivors:JSON.parse(defenderSurvivors||"null"),defendingArmies:JSON.parse(defendingArmies||"null"),defenseRewards:defenseRewards?JSON.parse(defenseRewards):null,participants:participants?JSON.parse(participants):null,combatXp:combatXp?JSON.parse(combatXp):null,knights:knights?JSON.parse(knights):null,replay:traceVersion?{traceVersion,report:rounds}:null}:{})
       }};
     });
 }
