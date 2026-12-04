@@ -12,6 +12,7 @@ const {
 const allianceId = "orange-empire";
 const commanderCount = 10;
 const maxCommanderLevel = maxPlayerLevel + 5;
+const knightLevelCap = 50;
 const resourcesByBuilding = {
   Gold: "Gold Synthesizer", Iron: "Iron Driller", Water: "Water Extractor", Solar: "Solar Array"
 };
@@ -27,24 +28,27 @@ const gearSlots = ["HELMET","ARMOR","BOOTS","WEAPON","SHIELD","GLOVES"];
 
 function knightSchedule(now) {
   const day=Math.max(0,Math.floor((now-knightEpoch)/utcDayMs));
-  return {day,level:Math.min(50,day+1),nextLevelAt:day>=49?null:knightEpoch+(day+1)*utcDayMs};
+  return {day,level:Math.min(knightLevelCap,day+1),nextLevelAt:day>=knightLevelCap-1?null:knightEpoch+(day+1)*utcDayMs};
 }
 
 function advanceKnight(state,id,now) {
   const schedule=knightSchedule(now);
   const knight=state.knight||{};
   const day=Math.max(knight.dailyResetDay??-1,schedule.day);
-  const level=Math.min(50,day+1);
   if(knight.dailyResetDay===day&&gearSlots.every(slot=>knight.equippedItems?.[slot]))return false;
-  const rarity=rarityForEquipmentLevel(level);
+  const gearLevel=Math.min(knightLevelCap,day+1);
+  const level=knight.levelGrant278
+    ? Math.min(knightLevelCap,knight.level+day-(knight.dailyResetDay??day))
+    : gearLevel;
+  const rarity=rarityForEquipmentLevel(gearLevel);
   const equippedItems=Object.fromEntries(gearSlots.map(slot=>{
     const previous=knight.equippedItems?.[slot];
     const name="Plasma "+slot[0]+slot.slice(1).toLowerCase();
-    const seed=previous||{id:`orange-${id}-${slot.toLowerCase()}`,name,stars:1,...rollEquipmentBonuses(slot,rarity,1,level)};
-    return [slot,normalizeEquipmentItem({...seed,slot,level,rarity,restorationLocked:false})];
+    const seed=previous||{id:`orange-${id}-${slot.toLowerCase()}`,name,stars:1,...rollEquipmentBonuses(slot,rarity,1,gearLevel)};
+    return [slot,normalizeEquipmentItem({...seed,slot,level:gearLevel,rarity,restorationLocked:false})];
   }));
   state.knight={...knight,level,equippedItems,dailyResetDay:day,
-    nextLevelAt:level<50?knightEpoch+(day+1)*utcDayMs:null};
+    nextLevelAt:level<knightLevelCap?knightEpoch+(day+1)*utcDayMs:null};
   return true;
 }
 
@@ -63,6 +67,7 @@ function migrate(db) {
       state TEXT NOT NULL,
       UNIQUE (x,y)
     );
+    CREATE TABLE IF NOT EXISTS orange_empire_migrations (version INTEGER PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS orange_empire_bootstrap (
       commander_id INTEGER PRIMARY KEY REFERENCES orange_empire_commanders(id),
       applied_at INTEGER NOT NULL
@@ -104,6 +109,26 @@ function migrate(db) {
     CREATE INDEX IF NOT EXISTS orange_empire_support_returns ON orange_empire_support(returns_at) WHERE returned_at IS NULL;
   `);
   tactics.migrate(db);
+  const grant = db.transaction(() => {
+    if (!db.prepare("INSERT OR IGNORE INTO orange_empire_migrations(version) VALUES (278)").run().changes) return [];
+    const rows = db.prepare("SELECT id,state FROM orange_empire_commanders ORDER BY id").all();
+    const save = db.prepare("UPDATE orange_empire_commanders SET state=? WHERE id=?");
+    const appliedAt = Date.now();
+    const changes = [];
+    for (const row of rows) {
+      const state = JSON.parse(row.state);
+      const knight = state.knight || {};
+      if (knight.levelGrant278) continue;
+      const before = Number(knight.level) || 1;
+      const after = Math.min(knightLevelCap, before + 5);
+      state.knight = { ...knight, level: after, levelGrant278: { appliedAt } };
+      if (after === knightLevelCap) state.knight.nextLevelAt = null;
+      save.run(JSON.stringify(state), row.id);
+      changes.push({ commanderId: row.id, before, after });
+    }
+    return changes;
+  }).immediate();
+  if (grant.length) console.info("Orange Empire Knight grant #278", JSON.stringify(grant));
 }
 
 function initialState(army) {
