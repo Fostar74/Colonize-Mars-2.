@@ -1193,8 +1193,8 @@ function Map() {
         </div>
       </section>}
       {!marsOpen && <nav aria-label={t("Earth landmarks","Забележителности на Земята")}
-        style={{position:"absolute",right:46,bottom:`calc(${edgeHudInset+62}px + min(29vw,148px))`,zIndex:11,
-          display:"grid",justifyItems:"end",gap:4}}>
+        style={{position:"absolute",right:12,top:52,zIndex:11,
+          display:"flex",flexWrap:"wrap",justifyContent:"flex-end",maxWidth:"calc(100% - 24px)",gap:4}}>
         {earthLandmarks.map(({key,cell:[x,y],name:[en,bg]})=><button key={key} type="button"
           onClick={()=>centerMapOn(x,y)} style={{background:"#142b39",color:"#e9f6ff",border:"1px solid #64a9c9",
             borderRadius:6,padding:"6px 8px",minHeight:33,fontSize:12,cursor:"pointer"}}>
