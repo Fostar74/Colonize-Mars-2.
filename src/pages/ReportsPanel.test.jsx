@@ -44,7 +44,7 @@ test("opening a leaf clears only that category and keeps all pages",async()=>{
     expect(screen.queryByRole("checkbox",{name:"Unread only"})).toBeNull();
     fireEvent.click(screen.getByRole("button",{name:/Economy/}));
     await waitFor(()=>expect(categories).toEqual(["scout","gathering"]));
-    expect(screen.getByText("1 gold").closest("p")).toHaveTextContent("Your workers returned to your base and brought 1 gold.");
+    expect(screen.getByText("1 gold").closest("p").textContent).toBe("Your workers returned to your base and brought 1 gold.");
     fireEvent.click(screen.getByRole("button",{name:/^Trade/}));
     await waitFor(()=>expect(categories).toEqual(["scout","gathering","trade"]));
     expect(screen.getByRole("heading",{name:/Trade report/})).toBeTruthy();
@@ -87,7 +87,7 @@ test.each([
     expect(screen.queryByRole("navigation",{name:pages})).toBeNull();
     fireEvent.click(screen.getByRole("button",{name:/Espionage|Шпионажи/}));
     expect(headings()).toHaveLength(5);
-    expect(screen.getByText("1 / 2")).toBeTruthy();
+    expect(screen.getByRole("button",{name:"1"}).getAttribute("aria-current")).toBe("page");
     expect(global.fetch.mock.calls[0][0]).toMatch(/\?history=1$/);
   }finally{
     global.fetch=fetchBefore;
