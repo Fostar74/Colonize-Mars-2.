@@ -596,7 +596,8 @@ router.get("/events/:userId",requireSession,(req,res)=>{
   try{
     const userId=Number(req.params.userId);
     const saturdayInvasion=db.getSaturdayAllianceInvasion(userId),motherShip=db.getMothershipEvent(userId),labyrinth=db.getLabyrinthStatus(userId);
-    res.json({saturdayInvasion,motherShip,labyrinth,serverTime:Date.now()});
+    const serverTime=Date.now();
+    res.json({saturdayInvasion,motherShip,labyrinth,hiddenFortress:db.fortressSummary(userId,serverTime),serverTime});
   }
   catch(error){console.error("Events:",error);res.status(500).json({message:"Events unavailable."});}
 });

@@ -259,6 +259,7 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
   const navigate=useNavigate();
   const [data,setData]=useState(null);
   const [motherShip,setMotherShip]=useState(null);
+  const [hiddenFortress,setHiddenFortress]=useState(null);
   const [labyrinth,setLabyrinth]=useState(null);
   const [labyrinthBattle,setLabyrinthBattle]=useState(null);
   const [labyrinthImpact,setLabyrinthImpact]=useState(0);
@@ -291,6 +292,7 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
     }
     setData(result.saturdayInvasion);
     setMotherShip(result.motherShip||null);
+    setHiddenFortress(result.hiddenFortress||null);
     if(labyrinthWork.current||revision!==labyrinthRevision.current)return;
     const battleResponse=await fetch(api+"/events/labyrinth/battle",{method:"POST",headers,body:JSON.stringify({userId:Number(userId),action:"status"})});
     const battleResult=battleResponse.ok?await battleResponse.json():null;
@@ -503,6 +505,16 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
       <p>{t("30 floors · 10 chambers per floor · Player-controlled combat","30 нива · 10 зали на ниво · Битки, управлявани от играча")}</p>
       <button type="button" onClick={()=>{setLabyrinthOpen(true);setLabyrinthInside(Boolean(labyrinthBattle));}} style={{padding:"15px 32px",fontSize:18,fontWeight:900,background:"#ae6b27",color:"white",borderRadius:10}}>🚪 {labyrinthBattle?t("Continue battle","Продължи битката"):t("ENTER THE LABYRINTH","ВЛЕЗ В ЛАБИРИНТА")}</button>
     </div>
+    <section style={{marginTop:16,padding:16,border:"1px solid #42627a",borderRadius:12,color:"#e9f0f4",
+      backgroundColor:"#102231",backgroundImage:`linear-gradient(90deg,#081420ef,#0814209c),url("${process.env.PUBLIC_URL||""}/earth-map/hidden-fortress.webp")`,
+      backgroundSize:"cover",backgroundPosition:"center"}}>
+      <EventCountdown reset title={t("The Hidden Fortress","Скритата крепост")} clock={eventClock}
+        schedule={{startsAt:hiddenFortress?.week,endsAt:hiddenFortress?.nextWeek}}
+        remainingAttempts={hiddenFortress?`${hiddenFortress.attemptsRemaining}/${hiddenFortress.maxAttempts}`:null}/>
+      <p>{t("Unlocks at Cyber Knight level 10.","Отключва се на ниво 10 на Cyber Knight.")}
+        {hiddenFortress&&<> · {hiddenFortress.knightLevel}/{hiddenFortress.requiredLevel}</>}</p>
+      <button type="button" onClick={()=>navigate("/hidden-fortress")}>{t("Open the Hidden Fortress","Отвори Скритата крепост")}</button>
+    </section>
     {labyrinthOpen&&createPortal(<div role="dialog" aria-modal="true" aria-label={t("Cyber Knight Labyrinth","Лабиринтът на Cyber Knight")} style={{position:"fixed",inset:0,zIndex:99999,background:"#02050df2",overflowY:"auto",padding:"clamp(8px,2vw,28px)"}}>
       <div style={{maxWidth:1400,margin:"auto",minHeight:"100%"}}>
           <section style={{position:"relative",border:"1px solid #896da9",borderRadius:14,padding:16,background:"linear-gradient(145deg,#11101b,#282035)",color:"#f5edff",minHeight:"100%"}}>

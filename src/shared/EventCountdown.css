@@ -8,3 +8,4 @@
 .event-countdown-boxes strong,.event-countdown-boxes small { display:block; }
 .event-countdown-boxes strong { font-size:1.2rem; font-variant-numeric:tabular-nums; }
 .event-countdown-boxes small { overflow-wrap:anywhere; }
+.event-countdown--reset { background:transparent; border:0; padding:0; }
