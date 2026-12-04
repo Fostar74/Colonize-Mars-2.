@@ -172,25 +172,39 @@ function humanStrike(db,userId,input,now) {
 
 function tick(db, game, now) {
   const period = periodAt(now);
-  db.transaction(() => {
+  const participation = db.transaction(() => {
     settle(db, period.week, now);
-    if(weekIsSettled(db,period.week))return;
+    if(weekIsSettled(db,period.week))return [];
+    const firstAfterGrant = new Map();
+    const seenAfterGrant = db.prepare("SELECT 1 FROM fortress_attempts WHERE entrant=? AND fought_at>=? AND report<>'{}' LIMIT 1");
     const slots = Math.min(maxAttempts, 1 + Math.floor((now-period.day)/(dayMs/maxAttempts)));
     for (const row of db.prepare("SELECT id,state FROM orange_empire_commanders ORDER BY id").all()) {
       const entrant = commander(row.id);
       const spent = used(db,entrant.key,period.day);
       if (spent >= slots) continue;
-      const snapshot = game.fortressNpcSnapshot(JSON.parse(row.state));
+      const state = JSON.parse(row.state);
+      const snapshot = game.fortressNpcSnapshot(state);
       if (snapshot.knightLevel < requiredLevel) continue;
       for (let slot=spent;slot<slots;slot++) {
         const reserved=reserve(db,entrant,period.day+":"+slot,period,now,snapshot);
         if(reserved.error)break;
         const {id,battle}=reserved;
+        const grant = state.knight?.levelGrant278;
+        if (slot === spent && grant && !seenAfterGrant.get(entrant.key, grant.appliedAt)) {
+          firstAfterGrant.set(row.id, { knightLevel: snapshot.knightLevel, attempts: 0 });
+        }
+        if (firstAfterGrant.has(row.id)) firstAfterGrant.get(row.id).attempts++;
         while(!battle.state.outcome)tactics.autoStrike(battle.state);
         finish(db,id,battle,now);
       }
     }
+    if (!firstAfterGrant.size) return [];
+    return db.prepare(ranking).all(period.week).flatMap((row, index) => {
+      const result = firstAfterGrant.get(row.commander_id);
+      return result ? [{ commanderId: row.commander_id, rank: index + 1, cleared: row.cleared, ...result }] : [];
+    });
   }).immediate();
+  if (participation.length) console.info("Hidden Fortress Orange Empire participation #278", JSON.stringify(participation));
 }
 
 function summary(db, game, userId, now) {
