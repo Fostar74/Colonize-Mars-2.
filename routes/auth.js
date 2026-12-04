@@ -586,6 +586,14 @@ router.post("/hidden-fortress/:userId/attempt",requireAuthenticatedPlayer,(req,r
   res.json({...result,status});
 });
 
+router.post("/hidden-fortress/:userId/strike",requireAuthenticatedPlayer,(req,res)=>{
+  const userId=Number(req.params.userId);
+  const result=db.fortressStrike(userId,req.body||{});
+  const status=db.fortressStatus(userId);
+  if(result.error)return res.status(result.error==="invalid"?400:409).json({error:result.error,status});
+  res.json({...result,status});
+});
+
 router.get("/hidden-fortress/:userId/reports/:id",requireAuthenticatedPlayer,(req,res)=>{
   const result=db.fortressReport(Number(req.params.userId),Number(req.params.id));
   if(!result)return res.status(404).json({error:"missing"});
