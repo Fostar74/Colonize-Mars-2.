@@ -5,18 +5,24 @@ const planets = {
 
 const EARTH_TILE_SIZE = 120;
 const project = (x, y, scale, offset) => ({
-  x: offset.x + (x - y) * scale / 2,
-  y: offset.y + (x + y) * scale / 4,
+  x: offset.x + x * scale,
+  y: offset.y + y * scale,
 });
 const unproject = (point, scale, offset) => ({
-  x: (point.x - offset.x + 2 * (point.y - offset.y)) / scale,
-  y: (offset.x - point.x + 2 * (point.y - offset.y)) / scale,
+  x: (point.x - offset.x) / scale,
+  y: (point.y - offset.y) / scale,
 });
-const markerPoint = (item, scale, offset) => project(item.x - .5, item.y - .5, scale, offset);
-const cameraOffset = (world, pixel, scale) => {
-  const projected = project(world.x, world.y, scale, { x: 0, y: 0 });
-  return { x: pixel.x - projected.x, y: pixel.y - projected.y };
-};
+// Set the ground anchor low in every cell so top-row roofs fit inside the world.
+const GROUND_ANCHOR_Y = .88;
+const markerPoint = (item, scale, offset) => project(item.x - .5, item.y - 1 + GROUND_ANCHOR_Y, scale, offset);
+const clampCameraOffset = (offset, viewport, scale, size) => ({
+  x: Math.max(Math.min(0, viewport.width - size * scale), Math.min(0, offset.x)),
+  y: Math.max(Math.min(0, viewport.height - size * scale), Math.min(0, offset.y)),
+});
+const cameraOffset = (world, viewport, scale, size) => clampCameraOffset({
+  x: viewport.width / 2 - world.x * scale,
+  y: viewport.height / 2 - world.y * scale,
+}, viewport, scale, size);
 const visible = (point, width, height, margin = 0) =>
   point.x >= -margin && point.y >= -margin && point.x <= width + margin && point.y <= height + margin;
 
@@ -108,30 +114,40 @@ function routeGeometry(from, to, progress) {
   };
 }
 
-function paintTerrain(ctx, { planet, width, height, scale, offset, image, texture, grid, quality }) {
+const earthHorizon = image => Math.floor(image.height * .28);
+
+function paintTerrain(ctx, { planet, width, height, scale, offset, image, texture, land, occupied = [], grid, quality }) {
   ctx.fillStyle = "#0d1c25";
   ctx.fillRect(0, 0, width, height);
 
-  const corners = [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: 0, y: height }, { x: width, y: height }]
-    .map(point => unproject(point, scale, offset));
-  const bounds = axis => [
-    Math.max(0, Math.floor(Math.min(...corners.map(point => point[axis])))),
-    Math.min(planet.size, Math.ceil(Math.max(...corners.map(point => point[axis])))),
-  ];
-  const [left, right] = bounds("x");
-  const [top, bottom] = bounds("y");
+  const first = unproject({ x: 0, y: 0 }, scale, offset);
+  const last = unproject({ x: width, y: height }, scale, offset);
+  const left = Math.max(0, Math.floor(first.x)), right = Math.min(planet.size, Math.ceil(last.x));
+  const top = Math.max(0, Math.floor(first.y)), bottom = Math.min(planet.size, Math.ceil(last.y));
   const step = quality === "High" ? 2 : 4;
   ctx.save();
-  ctx.transform(scale / 2, scale / 4, -scale / 2, scale / 4, offset.x, offset.y);
+  ctx.transform(scale, 0, 0, scale, offset.x, offset.y);
   ctx.fillStyle = planet.ground;
   ctx.fillRect(0, 0, planet.size, planet.size);
   if (image && right > left && bottom > top) {
     ctx.imageSmoothingQuality = quality === "High" ? "high" : "medium";
-    const horizon = Math.floor(image.height * .28);
+    const horizon = earthHorizon(image);
     const unitX = image.width / planet.size;
     const unitY = (image.height - horizon) / planet.size;
     ctx.drawImage(image, left * unitX, horizon + top * unitY, (right - left) * unitX, (bottom - top) * unitY,
       left, top, right - left, bottom - top);
+  }
+  if (land) {
+    const cells = new Set();
+    for (const item of occupied) {
+      const x = Number(item.x) - 1, y = Number(item.y) - 1;
+      if (x < left - 1 || x > right || y < top - 1 || y > bottom) continue;
+      const key = y * planet.size + x;
+      if (!cells.has(key) && land.hasWater(x, y)) {
+        cells.add(key);
+        ctx.drawImage(land.patch, x - .18, y + .14, 1.36, 1);
+      }
+    }
   }
   if (texture && right > left && bottom > top) {
     const relief = ctx.createPattern(texture, "repeat");
@@ -188,4 +204,4 @@ function paintTerrain(ctx, { planet, width, height, scale, offset, image, textur
   ctx.restore();
 }
 
-module.exports = { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain };
+module.exports = { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, clampCameraOffset, earthHorizon, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain };

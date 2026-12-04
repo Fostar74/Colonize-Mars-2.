@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry } = require("../src/shared/planetMap");
-const offset = { x: 597, y: -2485 };
+const { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, clampCameraOffset, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry } = require("../src/shared/planetMap");
+const offset = { x: -5350, y: -5500 };
 const near = (actual, expected) => {
   assert.ok(Math.abs(actual.x - expected.x) < 1e-9);
   assert.ok(Math.abs(actual.y - expected.y) < 1e-9);
@@ -9,18 +9,42 @@ const near = (actual, expected) => {
 const overlaps = (a, b) => Math.abs(a.x - b.x) < (a.width + b.width) / 2 &&
   Math.abs(a.y - b.y) < (a.height + b.height) / 2;
 
-test("fixed Earth projection preserves logical coordinates through pan", () => {
+test("square tiles preserve logical coordinates and a shared route anchor", () => {
   assert.equal(planets.earth.size, 100);
   assert.equal(planets.mars.size, 200);
   assert.equal(EARTH_TILE_SIZE, 120);
   const scale = EARTH_TILE_SIZE;
-  const pixel = { x: 540, y: 350 };
-  const world = unproject(pixel, scale, offset);
-  const shifted = { x: 580, y: 310 };
-  const camera = cameraOffset(world, shifted, scale);
-  near(project(world.x, world.y, scale, camera), shifted);
-  const tile = { x: 100, y: 1 };
-  near(unproject(markerPoint(tile, scale, camera), scale, camera), { x: 99.5, y: .5 });
+  near(unproject(project(99.5, .5, scale, offset), scale, offset), { x: 99.5, y: .5 });
+  const origin = project(0, 0, scale, offset);
+  near(project(1, 0, scale, offset), { x: origin.x + scale, y: origin.y });
+  near(project(0, 1, scale, offset), { x: origin.x, y: origin.y + scale });
+  const tile = { x: 50, y: 50 };
+  const [building] = arrangeMarkers([["castle", [tile]]], scale, offset);
+  near(markerPoint(tile, scale, offset), building);
+});
+
+test("camera clamps all four corners, touch overscroll, and resize at fixed scale", () => {
+  const scale = EARTH_TILE_SIZE;
+  const size = planets.earth.size;
+  const span = size * scale;
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    for (const x of [.5, 99.5]) {
+      for (const y of [.5, 99.5]) {
+        const expected = { x: x < 1 ? 0 : viewport.width - span, y: y < 1 ? 0 : viewport.height - span };
+        near(cameraOffset({ x, y }, viewport, scale, size), expected);
+        const overscroll = { x: expected.x + (x < 1 ? 250 : -250), y: expected.y + (y < 1 ? 250 : -250) };
+        near(clampCameraOffset(overscroll, viewport, scale, size), expected);
+        const item = { x: x < 1 ? 1 : 100, y: y < 1 ? 1 : 100 };
+        const [marker] = arrangeMarkers([["castle", [item]]], scale, expected);
+        const art = { width: 100, height: 96 };
+        const footprint = spriteBounds(marker, art);
+        assert.ok(footprint.x >= 0 && footprint.y >= 0);
+        assert.ok(footprint.x + footprint.width <= viewport.width && footprint.y + footprint.height <= viewport.height);
+        assert.equal(markerAt([marker], marker, item.x, item.y), marker);
+      }
+    }
+  }
+  near(clampCameraOffset({ x: -40, y: 30 }, { width: span, height: span }, scale, size), { x: 0, y: 0 });
 });
 
 test("full-height sprites fill the ground slot and select the visible painted roof", () => {
@@ -30,16 +54,17 @@ test("full-height sprites fill the ground slot and select the visible painted ro
     ["station", [{ x: 51, y: 50 }]],
     ["mine", [{ x: 50, y: 51 }]],
   ], EARTH_TILE_SIZE, offset).map(marker => ({ ...marker, artwork }));
-  const [back, , , front] = markers;
+  const back = markers[0];
+  const front = markers.find(marker => marker.item.x === 51 && marker.item.y === 51);
   const bounds = spriteBounds(front, artwork);
   assert.ok(bounds.width > EARTH_TILE_SIZE * .85);
   assert.ok(bounds.height > EARTH_TILE_SIZE / 2);
   assert.equal(bounds.y + bounds.height, front.y);
   assert.ok(Math.abs(bounds.width / bounds.height - 900 / 677) < 1e-9);
-  const sharedPixel = { x: front.x, y: back.y - 8 };
-  assert.equal(markerAt(markers, sharedPixel, 50, 50), front);
-  assert.equal(markerAt(markers, sharedPixel, 50, 50, true), back);
-  assert.equal(markerAt(markers, { x: back.x, y: bounds.y + 1 }, 50, 50), back);
+  const frontRoof = { x: front.x, y: bounds.y + 22 };
+  assert.equal(markerAt(markers, frontRoof, 50, 50), front);
+  assert.equal(markerAt(markers, frontRoof, 50, 50, true), back);
+  assert.equal(markerAt(markers, { x: back.x, y: back.y - 38 }, 50, 50), back);
 
   const occupied = markers.map(marker => {
     const box = spriteBounds(marker, artwork);
