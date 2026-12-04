@@ -177,6 +177,25 @@ test("Draft uses canonical target damage, equal HP, and one full heal",()=>{
   assert.equal(tactics.publicBattle(1,mirror,1).eligible.some(choice=>choice.targets.includes("Demolition Bot")),true);
 });
 
+test("Fortress attacks use the PvP infantry damage value against both elite units",()=>{
+  const {playerTypes,troopAttack}=require("../shared/combatEngine");
+  const friendly=armyFor(chosen);
+  const enemy=armyFor(["AI General","Gene Warrior","Mech Walker","Missile Carrier"]);
+  for(const unit of ["AI General","Gene Warrior"]){
+    const battle=tactics.createBattle({army:enemy,unitUpgrades:upgradesFor(enemy)},
+      {unitUpgrades:upgradesFor(friendly)},1,{draftArmy:friendly});
+    const attacker=battle.sides[0].find(group=>group.unit==="Explorer Trooper");
+    const elite=battle.sides[1].find(group=>group.unit===unit);
+    assert.equal(playerTypes[unit].category,"infantry");
+    assert.equal(elite.category,playerTypes[unit].category);
+    assert.notEqual(attacker.attackVs.infantry,attacker.attackVs.mobile);
+    const expected=Math.round(attacker.count*troopAttack(attacker,playerTypes[unit]));
+    assert.ok(expected<elite.count*elite.hp);
+    const [hit]=tactics.strike(battle,attacker.unit,unit);
+    assert.equal(hit.damage,expected);
+  }
+});
+
 test("Selecting different groups and targets can change the result of the same seeded obstacle",()=>{
   const {createBattle,strike,publicBattle,autoStrike}=tactics;
   const obstacle=obstacles[11];
