@@ -196,11 +196,11 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
   </article>;
   const gatheringReport=report=>{
     const key=String(report.resource).toLowerCase();
-    const resource={gold:t("Gold","злато"),iron:t("Iron","желязо"),water:t("Water","вода"),solar:t("Solar energy","слънчева енергия")}[key]||report.resource;
+    const resource={gold:t("gold","злато"),iron:t("iron","желязо"),water:t("water","вода"),solar:t("solar energy","слънчева енергия")}[key]||report.resource;
     const image={gold:gatherGold,iron:gatherIron,water:gatherWater,solar:gatherSolar}[key];
     const amount=Number(report.amount||0).toLocaleString(locale);
     return <article key={"gathering-"+report.id} style={card}>
-      <p>{t("Your workers returned to your base and brought","Вашите работници се завърнаха във вашата база и донесоха")}{" "}{image&&<img src={image} alt="" width={22} height={22} style={{verticalAlign:"middle",objectFit:"contain"}}/>} <strong>{amount} {resource}</strong>.</p>
+      <p>{image&&<img src={image} alt="" width={22} height={22} style={{verticalAlign:"middle",objectFit:"contain",marginInlineEnd:6}}/>}{t("Your workers returned to your base and brought","Вашите работници се завърнаха във вашата база и донесоха")}{" "}<strong>{amount} {resource}</strong>.</p>
       <ReportTime at={new Date(report.returnedAt).getTime()}/>
       {shareControls("gathering",report.id)}
     </article>;
