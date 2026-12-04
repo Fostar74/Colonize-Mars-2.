@@ -22,6 +22,9 @@ const {calculateCargoCapacity,calculateLoot,resourceNames,unprotectedResources} 
 const {xpForKills,awardHuman} = require("./combatXp");
 const playerAvatars = require("./playerAvatars");
 const earthChapter = require("./earthChapter");
+const stationRules=require("./earthStationRules");
+const orangeRace=require("./orangeEmpireRace");
+const alienMissionRules=require("./alienMissionRules");
 const fortress = require("./hiddenFortress");
 const orangeEmpire = require("./orangeEmpire");
 const orangeEmpireCombat = require("./orangeEmpireCombat");
@@ -32,7 +35,7 @@ const research = require("../src/shared/allianceResearch");
 const craftingCosts = require("../src/shared/craftingCosts");
 const alienBases = require("../src/shared/alienBases");
 const alienBaseCombat = require("./alienBaseCombat");
-const {rarityByStars,rarityBonusPercent,rarityUnlockLevel,starsForAlienMission,rollEquipmentBonuses,normalizeEquipmentItem,equipmentCombatBonuses,forgeSlotPercent} = require("../src/shared/cyberKnightEquipment");
+const {rarityByStars,rarityBonusPercent,rarityUnlockLevel,rollEquipmentBonuses,normalizeEquipmentItem,equipmentCombatBonuses,forgeSlotPercent} = require("../src/shared/cyberKnightEquipment");
 const spaceStations = require("../src/shared/spaceStations");
 const {units: formationUnits, marchLimit, defaultFormation, normalizeFormation} = require("../src/shared/formations");
 const {cargoDepotLimits,baseProductionPerHour,unitUpgradeLabReduction,specialUnitCombatBonuses,unitPrice,upgradePrice,unitRequirement,buildingMaxLevel,buildingRequirements,buildingDuration,buildingPrice,unitTrainingDuration,unitUpgradeDetails,armyTravelDuration} = require("../src/shared/unitEconomy");
@@ -577,6 +580,7 @@ class DatabaseManager {
 
     if(!db.pragma("table_info(alliance_station_defenders)").some(column=>column.name==="knight_level"))
       db.exec("ALTER TABLE alliance_station_defenders ADD COLUMN knight_level INTEGER");
+    orangeRace.migrate(db);
     earthChapter.migrate(db);
     playerAvatars.migrate(db);
     orangeEmpireMines.migrate(db);
@@ -1756,7 +1760,7 @@ class DatabaseManager {
       cyberKnights.sort((a,b)=>b.knightLevel-a.knightLevel||b.prestige-a.prestige||a.username.localeCompare(b.username));
       alliances.sort((a,b)=>b.points-a.points||b.memberCount-a.memberCount||a.name.localeCompare(b.name));
     }
-    return {players,earthWinner,canInvite:["Leader","Co-Leader"].includes(member?.role),alliances:alliances.map(a=>({...officialAllianceProfile(a),pending:pending.has(a.id),joined:!!member})),cyberKnights};
+    return {players,earthWinner,orangeEmpireRace:process.env.ORANGE_EMPIRE_ENABLED==="true"?orangeRace.progress(db):null,canInvite:["Leader","Co-Leader"].includes(member?.role),alliances:alliances.map(a=>({...officialAllianceProfile(a),pending:pending.has(a.id),joined:!!member})),cyberKnights};
   }
   inviteToAlliance(userId, targetId){
     if(!Number.isSafeInteger(targetId)||targetId<1||targetId===userId)return {error:"Invalid player."};
@@ -2398,10 +2402,22 @@ class DatabaseManager {
   }
 
   fightAlienBase(userId,level,army,formation,equipped,{allHealth=0,...military}={}) {
+    return this.fightAlienBaseFor(level,army,formation,equipped,this.knightLevelForReport(userId),
+      (own,opponent)=>this.protocolCombatBonuses(userId,own,opponent),{allHealth,...military});
+  }
+
+  fightOrangeAlienBase(state,level,army,formation) {
+    const catalog=new Map(this.talentCatalog().map(({name,values})=>[name,values]));
+    return this.fightAlienBaseFor(level,army,formation,state.knight.equippedItems,state.knight.level,
+      (own,opponent)=>combatProtocolBonuses(name=>equippedProtocolValue(catalog.get(name)?.[(state.protocols?.[name]||0)-1]||0,name,own,opponent)),
+      {unitUpgrades:state.upgrades});
+  }
+
+  fightAlienBaseFor(level,army,formation,equipped,knightLevel,protocolsFor,{allHealth=0,...military}={}) {
     const defense=this.getAlienDefense(level);
     const gear=equipmentCombatBonuses(equipped);
     const alien=this.alienDefenseDetails(level,defense.knight,gear);
-    const protocols=this.protocolCombatBonuses(userId,gear,alien.gear);
+    const protocols=protocolsFor(gear,alien.gear);
     const defenderProtocols=alien.snapshot.effectiveProtocols;
     const {fight}=require("../shared/combatEngine");
     const result=fight(army,defense.army,formation,{
@@ -2415,7 +2431,7 @@ class DatabaseManager {
       },
     });
     const {knight,...alienDefense}=alien.snapshot;
-    return {...result,alienDefense,knights:{attacker:{kind:"cyber",level:this.knightLevelForReport(userId),equipped},defender:knight}};
+    return {...result,alienDefense,knights:{attacker:{kind:"cyber",level:knightLevel,equipped},defender:knight}};
   }
 
   getLegacyAlienArmy(level) {
@@ -2636,6 +2652,8 @@ class DatabaseManager {
         let settledResourceMines = 0;
         const nextEvent = db.prepare(`SELECT MIN(at) AS at FROM (
           SELECT MIN(spaceport_started_at)+${earthChapter.spaceshipDuration} AS at FROM alliance_space_stations WHERE spaceport_status='building'
+          UNION ALL
+          SELECT MIN(spaceport_started_at)+${earthChapter.spaceshipDuration} FROM orange_empire_station WHERE spaceport_status='building'
           UNION ALL
           SELECT MIN(arrives_at) AS at FROM player_missions WHERE resolved_at IS NULL
           UNION ALL SELECT MIN(arrives_at) FROM orange_empire_attacks WHERE result IS NULL
@@ -3978,30 +3996,31 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const {army,knight}=this.getAlienDefense(level);
       return {level,army,details:this.alienDefenseDetails(level,knight).snapshot};
     });
-    return {alienDefenses:Object.fromEntries(defenses.map(({level,details})=>[level,details])),scoutMissions,playerScoutMissions:this.getPlayerScoutMissions(userId,reportHistory?-1:30),playerMissions,invasionRoutes,supportRoutes,reinforcements,reinforcementSlots,invasionRecipients,rapidDeployment:this.protocolBonus(userId,"Rapid Deployment"),stations:this.getAlienStationStatus(userId),formations:this.getFormations(userId),allianceMineMarch:this.getAllianceMineMarch(userId),tradeModuleLevel:Math.min(3,Number(current.structures["Cargo Depot"]||0)),knightBusy,highestDefeated,nextLevel,defenders:this.getAlienArmy(nextLevel),garrisons:Object.fromEntries(defenses.map(({level,army})=>[level,army])),remaining:Math.max(0,20-used)+Number(knight.bonus_missions||0),bonusMissions:Number(knight.bonus_missions||0),prestige:Number(knight.prestige||0),used,missions,knightLevel:knight.knight_level,victories:knight.victories,gatheringReports,mothershipEvent};
+    return {alienDefenses:Object.fromEntries(defenses.map(({level,details})=>[level,details])),scoutMissions,playerScoutMissions:this.getPlayerScoutMissions(userId,reportHistory?-1:30),playerMissions,invasionRoutes,supportRoutes,reinforcements,reinforcementSlots,invasionRecipients,rapidDeployment:this.protocolBonus(userId,"Rapid Deployment"),stations:this.getAlienStationStatus(userId),formations:this.getFormations(userId),allianceMineMarch:this.getAllianceMineMarch(userId),tradeModuleLevel:Math.min(3,Number(current.structures["Cargo Depot"]||0)),knightBusy,highestDefeated,nextLevel,defenders:this.getAlienArmy(nextLevel),garrisons:Object.fromEntries(defenses.map(({level,army})=>[level,army])),remaining:Math.max(0,alienMissionRules.dailyLimit-used)+Number(knight.bonus_missions||0),bonusMissions:Number(knight.bonus_missions||0),prestige:Number(knight.prestige||0),used,missions,knightLevel:knight.knight_level,victories:knight.victories,gatheringReports,mothershipEvent};
   }
 
   getAlienStationStatus(userId){
     const now=Date.now();
     this.resolveStationProjects(now);
     this.resolveStationDefenders(now);
-    const ranked=db.prepare("SELECT a.id,a.name,COUNT(m.user_id) AS memberCount,COALESCE(SUM(p.xp),0) AS points FROM alliances a LEFT JOIN alliance_members m ON m.alliance_id=a.id LEFT JOIN player_talents p ON p.user_id=m.user_id GROUP BY a.id ORDER BY points DESC,memberCount DESC,a.name COLLATE NOCASE").all();
-    const eligible=ranked.slice(0,4).map((row,index)=>({...row,rank:index+1}));
+    const eligible=stationRules.eligibleAlliances(db,process.env.ORANGE_EMPIRE_ENABLED==="true");
     const member=db.prepare("SELECT m.alliance_id,m.role,a.name FROM alliance_members m JOIN alliances a ON a.id=m.alliance_id WHERE m.user_id=?").get(userId)||null;
     const personalGreen=Number(db.prepare("SELECT balance FROM player_green_crystals WHERE user_id=?").get(userId)?.balance||0);
     const personalRed=Number(db.prepare("SELECT balance FROM player_red_crystals WHERE user_id=?").get(userId)?.balance||0);
     const bank=member?db.prepare("SELECT green_balance,red_balance FROM alliance_crystal_bank WHERE alliance_id=?").get(member.alliance_id)||{green_balance:0,red_balance:0}:{green_balance:0,red_balance:0};
     const owned=db.prepare("SELECT s.*,a.name AS alliance_name FROM alliance_space_stations s JOIN alliances a ON a.id=s.alliance_id").all();
-    const ownerByStation=Object.fromEntries(owned.map(row=>[row.station_id,row]));
+    const npc=process.env.ORANGE_EMPIRE_ENABLED==="true"?orangeRace.progress(db):null;
+    const npcStation=db.prepare("SELECT *,'The Orange Empire' AS alliance_name FROM orange_empire_station").get();
+    const ownerByStation=Object.fromEntries([...owned,...(npcStation?[npcStation]:[])].map(row=>[row.station_id,row]));
     const ownStation=owned.find(row=>row.alliance_id===member?.alliance_id)||null;
     const eligibleAlliance=!!member&&eligible.some(row=>row.id===member.alliance_id);
     const defenders=db.prepare("SELECT d.station_id,d.user_id,u.username,d.army,d.status,d.sent_at,d.arrives_at FROM alliance_station_defenders d JOIN users u ON u.id=d.user_id ORDER BY d.station_id,d.status,d.user_id").all().map(row=>({...row,army:JSON.parse(row.army||"{}")}));
     const myDefense=ownStation?defenders.find(row=>row.station_id===ownStation.station_id&&row.user_id===userId)||null:null;
     return {
-      earthWinner:earthChapter.winner(db),required:10000,personalGreen,personalRed,allianceGreen:Number(bank.green_balance||0),allianceRed:Number(bank.red_balance||0),
+      earthWinner:earthChapter.winner(db),orangeEmpireRace:npc,required:stationRules.stationGreen,personalGreen,personalRed,allianceGreen:Number(bank.green_balance||0),allianceRed:Number(bank.red_balance||0),
       allianceId:member?.alliance_id||null,allianceName:member?.name||null,allianceRole:member?.role||null,
       eligibleAlliance,rank:eligible.find(row=>row.id===member?.alliance_id)?.rank||null,ownStation:ownStation?.station_id||null,
-      canUnlock:!!member&&member.role==="Leader"&&eligibleAlliance&&!ownStation&&Number(bank.green_balance||0)>=10000,
+      canUnlock:!!member&&member.role==="Leader"&&eligibleAlliance&&!ownStation&&Number(bank.green_balance||0)>=stationRules.stationGreen,
       canDonate:!!member,canDefend:!!member&&!!ownStation,
       eligibleAlliances:eligible.map(({id,name,points,memberCount,rank})=>({id,name,points:Number(points||0),memberCount:Number(memberCount||0),rank})),
       myDefense,
@@ -4039,16 +4058,10 @@ Rewards are distributed per participating player, not once per alliance. / На�
 
   resolveStationProjects(now=Date.now()){
     return db.transaction(() => {
-      const rows=db.prepare("SELECT station_id,plasma_wall_status,plasma_wall_level,plasma_wall_started_at FROM alliance_space_stations").all();
-      for(const row of rows){
-        if(row.plasma_wall_status==="building"&&Number(row.plasma_wall_started_at||0)+86400000<=now){
-          const nextLevel=Math.min(20,Number(row.plasma_wall_level||0)+1);
-          db.prepare("UPDATE alliance_space_stations SET plasma_wall_level=?,plasma_wall_status=?,plasma_wall_started_at=NULL WHERE station_id=? AND plasma_wall_status='building' AND plasma_wall_started_at=?")
-            .run(nextLevel,nextLevel>=20?"built":"not_started",row.station_id,row.plasma_wall_started_at);
-        }
-      }
+      stationRules.finishWall(db,"alliance_space_stations",now);
+      stationRules.finishWall(db,"orange_empire_station",now);
       earthChapter.completeSpaceships(db,now);
-      return rows.length;
+      return db.prepare("SELECT COUNT(*) AS count FROM alliance_space_stations").get().count;
     }).immediate();
   }
 
@@ -4061,22 +4074,14 @@ Rewards are distributed per participating player, not once per alliance. / На�
       if(member.role!=="Leader")return {error:"Only the alliance leader can start construction."};
       const station=db.prepare("SELECT * FROM alliance_space_stations WHERE alliance_id=?").get(member.alliance_id);
       if(!station)return {error:"Unlock a station before starting construction."};
-      const isWall=kind==="plasma-wall";
-      if(isWall&&Number(station.plasma_wall_level||0)>=20)return {error:"The Plasma Wall is already at level 20."};
-      if(!isWall&&Number(station.plasma_wall_level||0)<20)return {error:"Reach Plasma Wall level 20 to unlock the Spaceport."};
-      const statusColumn=isWall?"plasma_wall_status":"spaceport_status";
-      const startColumn=isWall?"plasma_wall_started_at":"spaceport_started_at";
-      const status=station[statusColumn];
-      if(status==="building")return {error:"This structure is already under construction."};
-      if(!isWall&&status==="built")return {error:"The Spaceport has already been completed."};
-      const greenCost=isWall?100:3000,redCost=isWall?0:100;
-      const bank=db.prepare("SELECT green_balance,red_balance FROM alliance_crystal_bank WHERE alliance_id=?").get(member.alliance_id)||{green_balance:0,red_balance:0};
-      if(Number(bank.green_balance||0)<greenCost)return {error:"The alliance needs "+greenCost+" donated green crystals."};
-      if(Number(bank.red_balance||0)<redCost)return {error:"The alliance needs "+redCost+" donated red crystals."};
-      const now=Date.now(),duration=isWall?86400000:earthChapter.spaceshipDuration;
-      db.prepare("UPDATE alliance_crystal_bank SET green_balance=green_balance-?,red_balance=red_balance-? WHERE alliance_id=?").run(greenCost,redCost,member.alliance_id);
+      const bank=db.prepare("SELECT green_balance,red_balance FROM alliance_crystal_bank WHERE alliance_id=?").get(member.alliance_id);
+      const project=stationRules.quote(station,kind,bank);
+      if(project.error)return project;
+      const {statusColumn,startColumn,cost,durationMs,plasmaWallLevel}=project;
+      const now=Date.now();
+      db.prepare("UPDATE alliance_crystal_bank SET green_balance=green_balance-?,red_balance=red_balance-? WHERE alliance_id=?").run(cost.green,cost.red,member.alliance_id);
       db.prepare("UPDATE alliance_space_stations SET "+statusColumn+"='building',"+startColumn+"=? WHERE station_id=?").run(now,station.station_id);
-      return {success:true,kind,startedAt:now,completesAt:now+duration,cost:{green:greenCost,red:redCost},durationMs:duration,plasmaWallLevel:Number(station.plasma_wall_level||0)};
+      return {success:true,kind,startedAt:now,completesAt:now+durationMs,cost,durationMs,plasmaWallLevel};
     })();
   }
 
@@ -4131,14 +4136,14 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const member=db.prepare("SELECT m.alliance_id,m.role,a.name FROM alliance_members m JOIN alliances a ON a.id=m.alliance_id WHERE m.user_id=?").get(userId);
       if(!member)return {error:"Join an alliance before unlocking a station."};
       if(member.role!=="Leader")return {error:"Only the alliance leader can unlock a station."};
-      const ranked=db.prepare("SELECT a.id,COALESCE(SUM(p.xp),0) AS points,COUNT(m.user_id) AS memberCount FROM alliances a LEFT JOIN alliance_members m ON m.alliance_id=a.id LEFT JOIN player_talents p ON p.user_id=m.user_id GROUP BY a.id ORDER BY points DESC,memberCount DESC,a.name COLLATE NOCASE").all();
-      if(!ranked.slice(0,4).some(row=>row.id===member.alliance_id))return {error:"Only one of the four highest-ranked alliances can unlock a station."};
+      const eligible=stationRules.eligibleAlliances(db,process.env.ORANGE_EMPIRE_ENABLED==="true");
+      if(!eligible.some(row=>row.id===member.alliance_id))return {error:"Only one of the four highest-ranked alliances can unlock a station."};
       if(db.prepare("SELECT 1 FROM alliance_space_stations WHERE alliance_id=?").get(member.alliance_id))return {error:"Your alliance has already unlocked a station."};
-      if(db.prepare("SELECT 1 FROM alliance_space_stations WHERE station_id=?").get(stationId))return {error:"That station has already been claimed."};
+      if(stationRules.stationClaimed(db,stationId))return {error:"That station has already been claimed."};
       const bank=db.prepare("SELECT green_balance FROM alliance_crystal_bank WHERE alliance_id=?").get(member.alliance_id);
-      if(Number(bank?.green_balance||0)<10000)return {error:"Your alliance needs 10,000 donated green crystals."};
-      const now=Date.now(),protectionUntil=now+86400000;
-      db.prepare("UPDATE alliance_crystal_bank SET green_balance=green_balance-10000 WHERE alliance_id=?").run(member.alliance_id);
+      if(Number(bank?.green_balance||0)<stationRules.stationGreen)return {error:"Your alliance needs 10,000 donated green crystals."};
+      const now=Date.now(),protectionUntil=now+stationRules.wallDuration;
+      db.prepare("UPDATE alliance_crystal_bank SET green_balance=green_balance-? WHERE alliance_id=?").run(stationRules.stationGreen,member.alliance_id);
       db.prepare("INSERT INTO alliance_space_stations(station_id,alliance_id,unlocked_at,protection_until) VALUES (?,?,?,?)").run(stationId,member.alliance_id,now,protectionUntil);
       return {success:true,stationId,allianceId:member.alliance_id,allianceName:member.name,unlockedAt:now,protectionUntil};
     })();
@@ -4247,7 +4252,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const origin={x:current.castle.x,y:current.castle.y};
       const allianceId=db.prepare("SELECT alliance_id FROM alliance_members WHERE user_id=?").get(userId)?.alliance_id||null;
       const mission=db.prepare("INSERT INTO alien_missions(user_id,level,army,launched_at,arrives_at) VALUES (?,?,?,?,?)").run(userId,level,JSON.stringify({units:selected,formation:battleFormation,cyberKnightLevel:campaign.knightLevel,allianceCombat,unitUpgrades:current.unitUpgrades,allianceId,origin,target}),now,arrivesAt);
-      if(campaign.used>=20&&Number(campaign.bonusMissions||0)>0)db.prepare("UPDATE alien_rewards SET bonus_missions=MAX(0,bonus_missions-1) WHERE user_id=?").run(userId);
+      if(campaign.used>=alienMissionRules.dailyLimit&&Number(campaign.bonusMissions||0)>0)db.prepare("UPDATE alien_rewards SET bonus_missions=MAX(0,bonus_missions-1) WHERE user_id=?").run(userId);
       return {missionId:Number(mission.lastInsertRowid),level,launchedAt:now,arrivesAt,origin,target,remaining:campaign.remaining-1};
     })();
     if(!launched.error){
@@ -4278,28 +4283,17 @@ Rewards are distributed per participating player, not once per alliance. / На�
           attacker:this.battleParticipant(userId,armyData.origin),
           defender:{kind:"alien",level:mission.level,coordinates:armyData.target},
         };
-        const wounded={};
-        for(const [unit,count] of Object.entries(armyData.units||{})){
-          const saved=Math.floor(Math.max(0,Number(count||0)-Number(result.survivors?.[unit]||0))*0.30);
-          if(saved>0)wounded[unit]=saved;
-        }
+        const wounded=alienMissionRules.woundedTroops(armyData.units,result.survivors);
         result.wounded=wounded;
         result.xpEarned=result.victory?0:awardHuman(db,userId,xpForKills(result.creditedKills?.attacker));
         if(Object.keys(wounded).length)this.recordHospitalWounds(userId,"alien-base",mission.id,wounded,"waiting",null,mission.arrives_at);
         if(result.victory){
           // Alien Base equipment is awarded only for a victory.
-          const slots=["HELMET","SHIELD","BOOTS","WEAPON","ARMOR","GLOVES"];
-          const slot=slots[require("crypto").randomInt(slots.length)];
-          const stars=starsForAlienMission(mission.level);
-          const rarity="Common"; // New drops start white; forging determines rarity at levels 11/21/31/41.
-          const rarityBonus=rarityBonusPercent[rarity];
-          const rolled=rollEquipmentBonuses(slot,rarity,stars);
-          const item={id:"alien-"+mission.id,name:"Plasma "+slot[0]+slot.slice(1).toLowerCase(),slot,rarity:"Common",stars,level:1,stats:rolled.stats,effects:rolled.effects,bonusSlots:stars,rarityBonus,maximumBonus:50,obtainedFrom:"Alien Base "+mission.level};
+          const item=alienMissionRules.equipmentReward(mission.level,"alien-"+mission.id);
           const old=this.getUserEquipment(userId);
           this.saveUserEquipment(userId,old?.equippedItems||{},[...(old?.gearInventory||[]),item],old?.craftingPoints||{});
           result.equipmentReward=item;
-        const greenCrystals=mission.level>=9&&mission.level<=19?1:0;
-          const redCrystals=mission.level===20?1:0;
+          const {green:greenCrystals,red:redCrystals}=alienMissionRules.crystalReward(mission.level);
           if(greenCrystals){
             db.prepare("INSERT INTO player_green_crystals(user_id,balance,total_earned) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance,total_earned=total_earned+excluded.total_earned").run(userId,greenCrystals,greenCrystals);
             result.greenCrystals=greenCrystals;
@@ -4312,23 +4306,16 @@ Rewards are distributed per participating player, not once per alliance. / На�
           db.prepare("INSERT INTO alien_campaign(user_id,highest_defeated) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET highest_defeated=MAX(highest_defeated,excluded.highest_defeated)").run(userId,mission.level);
           db.prepare("INSERT OR IGNORE INTO alien_rewards(user_id) VALUES (?)").run(userId);
           db.prepare("UPDATE alien_rewards SET victories=victories+1 WHERE user_id=?").run(userId);
-          const rewardType=["crafting","resources","army"][(mission.id-1)%3];
-          if(rewardType==="crafting"){
+          const reward=alienMissionRules.secondaryReward(mission.level,mission.id);
+          if(reward.type==="crafting"){
             const old=this.getUserEquipment(userId);
             const points={...(old?.craftingPoints||{})};
-            const amount = 20 + 5 * (mission.level - 1);
-            points.Universal=(Number(points.Universal)||0)+amount;
+            points.Universal=(Number(points.Universal)||0)+reward.amount;
             this.saveUserEquipment(userId,old?.equippedItems||{},old?.gearInventory||[],points);
-            result.reward={type:"crafting",amount};
-          }else if(rewardType==="resources"){
-            const amount=mission.level*750;
-            for(const key of ["Gold","Iron","Water","Solar"])this.addInventoryReward(userId,"resources",key,amount);
-            result.reward={type:"resources",amount};
-          }else{
-            const amount=10*mission.level;
-            this.addInventoryReward(userId,"army","Explorer Trooper",amount);
-            result.reward={type:"army",unit:"Explorer Trooper",amount};
-          }
+          }else if(reward.type==="resources"){
+            for(const key of ["Gold","Iron","Water","Solar"])this.addInventoryReward(userId,"resources",key,reward.amount);
+          }else this.addInventoryReward(userId,"army",reward.unit,reward.amount);
+          result.reward=reward;
         }
         db.prepare("INSERT OR IGNORE INTO alien_rewards(user_id) VALUES (?)").run(userId);
         db.prepare("UPDATE alien_rewards SET prestige=prestige+1,knight_level=MIN(50,1+CAST((prestige+1)/20 AS INTEGER)) WHERE user_id=?").run(userId);
@@ -5063,6 +5050,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
       }
     }, now);
   }
+
+  advanceOrangeEmpireRace(now=Date.now()) { orangeRace.tick(db,this,now); }
 
   scheduleOrangeEmpireGathering(now=Date.now()) {
     if (process.env.ORANGE_EMPIRE_ENABLED !== "true") return;

@@ -1,6 +1,7 @@
 import { useLanguage } from "../language";
 import React,{useEffect,useState,useCallback} from "react";
 import PlayerAvatar from "../shared/PlayerAvatar";
+import OrangeEmpireRaceStatus from "../shared/OrangeEmpireRaceStatus";
 import LinkifiedText from "../shared/LinkifiedText";
 const api=(process.env.REACT_APP_API_URL||(window.location.hostname==="localhost"?"http://localhost:3001":window.location.origin)).replace(/\/$/,"");
 const headers=()=>({"Content-Type":"application/json",Authorization:"Bearer "+sessionStorage.getItem("authToken")});
@@ -18,7 +19,8 @@ export default function Rankings({playerAction}){
  const selectedAlliance=(data?.alliances||[]).find(alliance=>String(alliance.id)===String(selectedAllianceId));
  return <div style={{padding:15,color:"#eef6ff"}}>
   <h2>{t("🏆 Rankings","🏆 Класиране")}</h2><p>{t("Rankings use total player XP. Resource spending grants 1× XP for construction, 2× for completed troop upgrades, and 3× for trained troops when mobilized.","Класирането е по общ опит. Похарчените ресурси дават 1× опит за строеж, 2× за завършени подобрения на войски и 3× за обучени войски при мобилизация.")}</p>
-  {data?.earthWinner&&<p>{t("Earth chapter winner","Победител в глава Земя")} · {data.earthWinner.allianceName}</p>}
+  {data?.earthWinner&&<p>{data.earthWinner.humanityDefeated?t("Humanity lost the Earth chapter","Човечеството загуби глава „Земя“"):t("Earth chapter winner","Победител в глава Земя")} · {data.earthWinner.allianceName}</p>}
+  {tab==="alliances"&&<OrangeEmpireRaceStatus race={data?.orangeEmpireRace}/> }
   {tab==="players"&&<p>{t("Select a player to view their profile and avatar.","Избери играч, за да видиш профила и аватара му.")}</p>}
   <div style={{display:"flex",gap:8,marginBottom:14}}>{["players","alliances","cyberKnights"].map(t=><button key={t} onClick={()=>setTab(t)} style={{background:tab===t?"#257f8e":"#20384d",color:"white",padding:10,borderRadius:7}}>{t==="players"?localLabel("Players"):t==="alliances"?localLabel("Alliances"):localLabel("Cyber Knight")}</button>)}</div>
   {error&&<p role="alert">{localLabel(error)} <button onClick={refresh}>{t("Retry","Опитай пак")}</button></p>}

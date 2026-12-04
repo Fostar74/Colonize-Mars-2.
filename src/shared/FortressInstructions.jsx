@@ -17,8 +17,8 @@ export default function FortressInstructions() {
         "Всяка страна може веднъж на битка да възстанови напълно една оцеляла група до първоначалния ѝ брой войници и максимален живот. Ти избираш момента и групата. Противникът автоматично лекува първата си оцеляла група, която падне под 20% живот.")}</li>
       <li>{t("You have five attempts per UTC day. An attempt is used when the battle starts. A victory advances one of 35 obstacles, with a boss every fifth obstacle. Battles already in progress retain their original rules.",
         "Имаш пет опита на ден по UTC. Опитът се използва при започване на битката. Победата те придвижва с едно от 35 препятствия, с бос на всяко пето. Започнатите вече битки запазват първоначалните си правила.")}</li>
-      <li>{t("Monday at 00:00 UTC ends the season. Unfinished battles end in defeat. Ranking is based on obstacles cleared. Human participants earn 150, 130 or 120 green crystals for the top three ranks and 50 for other ranks. Orange Empire commanders fight automatically under the same rules, occupy ranks and receive no crystals.",
-        "Сезонът приключва в понеделник в 00:00 UTC. Недовършените битки завършват с поражение. Класирането е според преодолените препятствия. Играчите получават 150, 130 или 120 зелени кристала за първите три места и 50 за останалите. Командирите на Orange Empire се бият автоматично по същите правила, заемат места и не получават кристали.")}</li>
+      <li>{t("Monday at 00:00 UTC ends the season. Unfinished battles end in defeat. Ranking is based on obstacles cleared. Participants earn 150, 130 or 120 green crystals for the top three ranks and 50 for other ranks. Orange Empire commanders fight automatically and earn the same rewards.",
+        "Сезонът приключва в понеделник в 00:00 UTC. Недовършените битки завършват с поражение. Класирането е според преодолените препятствия. Участниците получават 150, 130 или 120 зелени кристала за първите три места и 50 за останалите. Командирите на Orange Empire се бият автоматично и получават същите награди.")}</li>
     </ul>
   </details>;
 }
