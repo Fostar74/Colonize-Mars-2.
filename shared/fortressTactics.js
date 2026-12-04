@@ -1,6 +1,7 @@
 const { applyCombatProfile, troopAttack, evadePercent, playerTypes, maxRevivePercent } = require("./combatEngine");
 const { applyDesertion } = require("./neuralCommand");
 const {forgeSlotPercent}=require("../src/shared/cyberKnightEquipment");
+const { categories } = require("../src/shared/unitEconomy");
 const { temporaryArmy } = require("../src/shared/hiddenFortress");
 
 const alive = group => group.count > 0;
@@ -32,10 +33,11 @@ function beginRound(state) {
 
 function createBattle(obstacle,bonuses,seed,{equipped={},legacy=false}={}) {
   const bySide=[bonuses,{...obstacle.combatModifiers,unitUpgrades:obstacle.unitUpgrades}];
-  const sides=[temporaryArmy,obstacle.army].map((army,side)=>Object.entries(army).map(([unit,count])=>{
-    const owner=bySide[side];
+  const roster=Object.entries(obstacle.army).filter(([unit])=>!legacy||categories.Ground.includes(unit));
+  const sides=bySide.map((owner,side)=>roster.map(([unit,count])=>{
     return applyCombatProfile({
-      ...playerTypes[unit],unit,count,original:count,row:1,wounds:0,reviveCarry:0,
+      ...playerTypes[unit],unit,count:legacy&&!side?temporaryArmy[unit]:count,
+      original:legacy&&!side?temporaryArmy[unit]:count,row:1,wounds:0,reviveCarry:0,
     },owner.unitUpgrades?.[unit],owner,bySide[1-side].enemyDebuffs,undefined,{attack:0,health:0});
   }));
   const state={sides,bonuses:bySide,seed,round:0,version:0,report:[],outcome:null};

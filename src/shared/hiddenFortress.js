@@ -3,8 +3,8 @@ const requiredLevel = 10;
 const dayMs = 86400000;
 const weekMs = dayMs * 7;
 const { categories } = require("./unitEconomy");
-const ground = categories.Ground;
-const temporaryArmy = Object.freeze(Object.fromEntries(ground.map(unit => [unit, 100])));
+const units = Object.values(categories).flat();
+const temporaryArmy = Object.freeze(Object.fromEntries(units.map(unit => [unit, 100])));
 const rewardForRank = rank => [150, 130, 120][rank - 1] ?? 50;
 
 // Equal garrisons. Difficulty is fixed per obstacle through upgrades and forge gear.
@@ -15,7 +15,7 @@ const obstacles = Array.from({length:35},(_,index) => {
   const level = 1 + tier + (boss ? 2 : 0);
   return {
     number, boss, army: temporaryArmy,
-    unitUpgrades: Object.fromEntries(ground.map(unit => [unit, { attack: level, defense: level }])),
+    unitUpgrades: Object.fromEntries(units.map(unit => [unit, { attack: level, defense: level }])),
     combatModifiers: { allAttack:-24+tier*4+(boss?5:0), allHealth:-18+tier*3+(boss?5:0) },
     regenerationGear: { boots: 2 + tier*3 + (boss?6:0), gloves: tier*2 + (boss?4:0) },
   };
