@@ -1,5 +1,6 @@
 const { createHash, randomInt, randomUUID } = require("node:crypto");
 const tactics = require("../shared/fortressTactics");
+const orangeRace=require("./orangeEmpireRace");
 const {migrateCredits,dailyCredits}=require("./fortressAttemptCredits");
 const { unitCombatStats } = require("../src/shared/unitProfiles");
 const { temporaryArmy, draftGroupFor, obstacles, requiredLevel, maxAttempts, rewardForRank, periodAt, dayMs } = require("../src/shared/hiddenFortress");
@@ -91,14 +92,17 @@ function settle(db, currentWeek, now) {
   }
   const weeks = db.prepare(`SELECT DISTINCT week FROM fortress_attempts
     WHERE week<? AND week NOT IN (SELECT week FROM fortress_settled_weeks) ORDER BY week`).all(currentWeek);
+  const orangeFirstWeek=db.prepare("SELECT first_week FROM orange_empire_race_activation WHERE id=1").get()?.first_week;
   for (const { week } of weeks) {
     const rows = db.prepare(ranking).all({week});
     rows.forEach((row,index) => {
       const rank = index + 1;
-      const amount = row.player_id == null ? 0 : rewardForRank(rank);
+      const npcEligible=row.commander_id!=null&&orangeFirstWeek!=null&&week>=orangeFirstWeek;
+      const amount=row.player_id!=null||npcEligible?rewardForRank(rank):0;
       db.prepare("INSERT INTO fortress_rewards(week,entrant,rank,amount) VALUES (?,?,?,?)")
         .run(week,row.entrant,rank,amount);
-      if (amount) db.prepare(`INSERT INTO player_green_crystals(user_id,balance,total_earned) VALUES (?,?,?)
+      if(npcEligible)orangeRace.earn(db,row.commander_id,{green:amount,red:0});
+      if (amount&&row.player_id!=null) db.prepare(`INSERT INTO player_green_crystals(user_id,balance,total_earned) VALUES (?,?,?)
         ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance,total_earned=total_earned+excluded.total_earned`)
         .run(row.player_id,amount,amount);
     });

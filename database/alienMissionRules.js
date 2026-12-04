@@ -1,0 +1,27 @@
+const {randomInt}=require("node:crypto");
+const {starsForAlienMission,rarityBonusPercent,rollEquipmentBonuses}=require("../src/shared/cyberKnightEquipment");
+const {unitTrainingDuration}=require("../src/shared/unitEconomy");
+const dailyLimit=20;
+function crystalReward(level) {
+  return {green:level>=9&&level<=19?1:0,red:level===20?1:0};
+}
+function woundedTroops(army,survivors) {
+  return Object.fromEntries(Object.entries(army||{}).map(([unit,count])=>
+    [unit,Math.floor(Math.max(0,count-Number(survivors?.[unit]||0))*.30)]).filter(([,count])=>count>0));
+}
+const trainingMs=unit=>Math.max(1000,unitTrainingDuration(unit)*1000);
+
+function equipmentReward(level,id) {
+  const slots=["HELMET","SHIELD","BOOTS","WEAPON","ARMOR","GLOVES"];
+  const slot=slots[randomInt(slots.length)], stars=starsForAlienMission(level), rarity="Common";
+  return {id,name:"Plasma "+slot[0]+slot.slice(1).toLowerCase(),slot,rarity,stars,level:1,
+    ...rollEquipmentBonuses(slot,rarity,stars),bonusSlots:stars,rarityBonus:rarityBonusPercent[rarity],
+    maximumBonus:50,obtainedFrom:"Alien Base "+level};
+}
+function secondaryReward(level,missionId) {
+  const type=["crafting","resources","army"][(missionId-1)%3];
+  if(type==="crafting")return {type,amount:20+5*(level-1)};
+  if(type==="resources")return {type,amount:level*750};
+  return {type,unit:"Explorer Trooper",amount:10*level};
+}
+module.exports={dailyLimit,crystalReward,woundedTroops,trainingMs,equipmentReward,secondaryReward};

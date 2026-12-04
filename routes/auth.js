@@ -52,6 +52,8 @@ if (process.env.ORANGE_EMPIRE_ENABLED === "true") {
     advanceOrangeEmpire();
     try { db.scheduleOrangeEmpireGathering(); }
     catch (error) { console.error("Orange Empire gathering:", error); }
+    try { db.advanceOrangeEmpireRace(); }
+    catch (error) { console.error("Orange Empire Earth race:", error); }
   }, 10000).unref();
 }
 

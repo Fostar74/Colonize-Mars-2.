@@ -13,6 +13,7 @@ import {alienUnitLabel} from "../shared/alienDisplay";
 import DesertionReport from "../shared/DesertionReport";
 import {battleEventText} from "../shared/localizedMessages";
 import PlayerAvatar from "../shared/PlayerAvatar";
+import OrangeEmpireRaceStatus from "../shared/OrangeEmpireRaceStatus";
 import ReportsPanel from "./ReportsPanel";
 import usePlayerNotifications from "../utils/usePlayerNotifications";
 import {gatheringReportNoticeText,isGatheringReportNotice} from "../shared/gatheringReports";
@@ -1369,6 +1370,7 @@ function Map() {
             {(()=>{
               const status=campaign.stations||{};
               const station=status.stations?.find(item=>item.id===selectedTarget.stationId);
+              if(station?.allianceId==="orange-empire")return <OrangeEmpireRaceStatus race={status.orangeEmpireRace}/>;
               if(station?.locked)return <>
                 <h3 style={{color:"#83ffe0",marginTop:0}}>🛰️ {t("Alliance Space Station","Съюзна космическа база")} {selectedTarget.stationId}</h3>
                 {status.canUnlock&&<button type="button" disabled={stationBusy} onClick={()=>stationRequest("/alien-stations/unlock",{stationId:selectedTarget.stationId},"")}>{t("Unlock Base","Отключи базата")}</button>}
@@ -1391,7 +1393,7 @@ function Map() {
                   {station?.plasmaWallStatus==="building"&&<p>{t("Building wall level","Строи се ниво на стената")} {Number(station?.plasmaWallLevel||0)+1} / 20 · {t("Time remaining","Оставащо време")}: {formatDuration(wallRemaining)}</p>}
                   {Number(station?.plasmaWallLevel||0)<20&&station?.plasmaWallStatus!=="building"&&status.allianceRole==="Leader"&&<button type="button" disabled={stationBusy} onClick={()=>stationRequest("/alien-stations/build",{kind:"plasma-wall"},t("Plasma Wall level construction started. It will take 24 hours.","Строежът на следващото ниво на плазмената стена започна. Ще отнеме 24 часа."))}>{t("Build next Plasma Wall level","Построй следващо ниво на плазмената стена")} · {Number(station?.plasmaWallLevel||0)+1}/20 · 💚 100</button>}
                   <p>🚀 {t("Space Base","Космическа база")}: {station?.spaceportUnlocked?t("Unlocked","Отключена"):t("Locked until Plasma Wall level 20","Заключена до ниво 20 на плазмената стена")} · 💚 3,000 + 🔴 100 · 7 {t("days","дни")}</p>
-                  {status.earthWinner && <p>{t("Earth chapter winner","Победител в глава Земя")} · {status.earthWinner.allianceName}</p>}
+                  {status.earthWinner && <p>{(status.earthWinner.humanityDefeated?t("Humanity lost the Earth chapter","Човечеството загуби глава „Земя“"):t("Earth chapter winner","Победител в глава Земя"))} · {status.earthWinner.allianceName}</p>}
                   {station?.spaceportStatus==="building"&&<><p>{t("Space Base construction","Строеж на Космическата база")} · {t("Time remaining","Оставащо време")}: {formatDuration(spaceportRemaining)}</p><p style={{color:"#ffcf72"}}>{t("The station is exposed during construction. Keep alliance defenders stationed here against alien attacks and rival alliances.","По време на строежа станцията е уязвима. Дръжте гарнизон за защита от извънземни атаки и съперничещи алианси.")}</p></>}
                   {station?.spaceportUnlocked&&station?.spaceportStatus==="not_started"&&status.allianceRole==="Leader"&&<button type="button" disabled={stationBusy} onClick={()=>stationRequest("/alien-stations/build",{kind:"spaceport"},t("Space Base construction started. It costs 3,000 green and 100 red crystals and will take seven days.","Строежът на Космическата база започна. Струва 3 000 зелени и 100 червени кристала и ще отнеме седем дни."))}>{t("Start Space Base construction","Започни строежа на Космическата база")}</button>}
                   <h4>{t("Station defenders","Защитници на станцията")}</h4>
