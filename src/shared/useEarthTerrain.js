@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from "react";
+import {visibleEarthLandmarks} from "./earthLandmarks";
 import {visibleTerrainChunks} from "./planetMap";
 
 // Each decoded terrain tile is about 18 MiB. Retain a small number beyond the viewport.
@@ -11,7 +12,8 @@ export default function useEarthTerrain(viewport,scale,offset) {
   const images=useRef(new Map());
   const [,redraw]=useState(0);
   const visible=visibleTerrainChunks(viewport,scale,offset);
-  const keys=visible.map(({key})=>key).join(",");
+  const landmarks=visibleEarthLandmarks(viewport,scale,offset);
+  const keys=visible.map(({key})=>key).concat(landmarks.map(({key})=>"landmark-"+key)).join(",");
   useEffect(()=>{
     const cache=images.current;
     const visibleKeys=keys.split(",").filter(Boolean);
@@ -45,7 +47,10 @@ export default function useEarthTerrain(viewport,scale,offset) {
     const image=images.current.get(key);
     return image?.complete&&image.naturalWidth?image:null;
   };
-  return {pads:Object.fromEntries(padNames.map(name=>[name,ready("pad-"+name)])),chunks:visible.flatMap(tile=>{
+  return {landmarks:landmarks.flatMap(landmark=>{
+    const image=ready("landmark-"+landmark.key);
+    return image?[{...landmark,image}]:[];
+  }),pads:Object.fromEntries(padNames.map(name=>[name,ready("pad-"+name)])),chunks:visible.flatMap(tile=>{
     const image=ready(tile.key);
     return image?[{...tile,image}]:[];
   })};

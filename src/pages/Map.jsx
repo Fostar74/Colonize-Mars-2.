@@ -39,6 +39,7 @@ import FormationBoard from "../shared/FormationBoard";
 import formations from "../shared/formations";
 import alienBases from "../shared/alienBases";
 import spaceStations from "../shared/spaceStations";
+import EarthLandmarkEffects from "../components/EarthLandmarkEffects";
 import useEarthTerrain,{earthMapArt} from "../shared/useEarthTerrain";
 const { planets, EARTH_TILE_SIZE, unproject, markerPoint, cameraOffset, clampCameraOffset, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain } = planetMap;
 const {units, defaultFormation, normalizeFormation}=formations;
@@ -442,7 +443,7 @@ function Map() {
 
   const mothershipEvent = campaign.mothershipEvent;
   const offset = cameraOffset({ x: viewCenter.x - .5, y: viewCenter.y - .5 }, viewport, EARTH_TILE_SIZE, mapSize);
-  const {chunks,pads}=useEarthTerrain(viewport,EARTH_TILE_SIZE,offset);
+  const {chunks,pads,landmarks}=useEarthTerrain(viewport,EARTH_TILE_SIZE,offset);
   const resourceSiteName=resource=>({
     gold:t("Gold Mine","Златна мина"),iron:t("Iron Mine","Желязна мина"),
     water:t("Water Extraction Station","Водоизвличаща станция"),solar:t("Solar Power Station","Слънчева електроцентрала"),
@@ -499,7 +500,7 @@ function Map() {
     labels.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     labels.clearRect(0, 0, width, height);
     paintTerrain(ctx, { planet: planets.earth, width, height,
-      scale: EARTH_TILE_SIZE, offset, chunks,pads,occupied:markers,grid,quality });
+      scale: EARTH_TILE_SIZE, offset, chunks,pads,landmarks,occupied:markers,grid,quality });
     ctx.imageSmoothingQuality = "high";
 
     for (const { x, y, indicator, width: markerWidth } of markers) {
@@ -517,6 +518,18 @@ function Map() {
       const { artwork } = marker;
       if (!artwork) continue;
       const bounds = spriteBounds(marker, artwork);
+      if (["castle","alien","station","orangeEmpire"].includes(marker.type)) {
+        const radius = marker.width * .46;
+        ctx.save();
+        ctx.translate(marker.x + radius * .14, marker.y - radius * .12);
+        ctx.scale(1,.46);
+        const shadow=ctx.createRadialGradient(0,0,radius*.18,0,0,radius);
+        shadow.addColorStop(0,"rgba(15,19,12,.52)");
+        shadow.addColorStop(1,"rgba(15,19,12,0)");
+        ctx.fillStyle=shadow;
+        ctx.fillRect(-radius,-radius,2*radius,2*radius);
+        ctx.restore();
+      }
       ctx.globalAlpha = marker.item.abandoned ? .65 : 1;
       ctx.drawImage(artwork.image, artwork.left, artwork.top, artwork.width, artwork.height,
         bounds.x, bounds.y, bounds.width, bounds.height);
@@ -556,7 +569,7 @@ function Map() {
       labels.strokeText(marker.title, position.x, position.y, textWidth);
       labels.fillText(marker.title, position.x, position.y, textWidth);
     }
-  }, [markers, grid, quality, offset, chunks,pads,viewport, pixelRatio]);
+  }, [markers, grid, quality, offset, chunks,pads,landmarks,viewport, pixelRatio]);
 
   const centerMapOn = (x, y) => setViewCenter({x,y});
   const goToMyBase = () => {
@@ -1111,6 +1124,9 @@ function Map() {
         onMouseMove={handleMouseMove}
         title={hoveredTitle}
       />
+
+      <EarthLandmarkEffects landmarks={landmarks} offset={offset} scale={EARTH_TILE_SIZE}
+        markers={markers} enabled={!marsOpen && quality!=="Low"}/>
 
       {!!routes.length && <svg width="100%" height="100%" viewBox={`0 0 ${viewport.width} ${viewport.height}`}
         preserveAspectRatio="none" style={{position:"absolute",inset:0,pointerEvents:"none"}}>
