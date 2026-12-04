@@ -590,7 +590,8 @@ function Map() {
         const edge = position.x + Math.sign(marker.x - position.x) * (position.width / 2 + 3);
         labels.beginPath();
         labels.moveTo(edge, position.y);
-        labels.lineTo(marker.x, marker.y + 4);
+        const anchorY = marker.artwork ? marker.y - spriteBounds(marker, marker.artwork).height * .45 : marker.y;
+        labels.lineTo(marker.x - 5, anchorY);
         labels.strokeStyle = "#101923";
         labels.stroke();
         labels.lineWidth = 1;
