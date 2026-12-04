@@ -1,5 +1,26 @@
 import React, {useLayoutEffect,useRef,useState} from "react";
 
+const weapons = {
+  Railgunner: "rail", "Pulse Sniper": "pulse", "Drone Operator": "drone",
+  "Rover Scout": "pulse", "Hoverbike Rider": "pulse", "Mech Walker": "rail", "Hover Drone Rider": "drone",
+  "Demolition Bot": "blast", "Missile Carrier": "missile", "Particle Blaster": "rail",
+  "Orbital Strike Beacon": "orbital", "AI General": "drone", "Gene Warrior": "slash",
+};
+
+function WeaponEffect({move, beam}) {
+  const {x1,y1,x2,y2}=beam;
+  const weapon=weapons[move.unit];
+  return <svg className="fortress-beam" aria-hidden="true">
+    <g className={move.sourceSide?"fortress-beam-alien":"fortress-beam-human"} data-weapon={weapon}>
+      {weapon==="missile"?<path d={`M${x1},${y1} Q${(x1+x2)/2+38},${(y1+y2)/2-36} ${x2},${y2}`}/>:
+        weapon==="orbital"?<line x1={x2-16} y1={y2-85} x2={x2} y2={y2}/>:
+        weapon==="slash"?<path d={`M${x2-24},${y2+14} Q${x2-6},${y2-24} ${x2+21},${y2-10}`}/>:
+        <line {...beam}/>}
+      {["blast","missile","orbital","rail"].includes(weapon)&&<circle cx={x2} cy={y2} r={weapon==="rail"?8:19}/>}
+    </g>
+  </svg>;
+}
+
 export default function FortressBattlefield({battle,unitArt,terrainArt,t,label,locale,busy,impact,onAttack}) {
   const [attacker,setAttacker]=useState("");
   const [target,setTarget]=useState("");
@@ -19,7 +40,7 @@ export default function FortressBattlefield({battle,unitArt,terrainArt,t,label,l
       .find(el=>el.dataset.side===String(side)&&el.dataset.fortressUnit===unit);
     const from=card(move.sourceSide,move.unit)?.getBoundingClientRect();
     const to=card(1-move.sourceSide,move.target)?.getBoundingClientRect();
-    if(!from||!to)return;
+    if(!from||!to){setBeam(null);return;}
     const area=container.getBoundingClientRect();
     const x1=from.left+from.width/2-area.left,y1=from.top+from.height/2-area.top;
     const x2=to.left+to.width/2-area.left,y2=to.top+to.height/2-area.top;
@@ -38,12 +59,20 @@ export default function FortressBattlefield({battle,unitArt,terrainArt,t,label,l
     setTarget("");
   }
 
-  return <section className="fortress-card">
+  const expanded=battle.sides[0].length>4;
+  return <section className={expanded?"fortress-card fortress-expanded":"fortress-card"}>
     <div className="fortress-battle-heading">
       <h2>{t("Obstacle","Препятствие")} {battle.obstacle} · {t("Round","Рунд")} {battle.round}</h2>
       <strong role="status">{playing?healImpact?t("Regeneration","Регенерация"):
         (move.sourceSide===0?t("Your strike","Твоята атака"):t("Garrison strike","Атака на гарнизона")):
         busy?t("Resolving turn…","Ходът се изчислява…"):healing?t("Choose a group to regenerate","Избери група за регенерация"):t("Your turn","Твой ход")}</strong>
+    </div>
+    <div className="fortress-order">
+      <div>{attacker?label(attacker):healing?t("Select an injured or fallen group","Избери ранена или унищожена група"):t("Select a friendly group","Избери своя група")}
+        {attacker&&!healing&&<> → {target?label(target):t("Select an enemy target","Избери вражеска цел")}</>}</div>
+      <button type="button" className="fortress-primary" onClick={attack} disabled={busy||!valid}>
+        {healing?t("Regenerate selected group","Регенерирай избраната група"):t("Attack selected target","Атакувай избраната цел")}
+      </button>
     </div>
     <div className="fortress-field" ref={board}
       style={{backgroundImage:`linear-gradient(145deg,#101e32aa,#16142e88),url("${terrainArt}")`}}>
@@ -80,16 +109,8 @@ export default function FortressBattlefield({battle,unitArt,terrainArt,t,label,l
           })}
         </div>
       </div>)}
-      {playing&&!healImpact&&beam&&<svg className="fortress-beam" key={impact.key} aria-hidden="true">
-        <line {...beam} className={move.sourceSide?"fortress-beam-alien":"fortress-beam-human"}/>
-      </svg>}
-    </div>
-    <div className="fortress-order">
-      <div>{attacker?label(attacker):healing?t("Select an injured or fallen group","Избери ранена или унищожена група"):t("Select a friendly group","Избери своя група")}
-        {attacker&&!healing&&<> → {target?label(target):t("Select an enemy target","Избери вражеска цел")}</>}</div>
-      <button type="button" className="fortress-primary" onClick={attack} disabled={busy||!valid}>
-        {healing?t("Regenerate selected group","Регенерирай избраната група"):t("Attack selected target","Атакувай избраната цел")}
-      </button>
+      {playing&&!healImpact&&beam&&<WeaponEffect key={impact.key} move={move} beam={beam}/>}
+
     </div>
     {impact&&healImpact&&<p role="status">{move.sourceSide?t("Garrison","Гарнизон"):t("Your army","Твоята армия")} · {label(move.unit)} ·
       +{move.restoredHp.toLocaleString(locale,{maximumFractionDigits:2})} {t("HP","живот")} · {move.revived} {t("revived","възкресени")}</p>}

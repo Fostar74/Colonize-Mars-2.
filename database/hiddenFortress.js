@@ -57,15 +57,15 @@ const used = (db, entrant, day) => db.prepare(
   "SELECT COUNT(*) AS count FROM fortress_attempts WHERE entrant=? AND day=?"
 ).get(entrant, day).count;
 
-function strengthFraction(army, upgrades) {
+function strengthFraction(army, upgrades, deployed) {
   let initial = 0, remaining = 0;
-  for (const [unit, count] of Object.entries(temporaryArmy)) {
-    const stats = unitCombatStats(unit, upgrades[unit]);
-    const weight = stats.health * stats.attack.infantry;
+  for (const [unit, count] of Object.entries(deployed)) {
+    const stats = unitCombatStats(unit, upgrades?.[unit]);
+    const weight = stats.health * (stats.attack.infantry || stats.wallAttack);
     initial += count * weight;
     remaining += (army[unit] || 0) * weight;
   }
-  return Math.round(remaining * 1000000 / initial);
+  return initial ? Math.round(remaining * 1000000 / initial) : 0;
 }
 
 function settle(db, currentWeek, now) {
@@ -99,8 +99,9 @@ const view = (id,battle) => tactics.publicBattle(id,battle.state,battle.obstacle
 
 function finish(db,id,battle,now) {
   const result=tactics.resultFor(battle.state);
-  const strength=result.victory?strengthFraction(result.activeSurvivors,battle.snapshot.bonuses.unitUpgrades):0;
-  const report={at:now,startedAt:battle.startedAt,obstacle:battle.obstacle,army:temporaryArmy,snapshot:battle.snapshot,result,strength};
+  const army=Object.fromEntries(battle.state.sides[0].map(group=>[group.unit,group.original]));
+  const strength=result.victory?strengthFraction(result.activeSurvivors,battle.snapshot.bonuses.unitUpgrades,army):0;
+  const report={at:now,startedAt:battle.startedAt,obstacle:battle.obstacle,army,snapshot:battle.snapshot,result,strength};
   db.prepare("UPDATE fortress_attempts SET victory=?,strength=?,fought_at=?,report=? WHERE id=?")
     .run(Number(result.victory),strength,now,JSON.stringify(report),id);
   db.prepare("DELETE FROM fortress_active WHERE attempt_id=?").run(id);
