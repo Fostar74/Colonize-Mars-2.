@@ -48,7 +48,7 @@ import formations from "../shared/formations";
 import alienBases from "../shared/alienBases";
 import spaceStations from "../shared/spaceStations";
 import earthMapBackground from "../images/3C5B6E22-97A8-422D-B54F-96E836796ABC.png";
-const { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain } = planetMap;
+const { planets, EARTH_TILE_SIZE, unproject, markerPoint, cameraOffset, clampCameraOffset, earthHorizon, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain } = planetMap;
 const {units, defaultFormation, normalizeFormation}=formations;
 const allianceMineArtDirectory=(process.env.PUBLIC_URL||"").replace(/\/$/,"")+"/alliance-mines/";
 const allianceMineArtKey=mine=>mine.resource+"-"+(mine.status==="construction"?"construction":"completed");
@@ -93,6 +93,37 @@ function createEarthDetailTexture(image) {
     }
   }
   return texture;
+}
+
+function createEarthLand(image) {
+  const size = planets.earth.size * 4;
+  const sample = document.createElement("canvas");
+  sample.width = sample.height = size;
+  const ctx = sample.getContext("2d", { willReadFrequently: true });
+  const horizon = earthHorizon(image);
+  ctx.drawImage(image, 0, horizon, image.width, image.height - horizon, 0, 0, size, size);
+  const { data } = ctx.getImageData(0, 0, size, size);
+  const water = new Set();
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const index = (y * size + x) * 4;
+      const red = data[index], green = data[index + 1], blue = data[index + 2];
+      if (blue > red + 28 && blue > green * .9 && y % 4 !== 0) {
+        water.add(Math.floor(y / 4) * planets.earth.size + Math.floor(x / 4));
+      }
+    }
+  }
+  const patch = document.createElement("canvas");
+  patch.width = patch.height = 192;
+  const brush = patch.getContext("2d");
+  const ground = brush.createRadialGradient(96, 96, 0, 96, 96, 96);
+  ground.addColorStop(0, "#617647");
+  ground.addColorStop(.72, "#596d40");
+  ground.addColorStop(.87, "rgba(78,96,61,.86)");
+  ground.addColorStop(1, "rgba(78,96,61,0)");
+  brush.fillStyle = ground;
+  brush.fillRect(0, 0, 192, 192);
+  return { patch, hasWater: (x, y) => water.has(y * planets.earth.size + x) };
 }
 
 const spriteCache = new WeakMap();
@@ -148,10 +179,12 @@ function Map() {
   const [terrainImage,setTerrainImage]=useState(null);
   const [allianceBaseIcons,setAllianceBaseIcons]=useState([]);
   const [earthDetailTexture, setEarthDetailTexture] = useState(null);
+  const [earthLand, setEarthLand] = useState(null);
   useEffect(() => {
     const image = new Image();
     image.onload = () => {
       setEarthDetailTexture(createEarthDetailTexture(image));
+      setEarthLand(createEarthLand(image));
       setTerrainImage(image);
     };
     image.src = earthMapBackground;
@@ -159,7 +192,6 @@ function Map() {
   }, []);
   const mapSize = planets.earth.size;
 
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [selectedTarget, setSelectedTarget] = useState(null);
   const [marchDraft, setMarchDraft] = useState(null);
   const [mapMines,setMapMines]=useState([]);
@@ -235,7 +267,8 @@ function Map() {
   const [viewCenter, setViewCenter] = useState({x:50,y:50});
   const [viewport, setViewport] = useState({width:1200,height:800});
   useEffect(()=>{
-    const resize=()=>setViewport({width:window.innerWidth,height:window.innerHeight});
+    const worldSize = EARTH_TILE_SIZE * planets.earth.size;
+    const resize=()=>setViewport({width:Math.min(worldSize, window.innerWidth),height:Math.min(worldSize, window.innerHeight)});
     resize();window.addEventListener("resize",resize);return()=>window.removeEventListener("resize",resize);
   },[]);
   useEffect(() => {
@@ -496,6 +529,7 @@ function Map() {
   }, [reconShortcut,localLabel,questAlienLevel,questMine,questShip]);
 
   const mothershipEvent = campaign.mothershipEvent;
+  const offset = cameraOffset({ x: viewCenter.x - .5, y: viewCenter.y - .5 }, viewport, EARTH_TILE_SIZE, mapSize);
   const markerGroups = [
     ["allianceMine", allianceMines],
     ["castle", castles],
@@ -547,7 +581,8 @@ function Map() {
     labels.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     labels.clearRect(0, 0, width, height);
     paintTerrain(ctx, { planet: planets.earth, width, height,
-      scale: EARTH_TILE_SIZE, offset, image: terrainImage, texture: earthDetailTexture, grid, quality });
+      scale: EARTH_TILE_SIZE, offset, image: terrainImage, texture: earthDetailTexture,
+      land: earthLand, occupied: markers.map(marker => marker.item), grid, quality });
     ctx.imageSmoothingQuality = "high";
 
     for (const { x, y, indicator, width: markerWidth } of markers) {
@@ -604,7 +639,7 @@ function Map() {
       labels.strokeText(marker.title, position.x, position.y, textWidth);
       labels.fillText(marker.title, position.x, position.y, textWidth);
     }
-  }, [markers, grid, quality, offset, terrainImage, earthDetailTexture, viewport, pixelRatio]);
+  }, [markers, grid, quality, offset, terrainImage, earthDetailTexture, earthLand, viewport, pixelRatio]);
 
   const centerMapOn = (x, y) => setViewCenter({x,y});
   const goToMyBase = () => {
@@ -616,11 +651,6 @@ function Map() {
       if(saved?.x&&saved?.y)centerMapOn(Number(saved.x),Number(saved.y));
     } catch {}
   };
-  useEffect(() => {
-    setOffset(cameraOffset({ x: viewCenter.x - .5, y: viewCenter.y - .5 },
-      { x: viewport.width / 2, y: viewport.height / 2 }, EARTH_TILE_SIZE));
-  }, [viewCenter, viewport.width, viewport.height]);
-
   const startDrag = event => {
     if (event.button !== 0 || !event.isPrimary) return;
     suppressClickRef.current = false;
@@ -635,7 +665,13 @@ function Map() {
     drag.moved = true;
     drag.x = event.clientX;
     drag.y = event.clientY;
-    setOffset(previous => ({ x: previous.x + dx, y: previous.y + dy }));
+    setViewCenter(previous => {
+      const current = cameraOffset({ x: previous.x - .5, y: previous.y - .5 }, viewport, EARTH_TILE_SIZE, mapSize);
+      const bounded = clampCameraOffset({ x: current.x + dx, y: current.y + dy }, viewport, EARTH_TILE_SIZE, mapSize);
+      if (bounded.x === current.x && bounded.y === current.y) return previous;
+      const center = unproject({ x: viewport.width / 2, y: viewport.height / 2 }, EARTH_TILE_SIZE, bounded);
+      return { x: center.x + .5, y: center.y + .5 };
+    });
   };
   const endDrag = event => {
     if (dragRef.current?.id !== event.pointerId) return;
@@ -1116,25 +1152,24 @@ function Map() {
           })}
         </section>);
   const screenPoint = point => markerPoint(point, EARTH_TILE_SIZE, offset);
-  const midpoint = { x: viewport.width / 2, y: viewport.height / 2 };
-  const mapOffset = { x: 62, y: 6 };
-  const baseDot = ownBase && markerPoint(ownBase, 1.12, mapOffset);
-  const mapFocus = unproject(midpoint, EARTH_TILE_SIZE, offset);
-  const mapBound = value => Math.min(mapSize, Math.max(0, value));
-  const mapDot = project(mapBound(mapFocus.x), mapBound(mapFocus.y), 1.12, mapOffset);
+  const edgeHudInset = Math.min(EARTH_TILE_SIZE + 8, viewport.height * .22);
+  const mapOffset = { x: 0, y: 0 };
+  const baseDot = ownBase && markerPoint(ownBase, 1, mapOffset);
+  const mapFocus = unproject({ x: 0, y: 0 }, EARTH_TILE_SIZE, offset);
   useEffect(() => {
     if (!marsOpen) return;
     const canvas = marsRef.current;
     paintTerrain(canvas.getContext("2d"), {
-      planet: planets.mars, width: canvas.width, height: canvas.height, scale: 3,
-      offset: { x: canvas.width / 2, y: -56 }, grid: false, quality: "High",
+      planet: planets.mars, width: canvas.width, height: canvas.height, scale: canvas.width / planets.mars.size,
+      offset: { x: 0, y: 0 }, grid: false, quality: "High",
     });
   }, [marsOpen]);
 
   return (
     <div
       style={{
-        height: "100vh",
+        height: viewport.height,
+        maxWidth: viewport.width,
         backgroundColor: "#2d2d2d",
         overflow: "hidden",
         position: "relative",
@@ -1205,35 +1240,36 @@ function Map() {
         style={{position:"absolute",inset:0,zIndex:10,background:"radial-gradient(ellipse at 50% 45%,#243649,#070c17 70%)",color:"#e9f6ff",
           display:"grid",placeItems:"center",textAlign:"center",padding:24}}>
         <div>
-          <canvas ref={marsRef} width="300" height="200" aria-hidden="true"
+          <canvas ref={marsRef} width="300" height="300" aria-hidden="true"
             style={{width:"min(58vw,288px,42vh)",aspectRatio:"1",borderRadius:"50%",border:"1px solid #a2e4ff",
               boxShadow:"0 0 45px #66beea65",background:"#893e30"}}/>
           <h2>{t("MARS","МАРС")} · {planets.mars.size}×{planets.mars.size}</h2>
           <p>{t("Build the Space Base to unlock Mars.","Построй Космическата база, за да отключиш Марс.")}</p>
         </div>
       </section>}
-      {!marsOpen && <svg aria-label={t("Earth minimap","Миникарта на Земята")} role="img" viewBox="0 0 124 68"
-        style={{position:"absolute",right:14,bottom:76,width:"min(29vw,148px)",zIndex:11,cursor:"crosshair",background:"#101e2cdd",border:"1px solid #85c9dd",borderRadius:6}}
+      {!marsOpen && <svg aria-label={t("Earth minimap","Миникарта на Земята")} role="img" viewBox={`0 0 ${mapSize} ${mapSize}`}
+        style={{position:"absolute",right:14,bottom:edgeHudInset+56,width:"min(29vw,148px)",zIndex:11,cursor:"crosshair",background:"#101e2cdd",border:"1px solid #85c9dd",borderRadius:6}}
         onClick={event => {
           const rect = event.currentTarget.getBoundingClientRect();
-          const target = unproject({ x: (event.clientX - rect.left) * 124 / rect.width, y: (event.clientY - rect.top) * 68 / rect.height },
-            1.12, mapOffset);
-          const tile = value => Math.min(mapSize, Math.floor(mapBound(value)) + 1);
+          const target = unproject({ x: (event.clientX - rect.left) * mapSize / rect.width, y: (event.clientY - rect.top) * mapSize / rect.height },
+            1, mapOffset);
+          const tile = value => Math.max(1, Math.min(mapSize, Math.floor(value) + 1));
           centerMapOn(tile(target.x), tile(target.y));
         }}>
-        <path d="M62 6 118 34 62 62 6 34Z" fill="#466c50" stroke="#96d6da"/>
+        <rect width={mapSize} height={mapSize} fill="#466c50" stroke="#96d6da"/>
         {baseDot && <circle cx={baseDot.x} cy={baseDot.y} r="2.5" fill="#8cffcf"/>}
-        <circle cx={mapDot.x} cy={mapDot.y} r="4" stroke="#c6f5ff" fill="#0c263a"/>
+        <rect data-map-viewport x={mapFocus.x} y={mapFocus.y} width={viewport.width / EARTH_TILE_SIZE}
+          height={viewport.height / EARTH_TILE_SIZE} fill="#b8efff44" stroke="#c6f5ff" strokeWidth=".8"/>
       </svg>}
 
       <div
         style={{
           position: "absolute",
-          top: 52,
+          top: edgeHudInset,
           left: 12,
           maxWidth: "calc(100% - 40px)",
           boxSizing: "border-box",
-          maxHeight: "75%",
+          maxHeight: "min(75%, calc(100% - 146px))",
           overflowY: "auto",
           backgroundColor: "rgba(0,0,0,0.7)",
           padding: 12,
@@ -1558,7 +1594,7 @@ function Map() {
           <button type="button" onClick={()=>setMarchSuccess("")} style={{background:"#26765e",color:"white",padding:"10px 24px"}}>{t("Continue","Продължи")}</button>
         </div>
       </div>}
-      <button type="button" onClick={()=>{setFocusedRouteId(null);setCampaignTab("active");setMarchHistoryOpen(true);}} style={{position:"absolute",right:18,bottom:22,zIndex:12,background:"#142b39",color:"#ccecff",border:"1px solid #64a9c9",padding:"12px 20px",borderRadius:8,cursor:"pointer"}}>{t("🚀 CAMPAIGNS","🚀 КАМПАНИИ")}{allianceAttacks.length>0&&<span className="reports-badge" title={t("Active incoming attacks","Активни входящи нападения")}>{allianceAttacks.length}</span>}</button>
+      <button type="button" onClick={()=>{setFocusedRouteId(null);setCampaignTab("active");setMarchHistoryOpen(true);}} style={{position:"absolute",right:18,bottom:edgeHudInset,zIndex:12,background:"#142b39",color:"#ccecff",border:"1px solid #64a9c9",padding:"12px 20px",borderRadius:8,cursor:"pointer"}}>{t("🚀 CAMPAIGNS","🚀 КАМПАНИИ")}{allianceAttacks.length>0&&<span className="reports-badge" title={t("Active incoming attacks","Активни входящи нападения")}>{allianceAttacks.length}</span>}</button>
       {marchHistoryOpen && <div role="dialog" aria-modal="true" aria-labelledby="campaign-list-title" style={{position:"absolute",inset:0,zIndex:1102,background:"rgba(0,0,0,.76)",display:"grid",placeItems:"center",padding:16}}>
         <div className="campaign-modal-panel" style={{width:"min(1040px,95vw)",maxHeight:"85vh",overflowY:"auto",padding:24,background:"#122334",color:"#edf6ff",border:"1px solid #69a5c2",borderRadius:12}}>
           <div style={{display:"flex",justifyContent:"space-between"}}><h2 id="campaign-list-title" style={{margin:0}}>{t("🚀 CAMPAIGNS","🚀 КАМПАНИИ")}</h2><button onClick={()=>setMarchHistoryOpen(false)}>{t("✕ Close","✕ Затвори")}</button></div>
