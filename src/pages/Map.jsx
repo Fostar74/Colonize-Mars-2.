@@ -100,6 +100,7 @@ function Map() {
   const marsRef = useRef(null);
   const dragRef = useRef(null);
   const [marsOpen, setMarsOpen] = useState(false);
+  const [landmarkEntrance,setLandmarkEntrance]=useState(null);
   const [focusedRouteId, setFocusedRouteId] = useState(null);
   const [grid, setGrid] = useState(true);
   const [quality, setQuality] = useState("High");
@@ -639,6 +640,8 @@ function Map() {
     const x = Math.floor(world.x), y = Math.floor(world.y);
     if(x<0||x>=mapSize||y<0||y>=mapSize){setSelectedTarget(null);setSelectedAlien(null);return;}
     const hit = markerAt(markers, { x: px, y: py }, x + 1, y + 1, selectPlacementTile);
+    const entrance=!hit&&!selectPlacementTile&&earthLandmarks.find(({cell})=>cell[0]===x+1&&cell[1]===y+1);
+    if(entrance){setLandmarkEntrance(entrance.key);return;}
     const selection = hit ? { ...hit.item, type: hit.type } : null;
     if(selection?.type==="station")selection.stationId=selection.id;
     setSelectedAlien(selection?.type==="alien"?selection:null);
@@ -1196,11 +1199,22 @@ function Map() {
         style={{position:"absolute",right:12,top:52,zIndex:11,
           display:"flex",flexWrap:"wrap",justifyContent:"flex-end",maxWidth:"calc(100% - 24px)",gap:4}}>
         {earthLandmarks.map(({key,cell:[x,y],name:[en,bg]})=><button key={key} type="button"
-          onClick={()=>centerMapOn(x,y)} style={{background:"#142b39",color:"#e9f6ff",border:"1px solid #64a9c9",
+          onClick={()=>{centerMapOn(x,y);setLandmarkEntrance(key);}} style={{background:"#142b39",color:"#e9f6ff",border:"1px solid #64a9c9",
             borderRadius:6,padding:"6px 8px",minHeight:33,fontSize:12,cursor:"pointer"}}>
           {t(en,bg)} · {x}:{y}
         </button>)}
       </nav>}
+
+      {!marsOpen && landmarkEntrance && <section role="dialog" aria-label={t("Landmark entrance","Вход от забележителност")}
+        style={{position:"absolute",zIndex:13,top:92,right:12,maxWidth:"min(280px,calc(100% - 24px))",
+          background:"#102333",color:"#edf7ff",border:"1px solid #8dbbd0",borderRadius:8,padding:12}}>
+        <button type="button" aria-label={t("Close","Затвори")} onClick={()=>setLandmarkEntrance(null)} style={{float:"right"}}>×</button>
+        <h3 style={{margin:"0 28px 6px 0"}}>{landmarkEntrance==="crater"?t("Underground Labyrinth","Подземен лабиринт"):t("The Hidden Fortress","Скритата крепост")}</h3>
+        <p style={{margin:"6px 0"}}>Cyber Knight · {t("Level","Ниво")} {landmarkEntrance==="crater"?7:10}</p>
+        <button type="button" onClick={()=>navigate(landmarkEntrance==="crater"?"/game?labyrinth=1":"/hidden-fortress")}>
+          {t("Open entrance","Отвори входа")}
+        </button>
+      </section>}
 
       {!marsOpen && <svg aria-label={t("Earth minimap","Миникарта на Земята")} role="img" viewBox={`0 0 ${mapSize} ${mapSize}`}
         style={{position:"absolute",right:46,bottom:edgeHudInset+56,width:"min(29vw,148px)",zIndex:11,cursor:"crosshair",background:"#101e2cdd",border:"1px solid #85c9dd",borderRadius:6}}

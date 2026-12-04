@@ -35,6 +35,8 @@ const eventSettlementTimer=setInterval(()=>{
   settlingEndedEvents=true;
   try{db.settleResourceMines();db.settleEndedEvents();}catch(error){console.error("Event hospital recovery:",error);}
   finally{settlingEndedEvents=false;}
+  try { db.tickFortress(); }
+  catch (error) { console.error("Hidden Fortress settlement:",error); }
 },15000);
 if(typeof eventSettlementTimer.unref==="function")eventSettlementTimer.unref();
 console.info("Orange Empire attack scheduler:",orangeEmpireCombatEnabled()?"enabled":"disabled",
@@ -569,6 +571,25 @@ router.get("/events/invasion-reports/:userId",requireSession,(req,res)=>{
 
 router.get("/events/labyrinth/crystals/:userId", requireAuthenticatedPlayer, (req, res) => {
   res.set("Cache-Control", "no-store").json({crystals: db.getPersonalLabyrinthCrystals(Number(req.params.userId))});
+});
+
+router.get("/hidden-fortress/:userId",requireAuthenticatedPlayer,(req,res)=>{
+  res.set("Cache-Control","no-store").json(db.fortressStatus(Number(req.params.userId)));
+});
+
+router.post("/hidden-fortress/:userId/attempt",requireAuthenticatedPlayer,(req,res)=>{
+  const userId=Number(req.params.userId);
+  const result=db.fortressAttempt(userId,req.body||{});
+  const status=db.fortressStatus(userId);
+  if(result.error)return res.status(result.error==="locked"?403:result.error==="invalid"?400:409)
+    .json({error:result.error,status});
+  res.json({...result,status});
+});
+
+router.get("/hidden-fortress/:userId/reports/:id",requireAuthenticatedPlayer,(req,res)=>{
+  const result=db.fortressReport(Number(req.params.userId),Number(req.params.id));
+  if(!result)return res.status(404).json({error:"missing"});
+  res.set("Cache-Control","no-store").json(result);
 });
 
 router.get("/events/:userId",requireSession,(req,res)=>{

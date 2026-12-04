@@ -1,0 +1,172 @@
+const { createHash } = require("node:crypto");
+const { fight } = require("../shared/combatEngine");
+const { unitCombatStats } = require("../src/shared/unitProfiles");
+const { temporaryArmy, obstacles, requiredLevel, maxAttempts, rewardForRank, periodAt, dayMs } = require("../src/shared/hiddenFortress");
+
+const ranking = `WITH results AS (
+  SELECT entrant, player_id, commander_id, MAX(obstacle * victory) AS cleared,
+    COALESCE(MAX(CASE WHEN victory=1 THEN obstacle*1000001 + strength END) % 1000001,0) AS strength,
+    MAX(CASE WHEN victory=1 THEN fought_at END) AS cleared_at
+  FROM fortress_attempts WHERE week=? GROUP BY entrant
+)
+SELECT results.*, users.username FROM results LEFT JOIN users ON users.id=results.player_id
+ORDER BY cleared DESC, strength DESC, cleared_at ASC, entrant COLLATE BINARY ASC`;
+
+function migrate(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS fortress_attempts (
+      id INTEGER PRIMARY KEY,
+      entrant TEXT NOT NULL,
+      player_id INTEGER REFERENCES users(id),
+      commander_id INTEGER REFERENCES orange_empire_commanders(id),
+      request_id TEXT NOT NULL,
+      week INTEGER NOT NULL,
+      day INTEGER NOT NULL,
+      fought_at INTEGER NOT NULL,
+      obstacle INTEGER NOT NULL,
+      victory INTEGER NOT NULL,
+      strength INTEGER NOT NULL,
+      report TEXT NOT NULL,
+      UNIQUE(entrant,request_id),
+      CHECK ((player_id IS NULL) <> (commander_id IS NULL))
+    );
+    CREATE INDEX IF NOT EXISTS fortress_by_week ON fortress_attempts(week,entrant);
+    CREATE INDEX IF NOT EXISTS fortress_by_day ON fortress_attempts(entrant,day);
+    CREATE TABLE IF NOT EXISTS fortress_settled_weeks (week INTEGER PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS fortress_rewards (
+      week INTEGER NOT NULL,
+      entrant TEXT NOT NULL,
+      rank INTEGER NOT NULL,
+      amount INTEGER NOT NULL,
+      PRIMARY KEY(week,entrant)
+    );
+  `);
+}
+
+const human = userId => ({ key: "player-" + userId, userId, commanderId: null });
+const commander = commanderId => ({ key: "orange-" + commanderId, userId: null, commanderId });
+const latest = (db, entrant, week) => db.prepare(
+  "SELECT COALESCE(MAX(obstacle * victory),0) AS cleared FROM fortress_attempts WHERE week=? AND entrant=?"
+).get(week, entrant).cleared;
+const used = (db, entrant, day) => db.prepare(
+  "SELECT COUNT(*) AS count FROM fortress_attempts WHERE entrant=? AND day=?"
+).get(entrant, day).count;
+
+function strengthFraction(army, upgrades) {
+  let initial = 0, remaining = 0;
+  for (const [unit, count] of Object.entries(temporaryArmy)) {
+    const stats = unitCombatStats(unit, upgrades[unit]);
+    const weight = stats.health * stats.attack.infantry;
+    initial += count * weight;
+    remaining += (army[unit] || 0) * weight;
+  }
+  return Math.round(remaining * 1000000 / initial);
+}
+
+function settle(db, currentWeek) {
+  const weeks = db.prepare(`SELECT DISTINCT week FROM fortress_attempts
+    WHERE week<? AND week NOT IN (SELECT week FROM fortress_settled_weeks) ORDER BY week`).all(currentWeek);
+  for (const { week } of weeks) {
+    const rows = db.prepare(ranking).all(week);
+    rows.forEach((row,index) => {
+      const rank = index + 1;
+      const amount = row.player_id == null ? 0 : rewardForRank(rank);
+      db.prepare("INSERT INTO fortress_rewards(week,entrant,rank,amount) VALUES (?,?,?,?)")
+        .run(week,row.entrant,rank,amount);
+      if (amount) db.prepare(`INSERT INTO player_green_crystals(user_id,balance,total_earned) VALUES (?,?,?)
+        ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance,total_earned=total_earned+excluded.total_earned`)
+        .run(row.player_id,amount,amount);
+    });
+    db.prepare("INSERT INTO fortress_settled_weeks(week) VALUES (?)").run(week);
+  }
+}
+
+function attempt(db, entrant, requestId, period, now, loadSnapshot, expected) {
+  const previous = db.prepare("SELECT report FROM fortress_attempts WHERE entrant=? AND request_id=?").get(entrant.key, requestId);
+  if (previous) return { attempt: JSON.parse(previous.report) };
+  const usedToday = used(db, entrant.key, period.day);
+  const cleared = latest(db, entrant.key, period.week);
+  const obstacle = obstacles[cleared];
+  if (expected && (expected.week !== period.week || expected.day !== period.day ||
+      expected.obstacle !== cleared + 1 || expected.attempt !== usedToday + 1)) return { error: "stale" };
+  const snapshot = loadSnapshot();
+  if (snapshot.knightLevel < requiredLevel) return { error: "locked" };
+  if (!obstacle) return { error: "complete" };
+  if (usedToday >= maxAttempts) return { error: "limit" };
+
+  let seed = createHash("sha256").update(`fortress:${entrant.key}:${period.day}:${usedToday+1}`).digest().readUInt32LE();
+  const random = () => {
+    seed = (Math.imul(seed,1664525)+1013904223)>>>0;
+    return seed/4294967296;
+  };
+  const result = fight(temporaryArmy, obstacle.army, null, snapshot.bonuses, {
+    playerDefense: true,
+    defenderBonuses: { unitUpgrades: obstacle.unitUpgrades },
+    alternatingArmies: true,
+    trace: true,
+    random,
+  });
+  const strength = result.victory ? strengthFraction(result.activeSurvivors, snapshot.bonuses.unitUpgrades) : 0;
+  const report = { at: now, obstacle, army: temporaryArmy, snapshot, result, strength };
+  db.prepare(`INSERT INTO fortress_attempts(entrant,player_id,commander_id,request_id,week,day,fought_at,obstacle,victory,strength,report)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(entrant.key, entrant.userId, entrant.commanderId, requestId,
+    period.week, period.day, now, obstacle.number, Number(result.victory), strength, JSON.stringify(report));
+  return { attempt: report };
+}
+
+function humanAttempt(db, game, userId, input, now) {
+  if (typeof input.requestId !== "string" || !/^[0-9a-f-]{36}$/i.test(input.requestId)) return { error: "invalid" };
+  const entrant = human(userId);
+  return db.transaction(() => {
+    const period = periodAt(now);
+    settle(db, period.week);
+    return attempt(db, entrant, input.requestId, period, now, () => game.fortressHumanSnapshot(userId,now), input);
+  }).immediate();
+}
+
+function tick(db, game, now) {
+  const period = periodAt(now);
+  db.transaction(() => {
+    settle(db, period.week);
+    const slots = Math.min(maxAttempts, 1 + Math.floor((now-period.day)/(dayMs/maxAttempts)));
+    for (const row of db.prepare("SELECT id,state FROM orange_empire_commanders ORDER BY id").all()) {
+      const entrant = commander(row.id);
+      const spent = used(db,entrant.key,period.day);
+      if (spent >= slots) continue;
+      const snapshot = game.fortressNpcSnapshot(JSON.parse(row.state));
+      if (snapshot.knightLevel < requiredLevel) continue;
+      for (let slot=spent;slot<slots;slot++) {
+        const outcome = attempt(db, entrant, period.day + ":" + slot, period, now, () => snapshot);
+        if (outcome.error) break;
+      }
+    }
+  }).immediate();
+}
+
+function status(db, game, userId, now) {
+  const entrant = human(userId);
+  const period = periodAt(now);
+  const knightLevel = game.knightLevelForReport(userId);
+  const cleared = latest(db, entrant.key, period.week);
+  const priorReward = db.prepare("SELECT rank,amount FROM fortress_rewards WHERE entrant=? ORDER BY week DESC LIMIT 1").get(entrant.key);
+  return {
+    ...period, serverTime: now, knightLevel, requiredLevel, unlocked: knightLevel >= requiredLevel,
+    cleared, maxAttempts, totalObstacles: obstacles.length,
+    attemptsRemaining: maxAttempts - used(db, entrant.key, period.day),
+    nextObstacle: obstacles[cleared] || null, temporaryArmy, priorReward,
+    recentReports: db.prepare(`SELECT id,obstacle,victory,fought_at AS at FROM fortress_attempts
+      WHERE entrant=? ORDER BY id DESC LIMIT 35`).all(entrant.key),
+    leaderboard: db.prepare(ranking).all(period.week)
+      .map((row,index) => ({
+        rank:index+1, name:row.username, commanderId:row.commander_id,
+        cleared:row.cleared, strength:row.strength, isYou:row.entrant===entrant.key,
+      })),
+  };
+}
+
+function report(db,userId,id) {
+  const saved=db.prepare("SELECT report FROM fortress_attempts WHERE id=? AND entrant=?").get(id,human(userId).key);
+  return saved ? JSON.parse(saved.report) : null;
+}
+
+module.exports = { migrate, status, humanAttempt, report, tick };

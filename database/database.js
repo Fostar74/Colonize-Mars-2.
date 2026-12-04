@@ -22,6 +22,8 @@ const {calculateCargoCapacity,calculateLoot,resourceNames,unprotectedResources} 
 const {xpForKills,awardHuman} = require("./combatXp");
 const playerAvatars = require("./playerAvatars");
 const earthChapter = require("./earthChapter");
+const fortress = require("./hiddenFortress");
+const {temporaryArmy} = require("../src/shared/hiddenFortress");
 const orangeEmpire = require("./orangeEmpire");
 const orangeEmpireCombat = require("./orangeEmpireCombat");
 const orangeEmpireMines = require("./orangeEmpireMines");
@@ -74,6 +76,37 @@ function equippedProtocolValue(base,name,own,opponent) {
 
 function combatProtocolBonuses(value) {
   return {rangedAttack:value("Precision Fire"),allHealth:value("Reinforced Armor"),infantryAttack:value("Infantry Command"),infantryHealth:value("Infantry Command"),desertion:value("Battle Command"),dodge:value("Evasion Protocol"),revive:value("Combat Recovery"),mobileAttack:value("Mobile Warfare"),artilleryAttack:value("Heavy Artillery")};
+}
+
+function settleDueUnitUpgrades(unitUpgrades,upgradeJobs,now) {
+  const earned=[];
+  let [activeUpgrade, queuedUpgrade] = upgradeJobs;
+  // Previously both slots could run independently. Honor their existing deadlines.
+  if (queuedUpgrade?.endsAt != null && queuedUpgrade.endsAt <= now &&
+      (!activeUpgrade || queuedUpgrade.endsAt < activeUpgrade.endsAt)) {
+    const previousActive = activeUpgrade;
+    activeUpgrade = queuedUpgrade;
+    queuedUpgrade = previousActive;
+  }
+  if (!activeUpgrade && queuedUpgrade) {
+    activeUpgrade = queuedUpgrade;
+    queuedUpgrade = null;
+  }
+  while (activeUpgrade && activeUpgrade.endsAt <= now) {
+    const { unit, stat, level, completionXp, endsAt } = activeUpgrade;
+    const stats = unitUpgrades[unit] || {attack:1,defense:1};
+    stats[stat] = Math.max(Number(stats[stat] || 1), level);
+    unitUpgrades[unit] = stats;
+    earned.push(completionXp);
+    activeUpgrade = queuedUpgrade;
+    queuedUpgrade = null;
+    if (activeUpgrade && activeUpgrade.endsAt == null) {
+      activeUpgrade.endsAt = endsAt + activeUpgrade.durationMs;
+    }
+  }
+  upgradeJobs[0] = activeUpgrade || null;
+  upgradeJobs[1] = queuedUpgrade || null;
+  return earned;
 }
 
 function writeTradeNotification(tradeId,senderId,recipientId,senderName,resources,sentAt){
@@ -534,6 +567,7 @@ class DatabaseManager {
     this.initializeQueries();
     migrateSideQuests(db);
     orangeEmpire.migrate(db);
+    fortress.migrate(db);
     for(const table of ["alliance_reinforcements","player_battle_support","orange_empire_support"]){
       const columns=db.prepare(`PRAGMA table_info(${table})`).all();
       if(table!=="alliance_reinforcements"&&!columns.some(column=>column.name==="recall_started_at"))
@@ -968,33 +1002,9 @@ class DatabaseManager {
         job.upgradeSpeedVersion = 10;
         changed = true;
       }
-      let [activeUpgrade, queuedUpgrade] = upgradeJobs;
-      // Previously both slots could run independently. Honor their existing deadlines.
-      if (queuedUpgrade?.endsAt != null && queuedUpgrade.endsAt <= now &&
-          (!activeUpgrade || queuedUpgrade.endsAt < activeUpgrade.endsAt)) {
-        const previousActive = activeUpgrade;
-        activeUpgrade = queuedUpgrade;
-        queuedUpgrade = previousActive;
-      }
-      if (!activeUpgrade && queuedUpgrade) {
-        activeUpgrade = queuedUpgrade;
-        queuedUpgrade = null;
-      }
-      while (activeUpgrade && activeUpgrade.endsAt <= now) {
-        const { unit, stat, level, completionXp, endsAt } = activeUpgrade;
-        const stats = unitUpgrades[unit] || {attack:1,defense:1};
-        stats[stat] = Math.max(Number(stats[stat] || 1), level);
-        unitUpgrades[unit] = stats;
-        this.awardPlayerXp(userId, completionXp);
-        activeUpgrade = queuedUpgrade;
-        queuedUpgrade = null;
-        if (activeUpgrade && activeUpgrade.endsAt == null) {
-          activeUpgrade.endsAt = endsAt + activeUpgrade.durationMs;
-        }
-        changed = true;
-      }
-      upgradeJobs[0] = activeUpgrade || null;
-      upgradeJobs[1] = queuedUpgrade || null;
+      const upgradeXp = settleDueUnitUpgrades(unitUpgrades,upgradeJobs,now);
+      for(const xp of upgradeXp)this.awardPlayerXp(userId,xp);
+      if(upgradeXp.length)changed=true;
       db.prepare("UPDATE game_runtime SET production_at=?, production_carry=?, building_job=?, queued_building_job=?, training_job=?, army=?, barracks_reserve=?, training_queues=?, upgrade_jobs=?, unit_upgrades=? WHERE user_id=?")
         .run(state.production_at + elapsedTicks * 10000, JSON.stringify(productionCarry), buildingJob ? JSON.stringify(buildingJob) : null, buildingQueue.length ? JSON.stringify(buildingQueue) : null, trainingJob ? JSON.stringify(trainingJob) : null, JSON.stringify(army), JSON.stringify(barracksReserve), JSON.stringify(trainingQueues),JSON.stringify(upgradeJobs),JSON.stringify(unitUpgrades), userId);
       if (changed) db.prepare("UPDATE game_progress SET resources=?, structures=?, last_saved=CURRENT_TIMESTAMP WHERE id=?")
@@ -5035,6 +5045,35 @@ Rewards are distributed per participating player, not once per alliance. / На�
       return {success:true,returnedUnits,resource:resourceKey,amountCollected:gathered,...this.getMapResources(userId)};
     })();
   }
+
+  fortressSnapshot(knightLevel, equipped, upgrades, protocols) {
+    const gear = equipmentCombatBonuses(equipped);
+    const unitUpgrades = Object.fromEntries(Object.keys(temporaryArmy)
+      .map(unit => [unit, upgrades[unit] || {attack:1,defense:1}]));
+    return { knightLevel, equipped, bonuses: {
+      ...protocols(gear), unitUpgrades, unitEffects: gear.unitEffects, enemyDebuffs: gear.enemyDebuffs,
+    } };
+  }
+
+  fortressHumanSnapshot(userId,now=Date.now()) {
+    const equipped = this.getUserEquipment(userId)?.equippedItems || {};
+    const row = db.prepare("SELECT unit_upgrades,upgrade_jobs FROM game_runtime WHERE user_id=?").get(userId);
+    const upgrades=JSON.parse(row?.unit_upgrades || "{}");
+    settleDueUnitUpgrades(upgrades,JSON.parse(row?.upgrade_jobs || "[]"),now);
+    return this.fortressSnapshot(this.knightLevelForReport(userId), equipped, upgrades,
+      gear=>this.protocolCombatBonuses(userId,gear));
+  }
+
+  fortressNpcSnapshot(state) {
+    const catalog = new Map(this.talentCatalog().map(({name,values})=>[name,values]));
+    return this.fortressSnapshot(Number(state.knight?.level)||1,state.knight?.equippedItems||{},state.upgrades||{},
+      gear=>combatProtocolBonuses(name=>equippedProtocolValue(catalog.get(name)?.[(state.protocols?.[name]||0)-1]||0,name,gear,{})));
+  }
+
+  fortressStatus(userId,now=Date.now()) { return fortress.status(db,this,userId,now); }
+  fortressAttempt(userId,input,now=Date.now()) { return fortress.humanAttempt(db,this,userId,input,now); }
+  fortressReport(userId,id) { return fortress.report(db,userId,id); }
+  tickFortress(now=Date.now()) { return fortress.tick(db,this,now); }
 
   advanceOrangeEmpire(now) {
     orangeEmpire.advance(db, {

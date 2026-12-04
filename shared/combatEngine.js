@@ -143,6 +143,10 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
   const gridStats=defenseGridLevels[options.defenseGridLevel];
   let gridHealth=gridStats?.health||0;
   const effectiveDamage=options.trackEffectiveDamage||options.recordEffectiveDamage?{}:null;
+  const phases=[0,1,2,3];
+  const volleys=options.alternatingArmies
+    ? [0,1].flatMap(side=>phases.map(step=>({step,firingSide:side})))
+    : phases.map(step=>({step,firingSide:null}));
   const report=[];let rounds=0;
   const alive=side=>side.some(g=>g.count>0);
   while(alive(sides[0])&&(alive(sides[1])||gridHealth>0)&&rounds<(options.maxRounds??80)){
@@ -162,8 +166,8 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
       const targetIndex=Math.floor(random()*targets.length);
       return {target:targets[targetIndex],targetIndex,eligibleTargets:targets.length};
     };
-    for(let step=0;step<4;step++){
-      const groups=sides.flatMap((army,side)=>army.filter(group=>group.count>0&&phaseOf(group)===step)
+    for(const {step,firingSide} of volleys){
+      const groups=sides.flatMap((army,side)=>firingSide!==null && side!==firingSide ? [] : army.filter(group=>group.count>0&&phaseOf(group)===step)
         .map(group=>({side,group,count:group.count})));
       const shots=[], hits=new Map(), casualties=new Map();
       const fireAtTroops = (side,group,count,choice,turret=false) => {
