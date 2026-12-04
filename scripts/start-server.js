@@ -69,10 +69,10 @@ async function start() {
     const Database=require("better-sqlite3");
     const db=new Database(process.env.DATABASE_PATH||"/var/data/colonize_mars.db",{fileMustExist:true});
     try{
-      const {compensateXenoReaper}=require("../database/fortressAttemptCredits");
-      console.info("Hidden Fortress compensation #287",JSON.stringify(compensateXenoReaper(db,Date.now())));
+      const {compensateXenoReaperVictories}=require("../database/hiddenFortress");
+      console.info("Hidden Fortress compensation #289",JSON.stringify(compensateXenoReaperVictories(db,Date.now())));
     }catch(error){
-      console.error("Hidden Fortress compensation #287 failed",error.message);
+      console.error("Hidden Fortress compensation #289 failed",error.message);
     }finally{db.close();}
   }
   require("../server");
