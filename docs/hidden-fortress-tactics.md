@@ -1,0 +1,7 @@
+# Hidden Fortress tactical combat
+
+Each attempt snapshots the existing temporary army, the fixed obstacle garrison, military upgrades, commander protocols and equipped items. Players choose a surviving group that has yet to act this round and a living enemy in range. The server resolves the chosen attack and the garrison's response. Each group acts once per round. If one side runs out of eligible groups, the other can finish its remaining attacks. Orange Empire commanders use the same rules with automated choices.
+
+Unit profiles, flat equipment modifiers, attack and health multipliers, evasion and desertion come from the shared combat formulas. A group retains partial damage from one attack to the next. This makes concentrating fire meaningful even when an individual hit inflicts no casualties. Regeneration applies to eligible losses at the end of a round while both sides remain in battle. A side loses when all of its groups are eliminated, or the player fails to clear the garrison in 80 rounds.
+
+Starting reserves one attempt for that UTC day. A signed-in player can resume from the last confirmed version, including after midnight, while the same weekly season is open. Stale or duplicate turns never fire a second shot. At Monday 00:00 UTC, unfinished battles are recorded as defeats before weekly rewards are settled. Completed reports from before the tactical update retain their original data.

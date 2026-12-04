@@ -5073,6 +5073,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
   fortressSummary(userId,now=Date.now()) { return fortress.summary(db,this,userId,now); }
   fortressStatus(userId,now=Date.now()) { return fortress.status(db,this,userId,now); }
   fortressAttempt(userId,input,now=Date.now()) { return fortress.humanAttempt(db,this,userId,input,now); }
+  fortressStrike(userId,input,now=Date.now()) { return fortress.humanStrike(db,userId,input,now); }
   fortressReport(userId,id) { return fortress.report(db,userId,id); }
   tickFortress(now=Date.now()) { return fortress.tick(db,this,now); }
 

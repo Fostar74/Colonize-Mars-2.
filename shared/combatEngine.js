@@ -54,6 +54,35 @@ function createGroups(army,types,formation){
   }
   return groups;
 }
+function applyCombatProfile(group,upgrades,ownerBonuses,enemyDebuffs,research,special) {
+  if(profileFor(group.unit)){const stats=unitCombatStats(group.unit,upgrades||{});group.hp=stats.health;group.attackVs=stats.attack;group.wallAttack=stats.wallAttack;}
+  const categoryBonus=group.category==="ranged"?ownerBonuses.rangedAttack:group.category==="infantry"?ownerBonuses.infantryAttack:group.category==="mobile"?ownerBonuses.mobileAttack:group.category==="artillery"?ownerBonuses.artilleryAttack:0;
+  const unitEffect=ownerBonuses.unitEffects?.[group.unit]||{},enemyDebuff=enemyDebuffs?.[group.unit]||{};
+  // Helmet/weapon and armor/shield are FLAT per-soldier modifiers, not percentages.
+  const flatAttack=(Number(unitEffect.attack)||0)-(Number(enemyDebuff.attack)||0);
+  const flatHealth=(Number(unitEffect.health)||0)-(Number(enemyDebuff.health)||0);
+  const attackMultiplier=Math.max(0,1+((Number(categoryBonus)||0)+(Number(ownerBonuses.allAttack)||0)+special.attack+(research?.attack||0))/100);
+  group.wallAttack=Math.max(0,group.wallAttack>0?group.wallAttack+flatAttack:0)*attackMultiplier;
+  group.attack=Math.max(0,group.attack>0?group.attack+flatAttack:0)*attackMultiplier;
+  if(group.attackVs)for(const key of Object.keys(group.attackVs)){
+    const base=Number(group.attackVs[key])||0;
+    group.attackVs[key]=Math.max(0,base>0?base+flatAttack:0)*attackMultiplier;
+  }
+  const healthMultiplier=Math.max(.01,1+((Number(ownerBonuses.allHealth)||0)+special.health+(research?.health||0)+(group.category==="infantry"?(Number(ownerBonuses.infantryHealth)||0):0))/100);
+  group.hp=Math.max(1,group.hp+flatHealth)*healthMultiplier;
+  return group;
+}
+
+function troopAttack(group,target) {
+  return group.attackVs?.[target.category]??group.attack*effectiveness[group.category][target.category];
+}
+
+function evadePercent(bonuses,random) {
+  const max=Math.max(0,Math.min(maxDodgePercent,Number(bonuses?.dodge)||0));
+  const min=Math.max(0,max-5);
+  return max>0?min+Math.floor(random()*(max-min+1)):0;
+}
+
 function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
   const random=options.random || Math.random;
   const defenderIsPlayer=options.playerDefense===true;
@@ -106,22 +135,8 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
     const ownerBonuses=bonusesForGroup(side,group)||{};
     const enemyBonuses=side===playerSide?((attackerIsAlien?options.attackerBonuses:options.defenderBonuses)||{}):bonuses;
     const upgrades=group.contingent?ownerBonuses.unitUpgrades?.[group.unit]:side===playerSide?bonuses.unitUpgrades?.[group.unit]:alienBaseDefense?ownerBonuses.unitUpgrades?.[group.unit]:(options.defenderUnitUpgrades||options.defenderBonuses?.unitUpgrades||bonuses.unitUpgrades)?.[group.unit];
-    if(profileFor(group.unit)){const stats=unitCombatStats(group.unit,upgrades||{});group.hp=stats.health;group.attackVs=stats.attack;group.wallAttack=stats.wallAttack;}
-    const categoryBonus=group.category==="ranged"?ownerBonuses.rangedAttack:group.category==="infantry"?ownerBonuses.infantryAttack:group.category==="mobile"?ownerBonuses.mobileAttack:group.category==="artillery"?ownerBonuses.artilleryAttack:0;
-    const research=ownerBonuses.unitResearch?.[group.unit]||options.defenderUnitResearch?.[group.unit];
-    const unitEffect=ownerBonuses.unitEffects?.[group.unit]||{},enemyDebuff=(side===0&&combinedDebuffs?combinedDebuffs:enemyBonuses.enemyDebuffs)?.[group.unit]||{};
-    // Helmet/weapon and armor/shield are FLAT per-soldier modifiers, not percentages.
-    const flatAttack=(Number(unitEffect.attack)||0)-(Number(enemyDebuff.attack)||0);
-    const flatHealth=(Number(unitEffect.health)||0)-(Number(enemyDebuff.health)||0);
-    const attackMultiplier=Math.max(0,1+((Number(categoryBonus)||0)+(Number(ownerBonuses.allAttack)||0)+(group.contingent?.special.attack??specialBonuses[side].attack)+(research?.attack||0))/100);
-    group.wallAttack=Math.max(0,group.wallAttack>0?group.wallAttack+flatAttack:0)*attackMultiplier;
-    group.attack=Math.max(0,group.attack>0?group.attack+flatAttack:0)*attackMultiplier;
-    if(group.attackVs)for(const key of Object.keys(group.attackVs)){
-      const base=Number(group.attackVs[key])||0;
-      group.attackVs[key]=Math.max(0,base>0?base+flatAttack:0)*attackMultiplier;
-    }
-    const healthMultiplier=Math.max(.01,1+((Number(ownerBonuses.allHealth)||0)+(group.contingent?.special.health??specialBonuses[side].health)+(research?.health||0)+(group.category==="infantry"?(Number(ownerBonuses.infantryHealth)||0):0))/100);
-    group.hp=Math.max(1,group.hp+flatHealth)*healthMultiplier;
+    applyCombatProfile(group,upgrades,ownerBonuses,side===0&&combinedDebuffs?combinedDebuffs:enemyBonuses.enemyDebuffs,
+      ownerBonuses.unitResearch?.[group.unit]||options.defenderUnitResearch?.[group.unit],group.contingent?.special??specialBonuses[side]);
   }
   const traceGroup = (group,index) => ({
     id:index,unit:group.unit,row:group.row,column:group.column??null,
@@ -143,10 +158,6 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
   const gridStats=defenseGridLevels[options.defenseGridLevel];
   let gridHealth=gridStats?.health||0;
   const effectiveDamage=options.trackEffectiveDamage||options.recordEffectiveDamage?{}:null;
-  const phases=[0,1,2,3];
-  const volleys=options.alternatingArmies
-    ? [0,1].flatMap(side=>phases.map(step=>({step,firingSide:side})))
-    : phases.map(step=>({step,firingSide:null}));
   const report=[];let rounds=0;
   const alive=side=>side.some(g=>g.count>0);
   while(alive(sides[0])&&(alive(sides[1])||gridHealth>0)&&rounds<(options.maxRounds??80)){
@@ -166,16 +177,14 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
       const targetIndex=Math.floor(random()*targets.length);
       return {target:targets[targetIndex],targetIndex,eligibleTargets:targets.length};
     };
-    for(const {step,firingSide} of volleys){
-      const groups=sides.flatMap((army,side)=>firingSide!==null && side!==firingSide ? [] : army.filter(group=>group.count>0&&phaseOf(group)===step)
+    for(let step=0;step<4;step++){
+      const groups=sides.flatMap((army,side)=>army.filter(group=>group.count>0&&phaseOf(group)===step)
         .map(group=>({side,group,count:group.count})));
       const shots=[], hits=new Map(), casualties=new Map();
       const fireAtTroops = (side,group,count,choice,turret=false) => {
         const {target,targetIndex,eligibleTargets}=choice;
-        const damage=turret?gridStats.attack:count*(group.attackVs?.[target.category]??group.attack*effectiveness[group.category][target.category]);
-        const dodgeMax=Math.max(0,Math.min(maxDodgePercent,Number(bonusesForGroup(1-side,target)?.dodge)||0));
-        const minimum=Math.max(0,dodgeMax-5);
-        const evadedPercent=dodgeMax>0?minimum+Math.floor(random()*(dodgeMax-minimum+1)):0;
+        const damage=turret?gridStats.attack:count*troopAttack(group,target);
+        const evadedPercent=evadePercent(bonusesForGroup(1-side,target),random);
         const appliedDamage=damage*(1-evadedPercent/100);
         const previous=hits.get(target)||0;
         const remainingHealth=target.count*target.hp-(previous%target.hp);
@@ -304,4 +313,4 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
     ...(options.defenderContingents?{contingentSurvivors}:{}),
   };
 }
-module.exports={fight,playerTypes,alienTypes,maxDodgePercent,maxRevivePercent};
+module.exports={fight,applyCombatProfile,troopAttack,evadePercent,playerTypes,alienTypes,maxDodgePercent,maxRevivePercent};

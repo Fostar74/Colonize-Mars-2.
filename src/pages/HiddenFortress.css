@@ -25,3 +25,28 @@
 .fortress-rounds{padding-left:20px;max-height:440px;overflow:auto}
 .fortress-rounds li{margin:.4em 0}
 @media(max-width:720px){.fortress-layout{grid-template-columns:1fr}.fortress-hero{min-height:180px}}
+.fortress-battle-heading,.fortress-order{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.fortress-field{position:relative;display:grid;gap:15px;padding:12px;background:linear-gradient(145deg,#142d42,#111a27 46%,#29223d);border:1px solid #55758c;border-radius:10px;background-size:cover;background-position:center}
+.fortress-field h3{margin:0 0 8px;font-size:.95em}
+.fortress-formation{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.fortress-card .fortress-unit{display:grid;grid-template-rows:auto minmax(2.5em,auto);justify-items:center;align-content:start;gap:4px;position:relative;background:#152e43;color:#edf8ff;padding:6px 3px;min-width:0;font-size:clamp(10px,1.35vw,13px)}
+.fortress-card .fortress-unit:disabled{opacity:.78;cursor:default}
+.fortress-card .fortress-unit[aria-pressed=true]{outline:2px solid #d4f7ff;background:#285472}
+.fortress-enemies .fortress-unit{background:#302039;border-color:#b785ce}
+.fortress-enemies .fortress-troop{filter:hue-rotate(72deg) saturate(.9)}
+.fortress-troop{width:min(100%,68px);height:auto;aspect-ratio:1;object-fit:contain}
+.fortress-unit meter{width:92%;height:8px;accent-color:#76d8ab}
+.fortress-order{margin-top:12px}
+.fortress-unit[data-strike] img{animation:fortress-lunge .42s ease-in-out}
+.fortress-unit[data-hit]{animation:fortress-hit .42s ease-out}
+.fortress-impact-number{position:absolute;top:2px;left:50%;transform:translateX(-50%);z-index:3;width:max-content;max-width:130px;padding:3px 5px;background:#410f21;color:#fff;border-radius:5px;pointer-events:none}
+.fortress-beam{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.fortress-beam line{stroke-width:3;stroke-linecap:round;animation:fortress-beam .4s ease-out both}
+.fortress-beam-human{stroke:#84ddff}.fortress-beam-alien{stroke:#cc91ff}
+@keyframes fortress-beam{0%,100%{opacity:0}30%{opacity:.9}}
+@keyframes fortress-hit{35%{background:#9b342d}}
+@keyframes fortress-lunge{45%{transform:translateY(var(--fortress-lunge,7px)) scale(1.07)}}
+.fortress-enemies .fortress-unit[data-strike] img{--fortress-lunge:-7px}
+@media(max-width:480px){.fortress-field{padding:8px}.fortress-formation{gap:4px}.fortress-troop{width:48px}}
+@media(max-width:349px){.fortress-formation{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.fortress-unit,.fortress-unit img,.fortress-beam line{animation:none!important}.fortress-beam{display:none}}

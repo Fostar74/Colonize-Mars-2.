@@ -1,0 +1,154 @@
+const { applyCombatProfile, troopAttack, evadePercent, playerTypes, maxRevivePercent } = require("./combatEngine");
+const { applyDesertion } = require("./neuralCommand");
+const { temporaryArmy } = require("../src/shared/hiddenFortress");
+
+const alive = group => group.count > 0;
+const anyAlive = groups => groups.some(alive);
+const health = group => Math.max(0,group.count * group.hp - group.wounds);
+
+function targetsFor(state,side,group) {
+  return state.sides[1-side].filter(target=>alive(target)&&group.range>=group.row+target.row-1&&troopAttack(group,target)>0);
+}
+
+function choices(state,side) {
+  return state.sides[side].filter(group=>alive(group)&&!group.spent).flatMap(group=>{
+    const targets=targetsFor(state,side,group);
+    return targets.length ? [{attacker:group.unit,targets:targets.map(target=>target.unit)}] : [];
+  });
+}
+
+function beginRound(state) {
+  state.round++;
+  const round={round:state.round,events:[]};
+  state.report.push(round);
+  applyDesertion(state.sides,side=>state.bonuses[side],round.events);
+  for(const groups of state.sides)for(const group of groups){
+    if(!alive(group))group.wounds=0;
+    group.startCount=group.count;
+    group.spent=false;
+  }
+}
+
+function createBattle(obstacle,bonuses,seed) {
+  const bySide=[bonuses,{unitUpgrades:obstacle.unitUpgrades}];
+  const sides=[temporaryArmy,obstacle.army].map((army,side)=>Object.entries(army).map(([unit,count])=>{
+    const owner=bySide[side];
+    return applyCombatProfile({
+      ...playerTypes[unit],unit,count,original:count,row:1,wounds:0,reviveCarry:0,
+    },owner.unitUpgrades?.[unit],owner,bySide[1-side].enemyDebuffs,undefined,{attack:0,health:0});
+  }));
+  const state={sides,bonuses:bySide,seed,round:0,version:0,report:[],outcome:null};
+  beginRound(state);
+  advanceRoundIfNeeded(state);
+  return state;
+}
+
+function impact(state,side,attacker,target) {
+  const random=()=>{
+    state.seed=(Math.imul(state.seed,1664525)+1013904223)>>>0;
+    return state.seed/4294967296;
+  };
+  const evadedPercent=evadePercent(state.bonuses[1-side],random);
+  const damage=Math.min(health(target),attacker.count*troopAttack(attacker,target)*(1-evadedPercent/100));
+  const remaining=Math.max(0,health(target)-damage);
+  const count=Math.max(0,Math.ceil(remaining/target.hp-1e-9));
+  const kills=target.count-count;
+  target.count=count;
+  target.wounds=count ? Math.max(0,count*target.hp-remaining) : 0;
+  attacker.spent=true;
+  return {sourceSide:side,unit:attacker.unit,target:target.unit,damage:Math.round(damage),kills,evadedPercent,
+    count:target.count,hp:Math.ceil(health(target))};
+}
+
+function aiChoice(state,side) {
+  let best=null;
+  for(const group of state.sides[side]){
+    if(!alive(group)||group.spent)continue;
+    for(const target of targetsFor(state,side,group)){
+      const damage=group.count*troopAttack(group,target);
+      const kills=Math.min(target.count,Math.floor((target.wounds+damage)/target.hp));
+      // Prefer silencing an unused stack, then eliminating the most troops.
+      const score=((kills===target.count&&!target.spent)?1000000:0)+kills*1000+Math.min(health(target),damage);
+      if(!best||score>best.score)best={attacker:group,target,score};
+    }
+  }
+  return best;
+}
+
+function recover(state) {
+  for(const [side,army] of state.sides.entries()){
+    const rate=Math.max(0,Math.min(maxRevivePercent,Number(state.bonuses[side]?.revive)||0))/100;
+    if(!rate)continue;
+    for(const group of army){
+      group.reviveCarry+=Math.max(0,group.startCount-group.count)*rate;
+      const restored=Math.min(group.original-(group.deserted||0)-group.count,Math.floor(group.reviveCarry+1e-9));
+      if(restored<=0)continue;
+      group.count+=restored;
+      group.reviveCarry-=restored;
+      state.report.at(-1).events.push({sourceSide:side,unit:group.unit,restored});
+    }
+  }
+}
+
+function terminal(state) {
+  if(!anyAlive(state.sides[0]))state.outcome="defeat";
+  else if(!anyAlive(state.sides[1]))state.outcome="victory";
+  return Boolean(state.outcome);
+}
+
+function advanceRoundIfNeeded(state) {
+  while(!terminal(state)&&!choices(state,0).length){
+    const enemy=aiChoice(state,1);
+    if(enemy){
+      state.report.at(-1).events.push(impact(state,1,enemy.attacker,enemy.target));
+      continue;
+    }
+    recover(state);
+    if(state.round>=80){state.outcome="defeat";break;}
+    beginRound(state);
+  }
+}
+
+function strike(state,unit,target){
+  if(state.outcome)return null;
+  const pick=choices(state,0).find(entry=>entry.attacker===unit);
+  if(!pick?.targets.includes(target))return null;
+  const round=state.report.at(-1);
+  const from=state.sides[0].find(group=>group.unit===unit);
+  const to=state.sides[1].find(group=>group.unit===target);
+  const before=round.events.length;
+  round.events.push(impact(state,0,from,to));
+  if(!terminal(state)){
+    const enemy=aiChoice(state,1);
+    if(enemy)round.events.push(impact(state,1,enemy.attacker,enemy.target));
+    advanceRoundIfNeeded(state);
+  }
+  state.version++;
+  return round.events.slice(before).concat(state.report.slice(round.round).flatMap(entry=>entry.events));
+}
+
+function autoStrike(state) {
+  const pick=aiChoice(state,0);
+  return pick?strike(state,pick.attacker.unit,pick.target.unit):null;
+}
+
+function publicBattle(id,state,obstacle) {
+  return {id,obstacle,round:state.round,version:state.version,outcome:state.outcome,
+    eligible:state.outcome?[]:choices(state,0),
+    sides:state.sides.map(groups=>groups.map(group=>({
+      unit:group.unit,count:group.count,hp:Math.ceil(health(group)),
+      maxHp:Math.ceil(group.original*group.hp),spent:group.spent,
+    }))),
+  };
+}
+
+function resultFor(state) {
+  const counts=army=>Object.fromEntries(army.map(group=>[group.unit,group.count]));
+  return {
+    victory:state.outcome==="victory",rounds:state.round,report:state.report,
+    activeSurvivors:counts(state.sides[0]),defenderSurvivors:counts(state.sides[1]),
+    expired:state.outcome==="expired",
+  };
+}
+
+module.exports={createBattle,strike,autoStrike,publicBattle,resultFor};

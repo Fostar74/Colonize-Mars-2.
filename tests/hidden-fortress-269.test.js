@@ -46,21 +46,50 @@ test("Fortress and Labyrinth gates, alternating rounds, zero real troop deductio
     ]),player);
     const before=real();
     const status=()=>game.fortressStatus(player,monday);
+    const finish=(id,battle,at)=>{
+      for(let index=0;index<320;index++){
+        const {attacker,targets}=battle.eligible[0];
+        const move=game.fortressStrike(id,{id:battle.id,version:battle.version,unit:attacker,target:targets[0]},at);
+        if(move.attempt)return move;
+        assert.ok(move.battle,move.error);
+        battle=move.battle;
+      }
+      assert.fail("Battle exceeded its turn limit");
+    };
     const first=input(status());
-    const outcome=game.fortressAttempt(player,first,monday);
+    const started=game.fortressAttempt(player,first,monday);
+    assert.equal(started.battle.version,0);
+    assert.equal(started.battle.sides[0].reduce((total,group)=>total+group.count,0),400);
+    assert.equal(status().attemptsRemaining,4);
+    assert.equal(status().cleared,0);
+    assert.deepEqual(game.fortressAttempt(player,first,monday+5),started);
+    assert.deepEqual(game.fortressAttempt(player,{...first,requestId:randomUUID()},monday),started);
+    const {attacker,targets}=started.battle.eligible[0];
+    const action={id:started.battle.id,version:0,unit:attacker,target:targets.at(-1)};
+    assert.equal(game.fortressStrike(outsider,action,monday).error,"stale");
+    assert.equal(game.fortressStrike(player,{...action,target:"Wrong unit"},monday).error,"target");
+    const exchange=game.fortressStrike(player,action,monday);
+    assert.equal(exchange.events[0].sourceSide,0);
+    assert.equal(exchange.events[0].target,action.target);
+    assert.equal(exchange.events[1].sourceSide,1);
+    assert.equal(game.fortressStrike(player,action,monday).error,"stale");
+    assert.deepEqual(status().activeBattle,exchange.battle);
+    const reopened=spawnSync(process.execPath,["-e",`const g=new(require("./database/database"))();
+      const active=g.fortressStatus(${player},${monday}).activeBattle;
+      if(active?.version!==1)process.exitCode=1;
+      g.close();`],{encoding:"utf8"});
+    assert.equal(reopened.status,0,reopened.stderr);
+    const outcome=finish(player,exchange.battle,monday);
     assert.equal(outcome.attempt.result.victory,true);
     assert.deepEqual(outcome.attempt.army,temporaryArmy);
     assert.equal(outcome.attempt.snapshot.bonuses.unitUpgrades["Explorer Trooper"].attack,2);
-    assert.equal(Object.values(outcome.attempt.army).reduce((a,b)=>a+b,0),400);
-    for(const round of outcome.attempt.result.report){
-      const sources=round.events.filter(event=>event.target).map(event=>event.sourceSide);
-      assert.deepEqual(sources,sources.slice().sort());
-    }
+    assert.deepEqual(game.fortressStrike(player,action,monday).attempt,outcome.attempt);
     assert.equal(status().cleared,1);
-    assert.equal(status().attemptsRemaining,4);
-    assert.deepEqual(game.fortressAttempt(player,first,monday+5),outcome);
-    assert.equal(game.fortressAttempt(player,{...first,requestId:randomUUID()},monday).error,"stale");
-    for(let i=0;i<4;i++)game.fortressAttempt(player,input(status()),monday+i+10);
+    assert.equal(status().activeBattle,null);
+    for(let i=0;i<4;i++){
+      const attempt=game.fortressAttempt(player,input(status()),monday+i+10);
+      finish(player,attempt.battle,monday+i+10);
+    }
     assert.equal(status().attemptsRemaining,0);
     assert.equal(game.fortressAttempt(player,input(status()),monday+20).error,"limit");
     assert.deepEqual(real(),before);
@@ -103,12 +132,15 @@ test("Fortress and Labyrinth gates, alternating rounds, zero real troop deductio
     sql.prepare(`INSERT INTO fortress_attempts(entrant,player_id,request_id,week,day,fought_at,obstacle,victory,strength,report)
       VALUES (?,?,?,?,?,?,34,1,1,'{}')`).run("player-"+third,third,randomUUID(),period.week,period.day,monday);
     const late=game.fortressStatus(third,monday+500);
-    const loss=game.fortressAttempt(third,input(late),monday+500);
+    const remaining=game.fortressAttempt(third,input(late),monday+500);
+    const loss=finish(third,remaining.battle,monday+500);
     assert.equal(loss.attempt.result.victory,false);
     assert.equal(game.fortressStatus(third,monday+500).cleared,34);
     assert.equal(game.fortressStatus(third,monday+500).attemptsRemaining,3);
 
     const resetAt=period.nextWeek;
+    const overnight=game.fortressAttempt(third,input(game.fortressStatus(third,resetAt-1)),resetAt-1);
+    assert.ok(overnight.battle);
     const wallet=()=>sql.prepare("SELECT user_id,balance,total_earned FROM player_green_crystals ORDER BY user_id").all();
     const beforeWallet=wallet();
     const final=status().leaderboard;
@@ -116,6 +148,7 @@ test("Fortress and Labyrinth gates, alternating rounds, zero real troop deductio
     const expected=([150,130,120][playerRank-1]||50);
     game.tickFortress(resetAt);
     const afterWallet=wallet();
+    assert.equal(game.fortressReport(third,overnight.battle.id).result.expired,true);
     assert.equal(afterWallet.find(row=>row.user_id===third).balance,150);
     assert.equal(afterWallet.find(row=>row.user_id===player).balance-(beforeWallet.find(row=>row.user_id===player)?.balance||0),expected);
     assert.equal(afterWallet.some(row=>row.user_id===outsider),false);
@@ -132,4 +165,36 @@ test("Fortress and Labyrinth gates, alternating rounds, zero real troop deductio
     assert.equal(reset.attemptsRemaining,5);
     assert.deepEqual(game.fortressReport(player,reportId),outcome.attempt);
   }finally{sql.close();rmSync(directory,{recursive:true,force:true});}
+});
+
+test("Selecting different groups and targets can change the result of the same seeded obstacle",()=>{
+  const {createBattle,strike,publicBattle}=require("../shared/fortressTactics");
+  const obstacle=obstacles[11];
+  const snapshots=[false,true].map(reverse=>{
+    const battle=createBattle(obstacle,{},9);
+    for(let turn=0;!battle.outcome&&turn<320;turn++){
+      const eligible=publicBattle(1,battle,obstacle.number).eligible;
+      const choice=reverse?eligible.at(-1):eligible[0];
+      const target=reverse?choice.targets.at(-1):choice.targets[0];
+      const events=strike(battle,choice.attacker,target);
+      assert.equal(events[0].unit,choice.attacker);
+      assert.equal(events[0].target,target);
+    }
+    return battle.outcome;
+  });
+  assert.deepEqual(snapshots,["victory","defeat"]);
+});
+
+test("The Orange Empire AI uses the same selection and strike path for a fixed battle",()=>{
+  const {createBattle,autoStrike,strike,resultFor}=require("../shared/fortressTactics");
+  const obstacle=obstacles[4];
+  const automatic=createBattle(obstacle,{infantryAttack:25,revive:10},91);
+  const manual=structuredClone(automatic);
+  for(let turn=0;!automatic.outcome&&turn<320;turn++){
+    const events=autoStrike(automatic);
+    assert.equal(events[0].sourceSide,0);
+    assert.deepEqual(strike(manual,events[0].unit,events[0].target),events);
+  }
+  assert.ok(automatic.outcome);
+  assert.deepEqual(resultFor(automatic),resultFor(manual));
 });

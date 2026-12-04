@@ -1,6 +1,8 @@
 import React, {useCallback,useEffect,useState} from "react";
 import {Link} from "react-router-dom";
 import {useLanguage} from "../language";
+import FortressInstructions from "../shared/FortressInstructions";
+import FortressBattlefield from "./FortressBattlefield";
 import {rewardForRank} from "../shared/hiddenFortress";
 import "./HiddenFortress.css";
 
@@ -11,6 +13,8 @@ const errors = {
   limit:["All daily attempts have been used.","Всички дневни опити са използвани."],
   complete:["All obstacles are cleared.","Всички препятствия са преодолени."],
   stale:["The challenge changed. Review the latest status.","Предизвикателството се промени. Виж текущото състояние."],
+  target:["Choose a ready group and an eligible target.","Избери готова група и допустима цел."],
+  expired:["The week ended before this battle was finished.","Седмицата приключи преди края на битката."],
   missing:["This report is unavailable.","Този доклад е недостъпен."],
   network:["The Fortress is unavailable. Try again.","Крепостта е недостъпна. Опитай отново."],
 };
@@ -35,6 +39,7 @@ function BattleReport({report,t,label,locale}) {
     <h2>{t("Battle report","Боен доклад")} · {obstacle.number} · {result.victory?t("Victory","Победа"):t("Defeat","Поражение")}</h2>
     <p><time dateTime={new Date(report.at).toISOString()}>{new Date(report.at).toLocaleString(locale,{timeZone:"UTC"})} UTC</time>
       {" · Cyber Knight "}{t("level","ниво")} {snapshot.knightLevel}</p>
+    {result.expired&&<p>{t(...errors.expired)}</p>}
     <h3>{t("Surviving temporary troops","Оцелели временни войски")}</h3>
     <Army army={result.activeSurvivors} label={label}/>
     <details>
@@ -77,6 +82,8 @@ export default function HiddenFortress() {
   const [report,setReport]=useState(null);
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
+  const [playback,setPlayback]=useState(null);
+  const [impact,setImpact]=useState(null);
   const [offset,setOffset]=useState(0);
   const [clock,setClock]=useState(Date.now);
   const userId=sessionStorage.getItem("userId");
@@ -131,6 +138,31 @@ export default function HiddenFortress() {
     }finally{setBusy(false);}
   }
 
+  async function strike(unit,target) {
+    const battle=status?.activeBattle;
+    if(!battle||busy)return;
+    setBusy(true);
+    setPlayback(battle);
+    setImpact(null);
+    setNotice("");
+    try {
+      const response=await request("/strike",{id:battle.id,version:battle.version,unit,target});
+      const reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const shots=response.events.filter(event=>event.target);
+      let shown=battle;
+      for(const [index,event] of shots.entries()){
+        setImpact({event,key:`${battle.id}-${battle.version}-${index}`});
+        shown={...shown,sides:shown.sides.map((groups,side)=>groups.map(group=>
+          side!==event.sourceSide&&group.unit===event.target?{...group,count:event.count,hp:event.hp}:group
+        ))};
+        setPlayback(shown);
+        await new Promise(resolve=>window.setTimeout(resolve,reduced?180:440));
+      }
+      if(response.attempt)setReport(response.attempt);
+    }catch(error){setNotice(errors[error.message]?error.message:"network");}
+    finally{setPlayback(null);setBusy(false);}
+  }
+
   async function openReport(id) {
     setNotice("");
     try{setReport(await request("/reports/"+id));}
@@ -138,6 +170,7 @@ export default function HiddenFortress() {
   }
 
   if(!userId||!token)return <main className="fortress-page"><Link to="/">{t("Log in","Вход")}</Link></main>;
+  const battle=playback||status?.activeBattle;
   const seconds=status?Math.max(0,Math.floor((status.nextWeek-clock-offset)/1000)):0;
   const duration=[Math.floor(seconds/86400),Math.floor(seconds/3600)%24,Math.floor(seconds/60)%60,seconds%60];
   const countdownLabels=[t("days","дни"),t("hrs","ч"),t("min","мин"),t("sec","сек")];
@@ -157,7 +190,7 @@ export default function HiddenFortress() {
             <span>{t("Cleared","Преодолени")} <b>{status.cleared}/{status.totalObstacles}</b></span>
             <span>{t("Attempts left today","Оставащи опити днес")} <b>{status.attemptsRemaining}/{status.maxAttempts}</b></span>
           </div>
-          {!status.unlocked?<p>{t(...errors.locked)} ({status.knightLevel}/{status.requiredLevel})</p>:status.nextObstacle?<>
+          {battle?null:!status.unlocked?<p>{t(...errors.locked)} ({status.knightLevel}/{status.requiredLevel})</p>:status.nextObstacle?<>
             <h3>{t("Next obstacle","Следващо препятствие")} {status.nextObstacle.number}
               {status.nextObstacle.boss&&" · "+t("Boss","Бос")}</h3>
             <Army army={status.temporaryArmy} label={label}/>
@@ -167,6 +200,8 @@ export default function HiddenFortress() {
             </button>
           </>:<p>{t(...errors.complete)}</p>}
         </section>
+        {battle&&<FortressBattlefield key={battle.id} battle={battle} unitArt={unitArt} terrainArt={art+"earth-map/fortress-battlefield.webp"} t={t} label={label}
+          locale={locale} busy={busy} impact={impact} onAttack={strike}/>}
         {report&&<BattleReport report={report} t={t} label={label} locale={locale}/>}
         {status.recentReports.length>0&&<section className="fortress-card">
           <h2>{t("Recent battles","Последни битки")}</h2>
@@ -179,6 +214,7 @@ export default function HiddenFortress() {
       <div className="fortress-column">
         <section className="fortress-card">
           <h2>{t("Weekly reset","Седмично нулиране")}</h2>
+          <FortressInstructions/>
           <div className="fortress-countdown">
             {duration.map((value,i)=><span key={i}><b>{String(value).padStart(2,"0")}</b>{countdownLabels[i]}</span>)}
           </div>

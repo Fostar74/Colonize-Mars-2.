@@ -2,6 +2,7 @@ import LabyrinthCrystals from "../shared/LabyrinthCrystals";
 import {canStartHospitalTreatment} from "../shared/hospitalTreatment";
 import {IncomingAttackTiming,incomingAttacker} from "../shared/IncomingAttacks";
 import OrangeEmpireRules from "../shared/OrangeEmpireRules";
+import FortressInstructions from "../shared/FortressInstructions";
 import EventCountdown from "../shared/EventCountdown";
 import InvasionStandings from "../shared/InvasionStandings";
 import InvasionStartButton, {canLeadInvasion} from "../shared/InvasionStartButton";
@@ -513,6 +514,7 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
         remainingAttempts={hiddenFortress?`${hiddenFortress.attemptsRemaining}/${hiddenFortress.maxAttempts}`:null}/>
       <p>{t("Unlocks at Cyber Knight level 10.","Отключва се на ниво 10 на Cyber Knight.")}
         {hiddenFortress&&<> · {hiddenFortress.knightLevel}/{hiddenFortress.requiredLevel}</>}</p>
+      <FortressInstructions/>
       <button type="button" onClick={()=>navigate("/hidden-fortress")}>{t("Open the Hidden Fortress","Отвори Скритата крепост")}</button>
     </section>
     {labyrinthOpen&&createPortal(<div role="dialog" aria-modal="true" aria-label={t("Cyber Knight Labyrinth","Лабиринтът на Cyber Knight")} style={{position:"fixed",inset:0,zIndex:99999,background:"#02050df2",overflowY:"auto",padding:"clamp(8px,2vw,28px)"}}>
