@@ -5070,6 +5070,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       gear=>combatProtocolBonuses(name=>equippedProtocolValue(catalog.get(name)?.[(state.protocols?.[name]||0)-1]||0,name,gear,{})));
   }
 
+  fortressSummary(userId,now=Date.now()) { return fortress.summary(db,this,userId,now); }
   fortressStatus(userId,now=Date.now()) { return fortress.status(db,this,userId,now); }
   fortressAttempt(userId,input,now=Date.now()) { return fortress.humanAttempt(db,this,userId,input,now); }
   fortressReport(userId,id) { return fortress.report(db,userId,id); }

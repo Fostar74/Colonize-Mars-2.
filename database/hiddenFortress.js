@@ -143,20 +143,26 @@ function tick(db, game, now) {
   }).immediate();
 }
 
-function status(db, game, userId, now) {
-  const entrant = human(userId);
+function summary(db, game, userId, now) {
   const period = periodAt(now);
   const knightLevel = game.knightLevelForReport(userId);
-  const cleared = latest(db, entrant.key, period.week);
-  const priorReward = db.prepare("SELECT rank,amount FROM fortress_rewards WHERE entrant=? ORDER BY week DESC LIMIT 1").get(entrant.key);
   return {
     ...period, serverTime: now, knightLevel, requiredLevel, unlocked: knightLevel >= requiredLevel,
-    cleared, maxAttempts, totalObstacles: obstacles.length,
-    attemptsRemaining: maxAttempts - used(db, entrant.key, period.day),
+    maxAttempts, attemptsRemaining: maxAttempts - used(db, human(userId).key, period.day),
+  };
+}
+
+function status(db, game, userId, now) {
+  const entrant = human(userId);
+  const current = summary(db, game, userId, now);
+  const cleared = latest(db, entrant.key, current.week);
+  const priorReward = db.prepare("SELECT rank,amount FROM fortress_rewards WHERE entrant=? ORDER BY week DESC LIMIT 1").get(entrant.key);
+  return {
+    ...current, cleared, totalObstacles: obstacles.length,
     nextObstacle: obstacles[cleared] || null, temporaryArmy, priorReward,
     recentReports: db.prepare(`SELECT id,obstacle,victory,fought_at AS at FROM fortress_attempts
       WHERE entrant=? ORDER BY id DESC LIMIT 35`).all(entrant.key),
-    leaderboard: db.prepare(ranking).all(period.week)
+    leaderboard: db.prepare(ranking).all(current.week)
       .map((row,index) => ({
         rank:index+1, name:row.username, commanderId:row.commander_id,
         cleared:row.cleared, strength:row.strength, isYou:row.entrant===entrant.key,
@@ -169,4 +175,4 @@ function report(db,userId,id) {
   return saved ? JSON.parse(saved.report) : null;
 }
 
-module.exports = { migrate, status, humanAttempt, report, tick };
+module.exports = { migrate, summary, status, humanAttempt, report, tick };
