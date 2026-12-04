@@ -1,5 +1,6 @@
 const { applyCombatProfile, troopAttack, evadePercent, playerTypes, maxRevivePercent } = require("./combatEngine");
 const { applyDesertion } = require("./neuralCommand");
+const {forgeSlotPercent}=require("../src/shared/cyberKnightEquipment");
 const { temporaryArmy } = require("../src/shared/hiddenFortress");
 
 const alive = group => group.count > 0;
@@ -21,7 +22,7 @@ function beginRound(state) {
   state.round++;
   const round={round:state.round,events:[]};
   state.report.push(round);
-  applyDesertion(state.sides,side=>state.bonuses[side],round.events);
+  if(!state.pendingOpeningDesertion)applyDesertion(state.sides,side=>state.bonuses[side],round.events);
   for(const groups of state.sides)for(const group of groups){
     if(!alive(group))group.wounds=0;
     group.startCount=group.count;
@@ -29,8 +30,8 @@ function beginRound(state) {
   }
 }
 
-function createBattle(obstacle,bonuses,seed) {
-  const bySide=[bonuses,{unitUpgrades:obstacle.unitUpgrades}];
+function createBattle(obstacle,bonuses,seed,{equipped={},legacy=false}={}) {
+  const bySide=[bonuses,{...obstacle.combatModifiers,unitUpgrades:obstacle.unitUpgrades}];
   const sides=[temporaryArmy,obstacle.army].map((army,side)=>Object.entries(army).map(([unit,count])=>{
     const owner=bySide[side];
     return applyCombatProfile({
@@ -38,6 +39,17 @@ function createBattle(obstacle,bonuses,seed) {
     },owner.unitUpgrades?.[unit],owner,bySide[1-side].enemyDebuffs,undefined,{attack:0,health:0});
   }));
   const state={sides,bonuses:bySide,seed,round:0,version:0,report:[],outcome:null};
+  if(!legacy){
+    state.rulesVersion=2;
+    state.phase="attack";
+    state.pendingOpeningDesertion=true;
+    const gear=[{boots:forgeSlotPercent(equipped,"BOOTS"),gloves:forgeSlotPercent(equipped,"GLOVES")},obstacle.regenerationGear||{}];
+    state.regeneration=gear.map((item,side)=>{
+      const boots=item.boots||0;
+      const suppression=gear[1-side].gloves||0;
+      return {boots,suppression,net:Math.max(0,boots-suppression)};
+    });
+  }
   beginRound(state);
   advanceRoundIfNeeded(state);
   return state;
@@ -90,6 +102,68 @@ function recover(state) {
   }
 }
 
+function recoveryChoices(state,side) {
+  const net=state.regeneration?.[side]?.net||0;
+  return state.sides[side].filter(group=>health(group)<group.original*group.hp-1e-9 &&
+    Math.floor(group.original*group.hp*net/100)>0);
+}
+
+function weakestRecoveryTarget(state,side) {
+  return recoveryChoices(state,side).reduce((weakest,group)=>
+    !weakest||health(group)<health(weakest)?group:weakest,null);
+}
+
+function applyRegeneration(state,side,group) {
+  const {boots,suppression,net}=state.regeneration[side];
+  const oldHp=health(group);
+  const maxHp=group.original*group.hp;
+  const hp=Math.min(maxHp,oldHp+Math.floor(maxHp*net/100));
+  const restoredHp=hp-oldHp;
+  const count=Math.min(group.original,Math.ceil(hp/group.hp-1e-9));
+  const revived=count-group.count;
+  group.count=count;
+  group.wounds=Math.max(0,count*group.hp-hp);
+  const event={kind:"regeneration",sourceSide:side,unit:group.unit,restoredHp,revived,count,
+    hp:Math.ceil(health(group)),boots,suppression,net};
+  state.report.at(-1).events.push(event);
+  return event;
+}
+
+function closeRound(state) {
+  if(state.rulesVersion!==2)recover(state);
+  else {
+    if(recoveryChoices(state,0).length){state.phase="regeneration";return false;}
+    const target=weakestRecoveryTarget(state,1);
+    if(target)applyRegeneration(state,1,target);
+  }
+  if(state.round>=80){state.outcome="defeat";return false;}
+  beginRound(state);
+  return true;
+}
+
+function regenerate(state,unit) {
+  if(state.outcome||state.phase!=="regeneration")return null;
+  const group=recoveryChoices(state,0).find(candidate=>candidate.unit===unit);
+  if(!group)return null;
+  const round=state.report.at(-1);
+  const before=round.events.length;
+  applyRegeneration(state,0,group);
+  const enemy=weakestRecoveryTarget(state,1);
+  if(enemy)applyRegeneration(state,1,enemy);
+  state.phase="attack";
+  if(state.round>=80)state.outcome="defeat";
+  else {
+    beginRound(state);
+    advanceRoundIfNeeded(state);
+  }
+  state.version++;
+  return eventsSince(state,round,before);
+}
+
+function eventsSince(state,round,before) {
+  return round.events.slice(before).concat(state.report.slice(round.round).flatMap(entry=>entry.events));
+}
+
 function terminal(state) {
   if(!anyAlive(state.sides[0]))state.outcome="defeat";
   else if(!anyAlive(state.sides[1]))state.outcome="victory";
@@ -103,38 +177,43 @@ function advanceRoundIfNeeded(state) {
       state.report.at(-1).events.push(impact(state,1,enemy.attacker,enemy.target));
       continue;
     }
-    recover(state);
-    if(state.round>=80){state.outcome="defeat";break;}
-    beginRound(state);
+    if(!closeRound(state))break;
   }
 }
 
 function strike(state,unit,target){
-  if(state.outcome)return null;
+  if(state.outcome||state.phase==="regeneration")return null;
   const pick=choices(state,0).find(entry=>entry.attacker===unit);
   if(!pick?.targets.includes(target))return null;
   const round=state.report.at(-1);
   const from=state.sides[0].find(group=>group.unit===unit);
   const to=state.sides[1].find(group=>group.unit===target);
   const before=round.events.length;
-  round.events.push(impact(state,0,from,to));
+  if(state.pendingOpeningDesertion){
+    applyDesertion(state.sides,side=>state.bonuses[side],round.events);
+    state.pendingOpeningDesertion=false;
+  }
+  if(!terminal(state)&&alive(from)&&alive(to))round.events.push(impact(state,0,from,to));
   if(!terminal(state)){
     const enemy=aiChoice(state,1);
     if(enemy)round.events.push(impact(state,1,enemy.attacker,enemy.target));
     advanceRoundIfNeeded(state);
   }
   state.version++;
-  return round.events.slice(before).concat(state.report.slice(round.round).flatMap(entry=>entry.events));
+  return eventsSince(state,round,before);
 }
 
 function autoStrike(state) {
+  if(state.phase==="regeneration")return regenerate(state,weakestRecoveryTarget(state,0)?.unit);
   const pick=aiChoice(state,0);
   return pick?strike(state,pick.attacker.unit,pick.target.unit):null;
 }
 
 function publicBattle(id,state,obstacle) {
   return {id,obstacle,round:state.round,version:state.version,outcome:state.outcome,
-    eligible:state.outcome?[]:choices(state,0),
+    rulesVersion:state.rulesVersion||1,phase:state.phase||"attack",regeneration:state.regeneration,
+    regenerationTargets:!state.outcome&&state.phase==="regeneration"?recoveryChoices(state,0).map(group=>group.unit):[],
+    eligible:state.outcome||state.phase==="regeneration"?[]:choices(state,0),
     sides:state.sides.map(groups=>groups.map(group=>({
       unit:group.unit,count:group.count,hp:Math.ceil(health(group)),
       maxHp:Math.ceil(group.original*group.hp),spent:group.spent,
@@ -147,8 +226,8 @@ function resultFor(state) {
   return {
     victory:state.outcome==="victory",rounds:state.round,report:state.report,
     activeSurvivors:counts(state.sides[0]),defenderSurvivors:counts(state.sides[1]),
-    expired:state.outcome==="expired",
+    expired:state.outcome==="expired",rulesVersion:state.rulesVersion||1,regeneration:state.regeneration,
   };
 }
 
-module.exports={createBattle,strike,autoStrike,publicBattle,resultFor};
+module.exports={createBattle,strike,regenerate,autoStrike,publicBattle,resultFor};

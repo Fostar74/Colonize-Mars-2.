@@ -164,6 +164,32 @@ test("Fortress and Labyrinth gates, alternating rounds, zero real troop deductio
     assert.equal(reset.cleared,0);
     assert.equal(reset.attemptsRemaining,5);
     assert.deepEqual(game.fortressReport(player,reportId),outcome.attempt);
+
+    const boots={id:"fixture-boots",slot:"BOOTS",level:10,stars:1,effects:[{kind:"protocolBoost",target:"Combat Recovery"}]};
+    game.saveUserEquipment(player,{BOOTS:boots},[boots],{});
+    const now=resetAt+25000;
+    let healing=game.fortressAttempt(player,input(game.fortressStatus(player,now)),now).battle;
+    assert.equal(healing.rulesVersion,2);
+    while(healing.phase!=="regeneration"){
+      const {attacker,targets}=healing.eligible[0];
+      healing=game.fortressStrike(player,{id:healing.id,version:healing.version,unit:attacker,target:targets[0]},now).battle;
+      assert.equal(healing.outcome,null);
+    }
+    assert.equal(healing.regeneration[0].net,10);
+    assert.equal(healing.regeneration[1].net,2);
+    const phaseRestart=spawnSync(process.execPath,["-e",`const g=new(require("./database/database"))();
+      const battle=g.fortressStatus(${player},${now}).activeBattle;
+      if(battle?.phase!=="regeneration"||battle.version!==${healing.version}||
+        g.fortressStatus(${player},${now}).attemptsRemaining!==4)process.exitCode=1;
+      g.close();`],{encoding:"utf8"});
+    assert.equal(phaseRestart.status,0,phaseRestart.stderr);
+    const selection={action:"regenerate",id:healing.id,version:healing.version,unit:healing.regenerationTargets[0]};
+    assert.equal(game.fortressStrike(player,{...selection,unit:"Invalid"},now).error,"target");
+    const healed=game.fortressStrike(player,selection,now);
+    assert.ok(healed.events.some(e=>e.kind==="regeneration"&&e.sourceSide===0&&e.restoredHp>0));
+    assert.ok(healed.events.some(e=>e.kind==="regeneration"&&e.sourceSide===1&&e.restoredHp>0));
+    assert.equal(game.fortressStrike(player,selection,now).error,"stale");
+    assert.equal(game.fortressStatus(player,now).attemptsRemaining,4);
   }finally{sql.close();rmSync(directory,{recursive:true,force:true});}
 });
 
@@ -186,15 +212,63 @@ test("Selecting different groups and targets can change the result of the same s
 });
 
 test("The Orange Empire AI uses the same selection and strike path for a fixed battle",()=>{
-  const {createBattle,autoStrike,strike,resultFor}=require("../shared/fortressTactics");
+  const {createBattle,autoStrike,strike,regenerate,resultFor}=require("../shared/fortressTactics");
   const obstacle=obstacles[4];
-  const automatic=createBattle(obstacle,{infantryAttack:25,revive:10},91);
+  const automatic=createBattle(obstacle,{infantryAttack:25},91,{equipped:{BOOTS:{level:20},GLOVES:{level:1}}});
   const manual=structuredClone(automatic);
   for(let turn=0;!automatic.outcome&&turn<320;turn++){
     const events=autoStrike(automatic);
     assert.equal(events[0].sourceSide,0);
-    assert.deepEqual(strike(manual,events[0].unit,events[0].target),events);
+    const applied=events[0].kind==="regeneration"?regenerate(manual,events[0].unit):strike(manual,events[0].unit,events[0].target);
+    assert.deepEqual(applied,events);
   }
   assert.ok(automatic.outcome);
   assert.deepEqual(resultFor(automatic),resultFor(manual));
+});
+
+test("All 35 garrisons deploy 400; absolute healing restores fallen and partial groups with HP and count caps",()=>{
+  const {createBattle,regenerate,strike,publicBattle}=require("../shared/fortressTactics");
+  for(const obstacle of obstacles)assert.deepEqual(obstacle.army,temporaryArmy);
+  const equipped={BOOTS:{level:20},GLOVES:{level:8}};
+  const obstacle={...obstacles[0],regenerationGear:{boots:10,gloves:8}};
+  const battle=createBattle(obstacle,{desertion:6},9,{equipped});
+  for(const army of publicBattle(1,battle,1).sides)assert.deepEqual(army.map(group=>group.count),[100,100,100,100]);
+  assert.deepEqual(battle.regeneration,[{boots:20,suppression:8,net:12},{boots:10,suppression:8,net:2}]);
+  battle.phase="regeneration";
+  const fallen=battle.sides[0][0], weak=battle.sides[1][2];
+  fallen.count=0;
+  weak.count=1;
+  assert.equal(strike(battle,battle.sides[0][1].unit,weak.unit),null);
+  const effects=regenerate(battle,fallen.unit).filter(event=>event.kind==="regeneration");
+  assert.equal(effects[0].restoredHp,Math.floor(100*fallen.hp*.12));
+  assert.equal(effects[0].revived,12);
+  assert.equal(effects[1].unit,weak.unit);
+  assert.ok(effects[1].restoredHp>0);
+  battle.phase="regeneration";
+  fallen.count=100;fallen.wounds=1.5;
+  const capped=regenerate(battle,fallen.unit)[0];
+  assert.equal(capped.restoredHp,1.5);
+  assert.equal(capped.count,100);
+  assert.equal(capped.revived,0);
+  assert.equal(fallen.wounds,0);
+  battle.phase="regeneration";battle.outcome="defeat";
+  assert.equal(regenerate(battle,fallen.unit),null);
+});
+
+test("Opposing gloves can suppress healing on both sides; legacy battles keep their original rules and headcounts",()=>{
+  const {createBattle,regenerate,publicBattle,autoStrike}=require("../shared/fortressTactics");
+  const zero=createBattle({...obstacles[0],regenerationGear:{boots:4,gloves:14}}, {}, 11,
+    {equipped:{BOOTS:{level:10},GLOVES:{level:9}}});
+  assert.equal(zero.regeneration[0].net,0);
+  assert.equal(zero.regeneration[1].net,0);
+  while(!zero.outcome){
+    assert.equal(publicBattle(1,zero,1).phase,"attack");
+    assert.ok(autoStrike(zero).every(event=>event.kind!=="regeneration"));
+  }
+  const army=Object.fromEntries(Object.entries(temporaryArmy).map(([unit])=>[unit,12]));
+  const old=createBattle({...obstacles[0],army}, {revive:10}, 11,{legacy:true});
+  assert.equal(publicBattle(1,old,1).rulesVersion,1);
+  assert.equal(old.sides[1].reduce((total,group)=>total+group.count,0),48);
+  assert.equal(regenerate(old,old.sides[0][0].unit),null);
+  assert.ok(autoStrike(old).every(event=>event.kind!=="regeneration"));
 });

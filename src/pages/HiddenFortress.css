@@ -50,3 +50,8 @@
 @media(max-width:480px){.fortress-field{padding:8px}.fortress-formation{gap:4px}.fortress-troop{width:48px}}
 @media(max-width:349px){.fortress-formation{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){.fortress-unit,.fortress-unit img,.fortress-beam line{animation:none!important}.fortress-beam{display:none}}
+.fortress-regen-rate{font-size:.8rem;color:#cfe9df;margin:0 0 6px}
+.fortress-card .fortress-unit[data-heal]{box-shadow:inset 0 0 20px #74f9a9;background:#1d5544;animation:fortress-heal .44s ease-out}
+.fortress-heal-number{background:#104b35;color:#d7ffe8}
+@keyframes fortress-heal{30%{box-shadow:inset 0 0 28px #a4ffd1,0 0 14px #48dba088}}
+@media(prefers-reduced-motion:reduce){.fortress-card .fortress-unit[data-heal]{animation:none}}
