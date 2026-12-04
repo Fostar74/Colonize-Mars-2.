@@ -1,3 +1,4 @@
+const {releaseMine} = require("./externalMines");
 const {blockedMineTiles} = require("./externalMines");
 const {tileKey} = require("../src/shared/mapSpacing");
 const {armyPopulation,profileFor} = require("../src/shared/unitProfiles");
@@ -117,7 +118,7 @@ function credit(db, march, resource, amount) {
   db.prepare("DELETE FROM orange_empire_mine_marches WHERE id=?").run(march.id);
 }
 
-function settle(db, now, retired) {
+function settle(db, now) {
   const external = db.prepare(`SELECT m.*,r.amount,r.resource,r.x,r.y FROM orange_empire_mine_marches m
     JOIN resource_mines r ON r.id=m.external_id WHERE m.arrives_at<=? ORDER BY m.id`).all(now);
   for (const march of external) {
@@ -125,8 +126,7 @@ function settle(db, now, retired) {
     if (now < march.arrives_at+Math.ceil(amount*hour/march.rate)) continue;
     credit(db,march,resources[march.resource],amount);
     if (amount===march.amount) {
-      retired.push(march);
-      db.prepare("DELETE FROM resource_mines WHERE id=?").run(march.external_id);
+      releaseMine(db,march.external_id);
     } else {
       db.prepare("UPDATE resource_mines SET amount=amount-? WHERE id=?").run(amount,march.external_id);
     }

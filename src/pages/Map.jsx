@@ -27,17 +27,9 @@ import { useLanguage } from "../language";
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import hqIconFile from "../images/hq-icon.png";
-import goldMineImg from "../images/mine-gold.png";
-import ironMineImg from "../images/mine-iron.png";
-import solarMineImg from "../images/mine-solar.png";
-import waterMineImg from "../images/mine-water.png";
 import alienBaseImg from "../images/alien-base.png";
 import orangeEmpireBaseImg from "../images/orange-empire-base.png";
 import orangeEmpireEmperorImg from "../images/orange-empire-emperor.png";
-import goldMine3d from "../images/mine-gold-3d.png";
-import ironMine3d from "../images/mine-iron-3d.png";
-import waterMine3d from "../images/mine-water-3d.png";
-import solarMine3d from "../images/mine-solar-3d.png";
 import playerBaseImg from "../images/player-base-3d.png";
 import allianceBase1 from "../images/alliance-base-1.png";
 import allianceBase2 from "../images/alliance-base-2.png";
@@ -47,8 +39,8 @@ import FormationBoard from "../shared/FormationBoard";
 import formations from "../shared/formations";
 import alienBases from "../shared/alienBases";
 import spaceStations from "../shared/spaceStations";
-import earthMapBackground from "../images/3C5B6E22-97A8-422D-B54F-96E836796ABC.png";
-const { planets, EARTH_TILE_SIZE, unproject, markerPoint, cameraOffset, clampCameraOffset, earthHorizon, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain } = planetMap;
+import useEarthTerrain,{earthMapArt} from "../shared/useEarthTerrain";
+const { planets, EARTH_TILE_SIZE, unproject, markerPoint, cameraOffset, clampCameraOffset, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain } = planetMap;
 const {units, defaultFormation, normalizeFormation}=formations;
 const allianceMineArtDirectory=(process.env.PUBLIC_URL||"").replace(/\/$/,"")+"/alliance-mines/";
 const allianceMineArtKey=mine=>mine.resource+"-"+(mine.status==="construction"?"construction":"completed");
@@ -59,72 +51,6 @@ const formatDuration = milliseconds => {
   return [hours,minutes,seconds].map(value=>String(value).padStart(2,"0")).join(":");
 };
 
-
-// Mirror a detailed ground crop so its edges repeat seamlessly. A neutral
-// high-pass layer keeps the local photo detail while the world image supplies geography.
-function createEarthDetailTexture(image) {
-  const size = 576;
-  const patch = document.createElement("canvas");
-  patch.width = patch.height = size;
-  const ctx = patch.getContext("2d", { willReadFrequently: true });
-  const crop = [image.width * .29, image.height * .45, image.width * .41, image.height * .53];
-  ctx.drawImage(image, ...crop, 0, 0, size, size);
-  const detail = ctx.getImageData(0, 0, size, size);
-  ctx.filter = "blur(10px)";
-  ctx.drawImage(image, ...crop, -12, -12, size + 24, size + 24);
-  ctx.filter = "none";
-  const tone = ctx.getImageData(0, 0, size, size).data;
-  for (let index = 0; index < detail.data.length; index += 4) {
-    const delta = (detail.data[index] - tone[index]) * .30 +
-      (detail.data[index + 1] - tone[index + 1]) * .59 +
-      (detail.data[index + 2] - tone[index + 2]) * .11;
-    const grain = ((Math.imul(index, 2654435761) >>> 24) - 128) * .10;
-    const value = 128 + delta * 1.55 + grain;
-    detail.data[index] = detail.data[index + 1] = detail.data[index + 2] = value;
-  }
-  ctx.putImageData(detail, 0, 0);
-  const texture = document.createElement("canvas");
-  texture.width = texture.height = size * 2;
-  const brush = texture.getContext("2d");
-  for (const x of [1, -1]) {
-    for (const y of [1, -1]) {
-      brush.setTransform(x, 0, 0, y, x === -1 ? size * 2 : 0, y === -1 ? size * 2 : 0);
-      brush.drawImage(patch, 0, 0);
-    }
-  }
-  return texture;
-}
-
-function createEarthLand(image) {
-  const size = planets.earth.size * 4;
-  const sample = document.createElement("canvas");
-  sample.width = sample.height = size;
-  const ctx = sample.getContext("2d", { willReadFrequently: true });
-  const horizon = earthHorizon(image);
-  ctx.drawImage(image, 0, horizon, image.width, image.height - horizon, 0, 0, size, size);
-  const { data } = ctx.getImageData(0, 0, size, size);
-  const water = new Set();
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const index = (y * size + x) * 4;
-      const red = data[index], green = data[index + 1], blue = data[index + 2];
-      if (blue > red + 28 && blue > green * .9 && y % 4 !== 0) {
-        water.add(Math.floor(y / 4) * planets.earth.size + Math.floor(x / 4));
-      }
-    }
-  }
-  const patch = document.createElement("canvas");
-  patch.width = patch.height = 192;
-  const brush = patch.getContext("2d");
-  const ground = brush.createRadialGradient(96, 96, 0, 96, 96, 96);
-  ground.addColorStop(0, "#617647");
-  ground.addColorStop(.72, "#596d40");
-  ground.addColorStop(.87, "rgba(78,96,61,.86)");
-  ground.addColorStop(1, "rgba(78,96,61,0)");
-  brush.fillStyle = ground;
-  brush.fillRect(0, 0, 192, 192);
-  return { patch, hasWater: (x, y) => water.has(y * planets.earth.size + x) };
-}
 
 const spriteCache = new WeakMap();
 function spriteArtwork(image) {
@@ -176,20 +102,8 @@ function Map() {
   const [grid, setGrid] = useState(true);
   const [quality, setQuality] = useState("High");
   const suppressClickRef = useRef(false);
-  const [terrainImage,setTerrainImage]=useState(null);
   const [allianceBaseIcons,setAllianceBaseIcons]=useState([]);
-  const [earthDetailTexture, setEarthDetailTexture] = useState(null);
-  const [earthLand, setEarthLand] = useState(null);
-  useEffect(() => {
-    const image = new Image();
-    image.onload = () => {
-      setEarthDetailTexture(createEarthDetailTexture(image));
-      setEarthLand(createEarthLand(image));
-      setTerrainImage(image);
-    };
-    image.src = earthMapBackground;
-    return () => { image.onload = null; };
-  }, []);
+
   const mapSize = planets.earth.size;
 
   const [selectedTarget, setSelectedTarget] = useState(null);
@@ -387,10 +301,8 @@ function Map() {
   const [inactiveOnly,setInactiveOnly]=useState(false);
   const [mineSearchResource,setMineSearchResource]=useState("");
 
-  // World coordinates are 1–100; each tile has a stable geographic location.
-  // Reserve the central sector for the four alliance bases and Lv20.
-  // Hide central deposits on the map without deleting active gathering records.
-  const mineData = mapMines.filter(mine => Math.hypot(Number(mine.x)-50, Number(mine.y)-50) > 15);
+  // Legacy sites keep their original coordinates, even inside today's reserve.
+  const mineData=mapMines;
   useEffect(()=>{
     if(openedMission.current===search)return;
     if(!questAlienLevel&&!questMine&&!questShip)return;
@@ -401,7 +313,7 @@ function Map() {
       Math.hypot(item.x-own.x,item.y-own.y)<Math.hypot(best.x-own.x,best.y-own.y)?item:best,null);
     const type=questShip?"mothership":questMine?"mine":"alien";
     const target=questShip?campaign.mothershipEvent?.coordinates:questMine?
-      nearest(mapMines.filter(mine=>mine.amount>0&&!mine.claimed_by&&Math.hypot(mine.x-50,mine.y-50)>15)):
+      nearest(mapMines.filter(mine=>mine.amount>0&&!mine.claimed_by)):
       nearest(alienBases.filter(base=>base.level===Number(questAlienLevel)));
     if(!target)return;
     openedMission.current=search;
@@ -419,10 +331,10 @@ function Map() {
     const water = new Image();
     const alien = new Image();
 
-    gold.src = goldMine3d;
-    iron.src = ironMine3d;
-    solar.src = solarMine3d;
-    water.src = waterMine3d;
+    gold.src = earthMapArt+"station-gold.webp";
+    iron.src = earthMapArt+"station-iron.webp";
+    solar.src = earthMapArt+"station-solar.webp";
+    water.src = earthMapArt+"station-water.webp";
     alien.src = alienBaseImg;
 
     const onLoad = () => {
@@ -530,6 +442,11 @@ function Map() {
 
   const mothershipEvent = campaign.mothershipEvent;
   const offset = cameraOffset({ x: viewCenter.x - .5, y: viewCenter.y - .5 }, viewport, EARTH_TILE_SIZE, mapSize);
+  const {overview,chunks,pads}=useEarthTerrain(viewport,EARTH_TILE_SIZE,offset);
+  const resourceSiteName=resource=>({
+    gold:t("Gold Mine","Златна мина"),iron:t("Iron Mine","Желязна мина"),
+    water:t("Water Extraction Station","Водоизвличаща станция"),solar:t("Solar Power Station","Слънчева електроцентрала"),
+  }[String(resource).toLowerCase()]||t("Resource Site","Ресурсен обект"));
   const markerGroups = [
     ["allianceMine", allianceMines],
     ["castle", castles],
@@ -539,7 +456,7 @@ function Map() {
     ["mine", mineData],
     ["alien", alienBases],
   ];
-  const pixelRatio = Math.min(2, window.devicePixelRatio || 1);
+  const pixelRatio = Math.min(quality==="Low"?1:quality==="Medium"?1.5:2, window.devicePixelRatio || 1);
   const username = sessionStorage.getItem("username");
   const markers = arrangeMarkers(markerGroups, EARTH_TILE_SIZE, offset)
     .filter(marker => visible(marker, viewport.width, viewport.height, EARTH_TILE_SIZE * 1.5))
@@ -555,6 +472,7 @@ function Map() {
         title = (own ? "★ " : "") + item.username + (item.staffTest ? " · ADMIN" : "");
       } else if (type === "mine" || type === "allianceMine") {
         icon = (item.status && allianceMineArt[allianceMineArtKey(item)]) || mineIcons[String(item.resource).toLowerCase()];
+        if(type==="mine"){title=resourceSiteName(item.resource);color="#def0dd";}
         if (type === "allianceMine") indicator = item.ally ? "#77efcd" : "#c6a4fa";
       } else if (type === "orangeEmpire") {
         icon = empireIcons[item.emperor ? "emperor" : "commander"];
@@ -581,8 +499,7 @@ function Map() {
     labels.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     labels.clearRect(0, 0, width, height);
     paintTerrain(ctx, { planet: planets.earth, width, height,
-      scale: EARTH_TILE_SIZE, offset, image: terrainImage, texture: earthDetailTexture,
-      land: earthLand, occupied: markers.map(marker => marker.item), grid, quality });
+      scale: EARTH_TILE_SIZE, offset, image: overview,chunks,pads,occupied:markers,grid,quality });
     ctx.imageSmoothingQuality = "high";
 
     for (const { x, y, indicator, width: markerWidth } of markers) {
@@ -639,7 +556,7 @@ function Map() {
       labels.strokeText(marker.title, position.x, position.y, textWidth);
       labels.fillText(marker.title, position.x, position.y, textWidth);
     }
-  }, [markers, grid, quality, offset, terrainImage, earthDetailTexture, earthLand, viewport, pixelRatio]);
+  }, [markers, grid, quality, offset, overview,chunks,pads,viewport, pixelRatio]);
 
   const centerMapOn = (x, y) => setViewCenter({x,y});
   const goToMyBase = () => {
@@ -1233,8 +1150,12 @@ function Map() {
         style={{position:"absolute",inset:0,width:"100%",height:"100%",pointerEvents:"none"}} />
 
       <div style={{position:"absolute",right:12,top:12,zIndex:11,display:"flex",gap:5}}>
-        <button type="button" aria-pressed={!marsOpen} onClick={() => setMarsOpen(false)}>{t("EARTH","ЗЕМЯ")} · 100×100</button>
-        <button type="button" aria-pressed={marsOpen} onClick={() => setMarsOpen(true)}>{t("MARS","МАРС")} · {t("Locked","Заключен")}</button>
+        {[
+          {mars:false,label:t("EARTH","ЗЕМЯ")+" · 100×100"},
+          {mars:true,label:t("MARS","МАРС")+" · "+t("Locked","Заключен")},
+        ].map(({mars,label})=><button key={label} type="button" aria-pressed={marsOpen===mars}
+          onClick={()=>setMarsOpen(mars)} style={{background:marsOpen===mars?"#1b4656":"#142b39",color:"#e9f6ff",
+            border:"1px solid #64a9c9",borderRadius:6,padding:"8px 10px",fontSize:12,cursor:"pointer"}}>{label}</button>)}
       </div>
       {marsOpen && <section aria-label={t("Locked Mars preview","Предварителен изглед на заключения Марс")}
         style={{position:"absolute",inset:0,zIndex:10,background:"radial-gradient(ellipse at 50% 45%,#243649,#070c17 70%)",color:"#e9f6ff",
@@ -1248,7 +1169,7 @@ function Map() {
         </div>
       </section>}
       {!marsOpen && <svg aria-label={t("Earth minimap","Миникарта на Земята")} role="img" viewBox={`0 0 ${mapSize} ${mapSize}`}
-        style={{position:"absolute",right:14,bottom:edgeHudInset+56,width:"min(29vw,148px)",zIndex:11,cursor:"crosshair",background:"#101e2cdd",border:"1px solid #85c9dd",borderRadius:6}}
+        style={{position:"absolute",right:46,bottom:edgeHudInset+56,width:"min(29vw,148px)",zIndex:11,cursor:"crosshair",background:"#101e2cdd",border:"1px solid #85c9dd",borderRadius:6}}
         onClick={event => {
           const rect = event.currentTarget.getBoundingClientRect();
           const target = unproject({ x: (event.clientX - rect.left) * mapSize / rect.width, y: (event.clientY - rect.top) * mapSize / rect.height },
@@ -1256,7 +1177,7 @@ function Map() {
           const tile = value => Math.max(1, Math.min(mapSize, Math.floor(value) + 1));
           centerMapOn(tile(target.x), tile(target.y));
         }}>
-        <rect width={mapSize} height={mapSize} fill="#466c50" stroke="#96d6da"/>
+        <image href={earthMapArt+"overview.webp"} width={mapSize} height={mapSize}/>
         {baseDot && <circle cx={baseDot.x} cy={baseDot.y} r="2.5" fill="#8cffcf"/>}
         <rect data-map-viewport x={mapFocus.x} y={mapFocus.y} width={viewport.width / EARTH_TILE_SIZE}
           height={viewport.height / EARTH_TILE_SIZE} fill="#b8efff44" stroke="#c6f5ff" strokeWidth=".8"/>
@@ -1451,7 +1372,7 @@ function Map() {
           {selectedTarget?.staffTest&&<section style={{display:"flex",alignItems:"center",gap:10,color:"#ff7770"}}>
             <PlayerAvatar player={selectedTarget} size={44}/><strong>{selectedTarget.username} · ADMIN</strong>
           </section>}
-          {selectedTarget?.type !== "orangeEmpire" && <p style={{color:selectedTarget?.staffTest?"#ff7770":"#c0d2e3"}}>{selectedTarget?.type==="alien"?t("Alien Stronghold · Level ","Извънземна крепост · Ниво ")+selectedTarget.level:selectedTarget?.type==="mothership"?t("Attack the Alien Command Ship · Global Event","Атака срещу командния кораб на извънземните · Глобално събитие"):selectedTarget?.type==="castle"?t("Player Base","База на играч")+" · "+selectedTarget.username:selectedTarget?.type==="mine"?({gold:t("Gold Mine","Златна мина"),iron:t("Iron Mine","Желязна мина"),water:t("Water Mine","Водна мина"),solar:t("Solar Mine","Соларна мина")}[selectedTarget.resource]||t("Resource Mine","Ресурсна мина")):selectedTarget?.type==="allianceMine"?localLabel("Alliance Mine"):localLabel("Open Sector")} {t("· Coordinates","· Координати")} {selectedTarget?.x}:{selectedTarget?.y}</p>}
+          {selectedTarget?.type !== "orangeEmpire" && <p style={{color:selectedTarget?.staffTest?"#ff7770":"#c0d2e3"}}>{selectedTarget?.type==="alien"?t("Alien Stronghold · Level ","Извънземна крепост · Ниво ")+selectedTarget.level:selectedTarget?.type==="mothership"?t("Attack the Alien Command Ship · Global Event","Атака срещу командния кораб на извънземните · Глобално събитие"):selectedTarget?.type==="castle"?t("Player Base","База на играч")+" · "+selectedTarget.username:selectedTarget?.type==="mine"?resourceSiteName(selectedTarget.resource):selectedTarget?.type==="allianceMine"?localLabel("Alliance Mine"):localLabel("Open Sector")} {t("· Coordinates","· Координати")} {selectedTarget?.x}:{selectedTarget?.y}</p>}
           {selectedTarget?.type==="field"&&allianceMine?.canPlace&&!marchDraft&&<section>
             <label>{t("Mine resource","Ресурс на мината")}{" "}
               <select value={mineResource} onChange={event=>setMineResource(event.target.value)}>
