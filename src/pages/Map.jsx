@@ -48,7 +48,7 @@ import formations from "../shared/formations";
 import alienBases from "../shared/alienBases";
 import spaceStations from "../shared/spaceStations";
 import earthMapBackground from "../images/3C5B6E22-97A8-422D-B54F-96E836796ABC.png";
-const { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, visible, arrangeMarkers, markerAt, placeLabel, routeGeometry, paintTerrain } = planetMap;
+const { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain } = planetMap;
 const {units, defaultFormation, normalizeFormation}=formations;
 const allianceMineArtDirectory=(process.env.PUBLIC_URL||"").replace(/\/$/,"")+"/alliance-mines/";
 const allianceMineArtKey=mine=>mine.resource+"-"+(mine.status==="construction"?"construction":"completed");
@@ -60,27 +60,72 @@ const formatDuration = milliseconds => {
 };
 
 
-// Repeatable decorative ground texture in world coordinates.
-function createEarthDetailTexture(){
-  const texture=document.createElement("canvas");
-  texture.width=512;texture.height=512;
-  const brush=texture.getContext("2d");
-  let seed=19761117;
-  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
-  for(let i=0;i<11000;i++){
-    const x=random()*512,y=random()*512;
-    const size=.4+random()*2.2;
-    const light=random()>.5;
-    brush.fillStyle=light?"rgba(241,247,190,0.12)":"rgba(17,46,28,0.13)";
-    brush.fillRect(x,y,size,size*(.4+random()));
+// Mirror a detailed ground crop so its edges repeat seamlessly. A neutral
+// high-pass layer keeps the local photo detail while the world image supplies geography.
+function createEarthDetailTexture(image) {
+  const size = 576;
+  const patch = document.createElement("canvas");
+  patch.width = patch.height = size;
+  const ctx = patch.getContext("2d", { willReadFrequently: true });
+  const crop = [image.width * .29, image.height * .45, image.width * .41, image.height * .53];
+  ctx.drawImage(image, ...crop, 0, 0, size, size);
+  const detail = ctx.getImageData(0, 0, size, size);
+  ctx.filter = "blur(10px)";
+  ctx.drawImage(image, ...crop, -12, -12, size + 24, size + 24);
+  ctx.filter = "none";
+  const tone = ctx.getImageData(0, 0, size, size).data;
+  for (let index = 0; index < detail.data.length; index += 4) {
+    const delta = (detail.data[index] - tone[index]) * .30 +
+      (detail.data[index + 1] - tone[index + 1]) * .59 +
+      (detail.data[index + 2] - tone[index + 2]) * .11;
+    const grain = ((Math.imul(index, 2654435761) >>> 24) - 128) * .10;
+    const value = 128 + delta * 1.55 + grain;
+    detail.data[index] = detail.data[index + 1] = detail.data[index + 2] = value;
   }
-  for(let i=0;i<1100;i++){
-    const x=random()*512,y=random()*512;
-    brush.strokeStyle=random()>.5?"rgba(245,250,210,0.11)":"rgba(15,54,36,0.12)";
-    brush.lineWidth=.5+random()*.8;
-    brush.beginPath();brush.moveTo(x,y);brush.lineTo(x+random()*7,y+random()*3);brush.stroke();
+  ctx.putImageData(detail, 0, 0);
+  const texture = document.createElement("canvas");
+  texture.width = texture.height = size * 2;
+  const brush = texture.getContext("2d");
+  for (const x of [1, -1]) {
+    for (const y of [1, -1]) {
+      brush.setTransform(x, 0, 0, y, x === -1 ? size * 2 : 0, y === -1 ? size * 2 : 0);
+      brush.drawImage(patch, 0, 0);
+    }
   }
   return texture;
+}
+
+const spriteCache = new WeakMap();
+function spriteArtwork(image) {
+  if (!image?.complete || !image.naturalWidth) return null;
+  if (spriteCache.has(image)) return spriteCache.get(image);
+  const mask = document.createElement("canvas");
+  const scale = 192 / Math.max(image.naturalWidth, image.naturalHeight);
+  mask.width = Math.ceil(image.naturalWidth * scale);
+  mask.height = Math.ceil(image.naturalHeight * scale);
+  const ctx = mask.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(image, 0, 0, mask.width, mask.height);
+  const { data } = ctx.getImageData(0, 0, mask.width, mask.height);
+  let left = mask.width, top = mask.height, right = 0, bottom = 0;
+  for (let y = 0; y < mask.height; y++) {
+    for (let x = 0; x < mask.width; x++) {
+      if (data[(y * mask.width + x) * 4 + 3] < 20) continue;
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x + 1);
+      bottom = Math.max(bottom, y + 1);
+    }
+  }
+  if (right <= left || bottom <= top) return null;
+  const ratioX = image.naturalWidth / mask.width;
+  const ratioY = image.naturalHeight / mask.height;
+  const artwork = {
+    image, left: left * ratioX, top: top * ratioY, width: (right - left) * ratioX, height: (bottom - top) * ratioY,
+    opaqueAt: (u, v) => data[((top + Math.floor(v * (bottom - top))) * mask.width +
+      left + Math.floor(u * (right - left))) * 4 + 3] >= 36,
+  };
+  spriteCache.set(image, artwork);
+  return artwork;
 }
 
 function Map() {
@@ -102,8 +147,16 @@ function Map() {
   const suppressClickRef = useRef(false);
   const [terrainImage,setTerrainImage]=useState(null);
   const [allianceBaseIcons,setAllianceBaseIcons]=useState([]);
-  const [earthDetailTexture]=useState(createEarthDetailTexture);
-  useEffect(()=>{const img=new Image();img.onload=()=>setTerrainImage(img);img.src=earthMapBackground;},[]);
+  const [earthDetailTexture, setEarthDetailTexture] = useState(null);
+  useEffect(() => {
+    const image = new Image();
+    image.onload = () => {
+      setEarthDetailTexture(createEarthDetailTexture(image));
+      setTerrainImage(image);
+    };
+    image.src = earthMapBackground;
+    return () => { image.onload = null; };
+  }, []);
   const mapSize = planets.earth.size;
 
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -452,84 +505,106 @@ function Map() {
     ["mine", mineData],
     ["alien", alienBases],
   ];
+  const pixelRatio = Math.min(2, window.devicePixelRatio || 1);
+  const username = sessionStorage.getItem("username");
   const markers = arrangeMarkers(markerGroups, EARTH_TILE_SIZE, offset)
-    .filter(marker => visible(marker, viewport.width, viewport.height, EARTH_TILE_SIZE));
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext("2d");
-    const labels = labelRef.current.getContext("2d");
-    labels.clearRect(0, 0, canvas.width, canvas.height);
-    paintTerrain(ctx, { planet: planets.earth, width: canvas.width, height: canvas.height,
-      scale: EARTH_TILE_SIZE, offset, image: terrainImage, texture: earthDetailTexture, grid, quality });
-
-    const username = sessionStorage.getItem("username");
-    const names = [];
-    for (const marker of markers) {
-      const { type, item, x, y, width, height } = marker;
-      let icon, title, color, fill;
+    .filter(marker => visible(marker, viewport.width, viewport.height, EARTH_TILE_SIZE * 1.5))
+    .map(marker => {
+      const { type, item } = marker;
+      let icon, title, color, indicator;
       if (type === "castle") {
         const own = item.username === username;
+        const protectedBase = Number(item.protected_until || item.protectedUntil) > Date.now();
         icon = hqIcon;
-        color = item.staffTest ? "#ff7770" : own ? "#67ffd0" : "#a8d8ff";
-        fill = item.abandoned ? "#515c62" : "#142c42";
+        color = item.staffTest ? "#ff8e88" : own ? "#78ffd0" : "#c9e9ff";
+        if (item.staffTest || own || protectedBase) indicator = protectedBase && !item.staffTest ? "#8feaff" : color;
         title = (own ? "★ " : "") + item.username + (item.staffTest ? " · ADMIN" : "");
       } else if (type === "mine" || type === "allianceMine") {
-        icon = (item.status && allianceMineArt[allianceMineArtKey(item)]) || mineIcons[item.resource];
-        color = type === "allianceMine" ? (item.ally ? "#77efcd" : "#c6a4fa") : "#e5ce8d";
-        fill = "#33433c";
+        icon = (item.status && allianceMineArt[allianceMineArtKey(item)]) || mineIcons[String(item.resource).toLowerCase()];
+        if (type === "allianceMine") indicator = item.ally ? "#77efcd" : "#c6a4fa";
       } else if (type === "orangeEmpire") {
         icon = empireIcons[item.emperor ? "emperor" : "commander"];
         color = "#ffb260";
-        fill = "#5b2e1d";
-        title = item.emperor ? t("Emperor", "Император") : t("Commander", "Командир") + " " + item.id;
+        title = (item.emperor ? t("Emperor", "Император") : t("Commander", "Командир") + " " + item.id) + " · Lv" + item.level;
       } else if (type === "station") {
         icon = allianceBaseIcons[Number(item.id) - 1];
-        color = item.locked ? "#9bb1c3" : "#7cffd2";
-        fill = "#15313e";
+        color = item.locked ? "#bacbd7" : "#7cffd2";
         title = item.allianceName || t("Alliance Base", "Съюзническа база") + " " + item.id;
       } else {
         icon = alienIcon;
-        color = type === "mothership" ? "#ff6347" : "#eccdff";
-        fill = "#3b214c";
+        color = type === "mothership" ? "#ff9b89" : "#eccdff";
         title = type === "mothership" ? t("Alien Command Ship", "Командният кораб на извънземните") : "Lv" + item.level;
       }
-      ctx.beginPath();
-      ctx.ellipse(x, y, width / 2 - 1.5, height / 2 - 1.5, 0, 0, 2 * Math.PI);
-      ctx.fillStyle = fill;
-      ctx.fill();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = type === "castle" && (item.staffTest || Number(item.protected_until || item.protectedUntil) > Date.now()) ? 3 : 1.5;
-      ctx.stroke();
+      return { ...marker, title, color, indicator, artwork: spriteArtwork(icon),
+        showOwnership: type === "castle" && item.username === username };
+    });
 
-      if (icon?.naturalWidth && icon.naturalHeight) {
-        const scale = Math.min((width - 6) / icon.naturalWidth, (height - 4) / icon.naturalHeight);
-        const artWidth = icon.naturalWidth * scale, artHeight = icon.naturalHeight * scale;
-        ctx.globalAlpha = item.abandoned ? .55 : 1;
-        ctx.drawImage(icon, x - artWidth / 2, y - artHeight / 2, artWidth, artHeight);
-        ctx.globalAlpha = 1;
-      }
-      if (title) names.push({ marker, title, color });
+  useEffect(() => {
+    const { width, height } = viewport;
+    const ctx = canvasRef.current.getContext("2d");
+    const labels = labelRef.current.getContext("2d");
+    ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    labels.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    labels.clearRect(0, 0, width, height);
+    paintTerrain(ctx, { planet: planets.earth, width, height,
+      scale: EARTH_TILE_SIZE, offset, image: terrainImage, texture: earthDetailTexture, grid, quality });
+    ctx.imageSmoothingQuality = "high";
+
+    for (const { x, y, indicator, width: markerWidth } of markers) {
+      if (!indicator) continue;
+      const half = Math.min(18, markerWidth / 3);
+      ctx.strokeStyle = indicator;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x - half, y + 4);
+      ctx.lineTo(x, y + 12);
+      ctx.lineTo(x + half, y + 4);
+      ctx.stroke();
     }
+    for (const marker of markers) {
+      const { artwork } = marker;
+      if (!artwork) continue;
+      const bounds = spriteBounds(marker, artwork);
+      ctx.globalAlpha = marker.item.abandoned ? .65 : 1;
+      ctx.drawImage(artwork.image, artwork.left, artwork.top, artwork.width, artwork.height,
+        bounds.x, bounds.y, bounds.width, bounds.height);
+    }
+    ctx.globalAlpha = 1;
 
     labels.font = "bold 12px Arial";
     labels.textAlign = "center";
     labels.textBaseline = "middle";
     labels.lineWidth = 3;
     labels.strokeStyle = "#101923";
-    const occupied = [...markers];
-    for (const { marker, title, color } of names) {
-      const measured = labels.measureText(title).width;
-      const textWidth = Math.min(108, measured);
-      const position = placeLabel(marker, textWidth + 6, occupied, canvas.width, canvas.height);
+    const occupied = markers.filter(marker => marker.artwork).map(marker => {
+      const bounds = spriteBounds(marker, marker.artwork);
+      return { ...bounds, x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    });
+    const named = markers.filter(marker => marker.title).sort((a, b) => Number(b.showOwnership) - Number(a.showOwnership));
+    for (const marker of named) {
+      const textWidth = Math.min(108, labels.measureText(marker.title).width);
+      const position = placeLabel(marker, textWidth + 6, occupied, width, height);
       if (!position) continue;
       occupied.push(position);
-      labels.fillStyle = color;
-      labels.strokeText(title, position.x, position.y, textWidth);
-      labels.fillText(title, position.x, position.y, textWidth);
+      if (position.x !== marker.x || position.y === marker.y + 32) {
+        const edge = position.x + Math.sign(marker.x - position.x) * (position.width / 2 + 3);
+        labels.beginPath();
+        labels.moveTo(edge, position.y);
+        const anchorY = marker.artwork ? marker.y - spriteBounds(marker, marker.artwork).height * .45 : marker.y;
+        labels.lineTo(marker.x - 5, anchorY);
+        labels.strokeStyle = "#101923";
+        labels.stroke();
+        labels.lineWidth = 1;
+        labels.strokeStyle = marker.color;
+        labels.stroke();
+        labels.lineWidth = 3;
+        labels.strokeStyle = "#101923";
+      }
+      labels.fillStyle = marker.color;
+      labels.strokeText(marker.title, position.x, position.y, textWidth);
+      labels.fillText(marker.title, position.x, position.y, textWidth);
     }
-  }, [markers, grid, quality, offset, terrainImage, earthDetailTexture, hqIcon, empireIcons,
-    mineIcons, allianceMineArt, alienIcon, allianceBaseIcons, t]);
+  }, [markers, grid, quality, offset, terrainImage, earthDetailTexture, viewport, pixelRatio]);
 
   const centerMapOn = (x, y) => setViewCenter({x,y});
   const goToMyBase = () => {
@@ -571,8 +646,8 @@ function Map() {
   const handleMouseMove = e => {
     const canvas=canvasRef.current;
     const rect=canvas.getBoundingClientRect();
-    const mouseX=(e.clientX-rect.left)*canvas.width/rect.width;
-    const mouseY=(e.clientY-rect.top)*canvas.height/rect.height;
+    const mouseX=(e.clientX-rect.left)*viewport.width/rect.width;
+    const mouseY=(e.clientY-rect.top)*viewport.height/rect.height;
     const world = unproject({ x: mouseX, y: mouseY }, EARTH_TILE_SIZE, offset);
     const x = Math.floor(world.x) + 1, y = Math.floor(world.y) + 1;
     setCursorCoord(x>=1&&x<=mapSize&&y>=1&&y<=mapSize?{x,y}:null);
@@ -584,12 +659,12 @@ function Map() {
     if(suppressClickRef.current){suppressClickRef.current=false;return;}
     const canvas=canvasRef.current;
     const rect=canvas.getBoundingClientRect();
-    const px=(e.clientX-rect.left)*canvas.width/rect.width;
-    const py=(e.clientY-rect.top)*canvas.height/rect.height;
+    const px=(e.clientX-rect.left)*viewport.width/rect.width;
+    const py=(e.clientY-rect.top)*viewport.height/rect.height;
     const world = unproject({ x: px, y: py }, EARTH_TILE_SIZE, offset);
     const x = Math.floor(world.x), y = Math.floor(world.y);
     if(x<0||x>=mapSize||y<0||y>=mapSize){setSelectedTarget(null);setSelectedAlien(null);return;}
-    const hit = markerAt(markers, { x: px, y: py }, x + 1, y + 1);
+    const hit = markerAt(markers, { x: px, y: py }, x + 1, y + 1, selectPlacementTile);
     const selection = hit ? { ...hit.item, type: hit.type } : null;
     if(selection?.type==="station")selection.stationId=selection.id;
     setSelectedAlien(selection?.type==="alien"?selection:null);
@@ -1067,8 +1142,8 @@ function Map() {
     >
       <canvas
         ref={canvasRef}
-        width={viewport.width}
-        height={viewport.height}
+        width={Math.round(viewport.width * pixelRatio)}
+        height={Math.round(viewport.height * pixelRatio)}
         style={{
           display: "block",
           cursor: dragRef.current ? "grabbing" : "grab",
@@ -1119,7 +1194,7 @@ function Map() {
           </g>;
         })}
       </svg>}
-      <canvas ref={labelRef} width={viewport.width} height={viewport.height} aria-hidden="true"
+      <canvas ref={labelRef} width={Math.round(viewport.width * pixelRatio)} height={Math.round(viewport.height * pixelRatio)} aria-hidden="true"
         style={{position:"absolute",inset:0,width:"100%",height:"100%",pointerEvents:"none"}} />
 
       <div style={{position:"absolute",right:12,top:12,zIndex:11,display:"flex",gap:5}}>

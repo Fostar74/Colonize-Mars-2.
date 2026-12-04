@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, arrangeMarkers, markerAt, placeLabel, routeGeometry } = require("../src/shared/planetMap");
+const { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry } = require("../src/shared/planetMap");
 const offset = { x: 597, y: -2485 };
 const near = (actual, expected) => {
   assert.ok(Math.abs(actual.x - expected.x) < 1e-9);
@@ -23,37 +23,33 @@ test("fixed Earth projection preserves logical coordinates through pan", () => {
   near(unproject(markerPoint(tile, scale, camera), scale, camera), { x: 99.5, y: .5 });
 });
 
-test("adjacent and coincident markers, including rings, fit inside their own tile and use its hitbox", () => {
-  const groups = [
-    ["castle", [{ x: 50, y: 50 }, { x: 51, y: 50 }]],
-    ["mothership", [{ x: 50, y: 50 }]],
+test("full-height sprites fill the ground slot and select the visible painted roof", () => {
+  const artwork = { width: 900, height: 677, opaqueAt: (u, v) => u > .25 && u < .75 && v > .1 };
+  const markers = arrangeMarkers([
+    ["castle", [{ x: 50, y: 50 }, { x: 51, y: 51 }]],
+    ["station", [{ x: 51, y: 50 }]],
     ["mine", [{ x: 50, y: 51 }]],
-    ["alien", [{ x: 51, y: 51 }]],
-    ["orangeEmpire", [{ x: 49, y: 49 }]],
-    ["station", [{ x: 49, y: 50 }]],
-    ["allianceMine", [{ x: 50, y: 49 }]],
-  ];
-  const markers = arrangeMarkers(groups, EARTH_TILE_SIZE, offset);
-  for (const marker of markers) {
-    for (const dx of [-marker.width / 2, marker.width / 2]) {
-      for (const dy of [-marker.height / 2, marker.height / 2]) {
-        const world = unproject({ x: marker.x + dx, y: marker.y + dy }, EARTH_TILE_SIZE, offset);
-        assert.ok(world.x > marker.item.x - 1 && world.x < marker.item.x);
-        assert.ok(world.y > marker.item.y - 1 && world.y < marker.item.y);
-      }
-    }
-    assert.equal(markerAt(markers, marker, marker.item.x, marker.item.y), marker);
-    assert.ok(markers.every(other => other === marker || !overlaps(marker, other)));
-  }
-  const occupied = [...markers];
-  for (const marker of markers) {
-    const label = placeLabel(marker, 104, occupied, 1280, 800);
-    if (!label) continue;
-    assert.ok(occupied.every(other => !overlaps(label, other)));
-    occupied.push(label);
-  }
-  assert.ok(occupied.length > markers.length);
-  assert.ok(occupied.length < markers.length * 2);
+  ], EARTH_TILE_SIZE, offset).map(marker => ({ ...marker, artwork }));
+  const [back, , , front] = markers;
+  const bounds = spriteBounds(front, artwork);
+  assert.ok(bounds.width > EARTH_TILE_SIZE * .85);
+  assert.ok(bounds.height > EARTH_TILE_SIZE / 2);
+  assert.equal(bounds.y + bounds.height, front.y);
+  assert.ok(Math.abs(bounds.width / bounds.height - 900 / 677) < 1e-9);
+  const sharedPixel = { x: front.x, y: back.y - 8 };
+  assert.equal(markerAt(markers, sharedPixel, 50, 50), front);
+  assert.equal(markerAt(markers, sharedPixel, 50, 50, true), back);
+  assert.equal(markerAt(markers, { x: back.x, y: bounds.y + 1 }, 50, 50), back);
+
+  const occupied = markers.map(marker => {
+    const box = spriteBounds(marker, artwork);
+    return { ...box, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  });
+  const position = placeLabel(front, 90, occupied, 1280, 800);
+  assert.ok(position && occupied.every(other => !overlaps(position, other)));
+
+  const coincident = arrangeMarkers([["castle", [front.item]], ["mothership", [front.item]]], EARTH_TILE_SIZE, offset);
+  assert.ok(coincident.every(marker => markerAt(coincident, marker, 51, 51) === marker));
 });
 
 test("the decorative march curve keeps its original endpoints", () => {

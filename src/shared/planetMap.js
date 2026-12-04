@@ -20,8 +20,7 @@ const cameraOffset = (world, pixel, scale) => {
 const visible = (point, width, height, margin = 0) =>
   point.x >= -margin && point.y >= -margin && point.x <= width + margin && point.y <= height + margin;
 
-// The centered marker rectangle occupies 80% of the diamond's available space:
-// width / tile width + height / tile height = .8. Split coincident objects inside that box.
+// Adjacent tiles have separate ground slots. Only truly coincident objects share one.
 function arrangeMarkers(groups, scale, offset) {
   const tiles = new Map();
   for (const [type, items] of groups) {
@@ -34,19 +33,31 @@ function arrangeMarkers(groups, scale, offset) {
   const markers = [];
   for (const entries of tiles.values()) {
     const center = markerPoint(entries[0].item, scale, offset);
-    const slot = scale * .4 / entries.length;
+    const slot = scale * .94 / entries.length;
     entries.forEach((entry, index) => markers.push({
       ...entry,
       x: center.x + (index - (entries.length - 1) / 2) * slot,
       y: center.y,
-      width: slot * .92,
-      height: scale * .2,
+      width: slot - 6 / entries.length,
     }));
   }
   return markers.sort((a, b) => a.y - b.y);
 }
 
-function markerAt(markers, pixel, tileX, tileY) {
+function spriteBounds(marker, artwork) {
+  const height = marker.width * artwork.height / artwork.width;
+  return { x: marker.x - marker.width / 2, y: marker.y - height, width: marker.width, height };
+}
+
+function markerAt(markers, pixel, tileX, tileY, exactTile = false) {
+  for (let index = exactTile ? -1 : markers.length - 1; index >= 0; index--) {
+    const marker = markers[index];
+    if (!marker.artwork) continue;
+    const bounds = spriteBounds(marker, marker.artwork);
+    const u = (pixel.x - bounds.x) / bounds.width;
+    const v = (pixel.y - bounds.y) / bounds.height;
+    if (u >= 0 && u < 1 && v >= 0 && v < 1 && marker.artwork.opaqueAt(u, v)) return marker;
+  }
   let best, distance = Infinity;
   for (const marker of markers) {
     if (Number(marker.item.x) !== tileX || Number(marker.item.y) !== tileY) continue;
@@ -61,13 +72,19 @@ function markerAt(markers, pixel, tileX, tileY) {
 
 function placeLabel(marker, width, occupied, viewportWidth, viewportHeight) {
   const height = 16;
-  for (const direction of [1, -1]) {
-    const position = { x: marker.x, y: marker.y + direction * (marker.height / 2 + height / 2 + 2), width, height };
-    if (!visible(position, viewportWidth, viewportHeight) ||
-        position.x - width / 2 < 0 || position.x + width / 2 > viewportWidth ||
-        position.y - height / 2 < 0 || position.y + height / 2 > viewportHeight) continue;
+  const roof = marker.artwork ? spriteBounds(marker, marker.artwork).y : marker.y;
+  const side = (marker.width + width) / 2 + 5;
+  const candidates = [{ x: marker.x, y: marker.y + 12 }, { x: marker.x, y: roof - 10 }];
+  if (marker.showOwnership) {
+    candidates.push({ x: marker.x - side, y: marker.y + 12 }, { x: marker.x + side, y: marker.y + 12 },
+      { x: marker.x, y: marker.y + 32 });
+  }
+  for (const { x, y } of candidates) {
+    const position = { x, y, width, height };
+    if (position.x - width / 2 < 0 || position.x + width / 2 > viewportWidth ||
+        y - height / 2 < 0 || y + height / 2 > viewportHeight) continue;
     const overlaps = occupied.some(box => Math.abs(position.x - box.x) < (width + box.width) / 2 &&
-      Math.abs(position.y - box.y) < (height + box.height) / 2);
+      Math.abs(y - box.y) < (height + box.height) / 2);
     if (!overlaps) return position;
   }
   return null;
@@ -105,21 +122,28 @@ function paintTerrain(ctx, { planet, width, height, scale, offset, image, textur
   const [top, bottom] = bounds("y");
   const step = quality === "High" ? 2 : 4;
   ctx.save();
-  ctx.setTransform(scale / 2, scale / 4, -scale / 2, scale / 4, offset.x, offset.y);
+  ctx.transform(scale / 2, scale / 4, -scale / 2, scale / 4, offset.x, offset.y);
   ctx.fillStyle = planet.ground;
   ctx.fillRect(0, 0, planet.size, planet.size);
-  if (image) {
+  if (image && right > left && bottom > top) {
     ctx.imageSmoothingQuality = quality === "High" ? "high" : "medium";
     const horizon = Math.floor(image.height * .28);
-    ctx.drawImage(image, 0, horizon, image.width, image.height - horizon, 0, 0, planet.size, planet.size);
+    const unitX = image.width / planet.size;
+    const unitY = (image.height - horizon) / planet.size;
+    ctx.drawImage(image, left * unitX, horizon + top * unitY, (right - left) * unitX, (bottom - top) * unitY,
+      left, top, right - left, bottom - top);
   }
-  if (texture && quality !== "Low") {
+  if (texture && right > left && bottom > top) {
     const relief = ctx.createPattern(texture, "repeat");
     if (relief) {
+      // At fixed scale, every world unit receives 144 native texels from the seamless photo detail.
+      const density = 144;
       ctx.save();
-      ctx.scale(1 / 48, 1 / 48);
+      ctx.scale(1 / density, 1 / density);
+      ctx.globalCompositeOperation = "overlay";
+      ctx.globalAlpha = quality === "Low" ? .58 : quality === "Medium" ? .78 : .92;
       ctx.fillStyle = relief;
-      ctx.fillRect(left * 48, top * 48, (right - left) * 48, (bottom - top) * 48);
+      ctx.fillRect(left * density, top * density, (right - left) * density, (bottom - top) * density);
       ctx.restore();
     }
   } else if (!image) {
@@ -164,4 +188,4 @@ function paintTerrain(ctx, { planet, width, height, scale, offset, image, textur
   ctx.restore();
 }
 
-module.exports = { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, visible, arrangeMarkers, markerAt, placeLabel, routeGeometry, paintTerrain };
+module.exports = { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain };
