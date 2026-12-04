@@ -117,7 +117,7 @@ function reserve(db,entrant,requestId,period,now,snapshot,expected) {
   if(!obstacle)return {error:"complete"};
   if(usedToday>=maxAttempts)return {error:"limit"};
   const seed=createHash("sha256").update(`fortress:${entrant.key}:${period.day}:${usedToday+1}`).digest().readUInt32LE();
-  const state=tactics.createBattle(obstacle,snapshot.bonuses,seed);
+  const state=tactics.createBattle(obstacle,snapshot.bonuses,seed,{equipped:snapshot.equipped});
   const {lastInsertRowid}=db.prepare(`INSERT INTO fortress_attempts
     (entrant,player_id,commander_id,request_id,week,day,fought_at,obstacle,victory,strength,report)
     VALUES (?,?,?,?,?,?,?,?,0,0,'{}')`).run(entrant.key,entrant.userId,entrant.commanderId,requestId,
@@ -148,8 +148,10 @@ function humanAttempt(db,game,userId,input,now) {
 }
 
 function humanStrike(db,userId,input,now) {
-  if(!Number.isSafeInteger(input.id)||!Number.isSafeInteger(input.version)||
-    typeof input.unit!=="string"||typeof input.target!=="string")return {error:"invalid"};
+  const regeneration=input.action==="regenerate";
+  if(!Number.isSafeInteger(input.id)||!Number.isSafeInteger(input.version)||typeof input.unit!=="string"||
+    (!regeneration&&typeof input.target!=="string")||(input.action!=null&&!["strike","regenerate"].includes(input.action)))
+    return {error:"invalid"};
   return db.transaction(()=>{
     settle(db,periodAt(now).week,now);
     const row=activeRow(db,userId);
@@ -159,7 +161,7 @@ function humanStrike(db,userId,input,now) {
     }
     const battle=JSON.parse(row.battle);
     if(battle.state.version!==input.version)return {error:"stale"};
-    const events=tactics.strike(battle.state,input.unit,input.target);
+    const events=regeneration?tactics.regenerate(battle.state,input.unit):tactics.strike(battle.state,input.unit,input.target);
     if(!events)return {error:"target"};
     const result={battle:view(row.attempt_id,battle),events};
     if(battle.state.outcome)return {...result,attempt:finish(db,row.attempt_id,battle,now)};

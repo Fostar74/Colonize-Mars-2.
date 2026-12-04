@@ -13,7 +13,7 @@ const errors = {
   limit:["All daily attempts have been used.","Всички дневни опити са използвани."],
   complete:["All obstacles are cleared.","Всички препятствия са преодолени."],
   stale:["The challenge changed. Review the latest status.","Предизвикателството се промени. Виж текущото състояние."],
-  target:["Choose a ready group and an eligible target.","Избери готова група и допустима цел."],
+  target:["Choose an eligible group for the current phase.","Избери допустима група за текущата фаза."],
   expired:["The week ended before this battle was finished.","Седмицата приключи преди края на битката."],
   missing:["This report is unavailable.","Този доклад е недостъпен."],
   network:["The Fortress is unavailable. Try again.","Крепостта е недостъпна. Опитай отново."],
@@ -64,7 +64,9 @@ function BattleReport({report,t,label,locale}) {
         {result.report.map(round=><li key={round.round}>
           <b>{t("Round","Рунд")} {round.round}</b>
           <ul>{round.events.map((event,i)=><li key={i}>
-            {event.restored != null ? <>{label(event.unit)} · {t("Recovered","Възстановени")} {event.restored}</> :
+            {event.kind==="regeneration" ? <>{event.sourceSide?t("Garrison","Гарнизон"):t("Your army","Твоята армия")} · {label(event.unit)}
+              {" · "}+{event.restoredHp.toLocaleString(locale,{maximumFractionDigits:2})} {t("HP","живот")} · {event.revived} {t("revived","възкресени")}</> :
+             event.restored != null ? <>{label(event.unit)} · {t("Recovered","Възстановени")} {event.restored}</> :
              event.deserted!=null ? <>{label(event.unit)} · {t("Desertion","Дезертьорство")} {event.deserted ?? event.count ?? 0}</> :
              event.target ? <>{event.sourceSide===0?t("Your army","Твоята армия"):t("Garrison","Гарнизон")} · {label(event.unit)} → {label(event.target)}
                {" · "}{t("Damage","Щети")} {Number(event.damage||0).toLocaleString(locale)} · {t("Losses","Загуби")} {event.kills||0}</> :
@@ -138,7 +140,7 @@ export default function HiddenFortress() {
     }finally{setBusy(false);}
   }
 
-  async function strike(unit,target) {
+  async function strike(unit,target,action) {
     const battle=status?.activeBattle;
     if(!battle||busy)return;
     setBusy(true);
@@ -146,14 +148,17 @@ export default function HiddenFortress() {
     setImpact(null);
     setNotice("");
     try {
-      const response=await request("/strike",{id:battle.id,version:battle.version,unit,target});
+      const response=await request("/strike",{id:battle.id,version:battle.version,unit,target,action});
       const reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const shots=response.events.filter(event=>event.target);
+      const shots=response.events.filter(event=>event.target||event.kind==="regeneration");
       let shown=battle;
       for(const [index,event] of shots.entries()){
         setImpact({event,key:`${battle.id}-${battle.version}-${index}`});
+        const healing=event.kind==="regeneration";
+        const affectedSide=healing?event.sourceSide:1-event.sourceSide;
+        const affectedUnit=healing?event.unit:event.target;
         shown={...shown,sides:shown.sides.map((groups,side)=>groups.map(group=>
-          side!==event.sourceSide&&group.unit===event.target?{...group,count:event.count,hp:event.hp}:group
+          side===affectedSide&&group.unit===affectedUnit?{...group,count:event.count,hp:event.hp}:group
         ))};
         setPlayback(shown);
         await new Promise(resolve=>window.setTimeout(resolve,reduced?180:440));

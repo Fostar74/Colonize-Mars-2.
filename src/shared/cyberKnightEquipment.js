@@ -82,6 +82,12 @@ function normalizeEquipmentItem(item){
   }
   return {...item,slot,level:restoredLevel,restorationLocked:!!item.restorationLocked||restoredLevel>level,stars,bonusSlots:stars,rarity,rarityBonus:rarityBonusPercent[rarity],effects,stats:effects.map(describeEquipmentEffect)};
 }
+// Labyrinth-style personal gear power. Army equipment effects use their own tables.
+function forgeSlotPercent(equipped,name){
+  const item=Object.entries(equipped||{}).find(([key,value])=>String(value?.slot||key).toUpperCase()===name)?.[1];
+  return item?Math.max(1,Math.min(50,Number(item.level)||1)):0;
+}
+
 function equipmentCombatBonuses(equippedItems={}){
   const result={unitEffects:{},enemyDebuffs:{},protocolBoosts:{},enemyProtocolDebuffs:{}};
   const add=(group,target,key,value)=>{group[target]||={};group[target][key]=(Number(group[target][key])||0)+Math.max(0,Number(value)||0);};
@@ -96,4 +102,4 @@ function equipmentCombatBonuses(equippedItems={}){
   return result;
 }
 
-module.exports={rarityByStars,rarityUnlockLevel,rarityBonusPercent,rarityForEquipmentLevel,starsForAlienMission,combatProtocols,protocolLabels,rollEquipmentBonuses,describeEquipmentEffect,normalizeEquipmentItem,equipmentCombatBonuses,valueForEffect,unitRanges,protocolRanges};
+module.exports={rarityByStars,rarityUnlockLevel,rarityBonusPercent,rarityForEquipmentLevel,starsForAlienMission,combatProtocols,protocolLabels,rollEquipmentBonuses,describeEquipmentEffect,normalizeEquipmentItem,equipmentCombatBonuses,forgeSlotPercent,valueForEffect,unitRanges,protocolRanges};

@@ -33,7 +33,7 @@ const research = require("../src/shared/allianceResearch");
 const craftingCosts = require("../src/shared/craftingCosts");
 const alienBases = require("../src/shared/alienBases");
 const alienBaseCombat = require("./alienBaseCombat");
-const {rarityByStars,rarityBonusPercent,rarityUnlockLevel,starsForAlienMission,rollEquipmentBonuses,normalizeEquipmentItem,equipmentCombatBonuses} = require("../src/shared/cyberKnightEquipment");
+const {rarityByStars,rarityBonusPercent,rarityUnlockLevel,starsForAlienMission,rollEquipmentBonuses,normalizeEquipmentItem,equipmentCombatBonuses,forgeSlotPercent} = require("../src/shared/cyberKnightEquipment");
 const spaceStations = require("../src/shared/spaceStations");
 const {units: formationUnits, marchLimit, defaultFormation, normalizeFormation} = require("../src/shared/formations");
 const {cargoDepotLimits,baseProductionPerHour,unitUpgradeLabReduction,specialUnitCombatBonuses,unitPrice,upgradePrice,unitRequirement,buildingMaxLevel,buildingRequirements,buildingDuration,buildingPrice,unitTrainingDuration,unitUpgradeDetails,armyTravelDuration} = require("../src/shared/unitEconomy");
@@ -3759,14 +3759,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const level=Number(db.prepare("SELECT knight_level FROM alien_rewards WHERE user_id=?").get(userId)?.knight_level||1);
     const row=db.prepare("SELECT combat_hp_bonus FROM labyrinth_players WHERE user_id=?").get(userId);
     const equipped=this.getUserEquipment(userId)?.equippedItems||{};
-    const slot=name=>Object.entries(equipped).find(([key,item])=>String(item?.slot||key).toUpperCase()===name)?.[1];
-    // In the Labyrinth, forge level alone determines the item's bonus (1 level = 1%).
-    // The army-specific equipment effects remain unchanged outside the Labyrinth.
-    const power=name=>{
-      const item=slot(name);
-      if(!item)return 0;
-      return Math.max(1,Math.min(50,Number(item.level)||1));
-    };
+    const power=name=>forgeSlotPercent(equipped,name);
     const armor=power("ARMOR"),helmet=power("HELMET"),boots=power("BOOTS"),weapon=power("WEAPON"),shield=power("SHIELD"),gloves=power("GLOVES");
     const bonus=Math.max(0,Number(row?.combat_hp_bonus)||0);
     return {level,bonusHp:bonus,maxHp:Math.round((10000+bonus)*(1+armor/100)),attack:Math.round(1000*(1+helmet/100)),healing:boots,enemyAttackReduction:weapon,enemyHpReduction:shield,enemyHealingReduction:gloves,gear:{armor,helmet,boots,weapon,shield,gloves}};
