@@ -259,7 +259,13 @@ test("All 35 garrisons deploy 1,700; absolute healing restores fallen and partia
   const equipped={BOOTS:{level:20},GLOVES:{level:8}};
   const obstacle={...obstacles[0],regenerationGear:{boots:10,gloves:8}};
   const battle=createBattle(obstacle,{desertion:6},9,{equipped});
-  for(const army of publicBattle(1,battle,1).sides)assert.deepEqual(army.map(group=>group.count),Array(17).fill(100));
+  const opening=publicBattle(1,battle,1);
+  for(const army of opening.sides)assert.deepEqual(army.map(group=>group.count),Array(17).fill(100));
+  assert.deepEqual(opening.eligible.map(choice=>choice.attacker),Object.keys(temporaryArmy));
+  assert.deepEqual(opening.eligible.find(choice=>choice.attacker==="Demolition Bot").targets,categories["Heavy Systems"]);
+  const siege=createBattle(obstacle,{},9);
+  assert.equal(strike(siege,"Demolition Bot","Gene Warrior"),null);
+  assert.ok(strike(siege,"Demolition Bot","Missile Carrier")[0].damage>0);
   assert.deepEqual(battle.regeneration,[{boots:20,suppression:8,net:12},{boots:10,suppression:8,net:2}]);
   battle.phase="regeneration";
   const fallen=battle.sides[0].find(group=>group.unit==="Gene Warrior"), weak=battle.sides[1][2];

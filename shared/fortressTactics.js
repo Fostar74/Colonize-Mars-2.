@@ -7,9 +7,12 @@ const { temporaryArmy } = require("../src/shared/hiddenFortress");
 const alive = group => group.count > 0;
 const anyAlive = groups => groups.some(alive);
 const health = group => Math.max(0,group.count * group.hp - group.wounds);
+// In the Fortress, heavy systems are valid siege targets for the wall-only unit.
+const attackAgainst = (group,target) => group.unit==="Demolition Bot"&&target.category==="artillery"
+  ? group.wallAttack : troopAttack(group,target);
 
 function targetsFor(state,side,group) {
-  return state.sides[1-side].filter(target=>alive(target)&&group.range>=group.row+target.row-1&&troopAttack(group,target)>0);
+  return state.sides[1-side].filter(target=>alive(target)&&group.range>=group.row+target.row-1&&attackAgainst(group,target)>0);
 }
 
 function choices(state,side) {
@@ -63,7 +66,7 @@ function impact(state,side,attacker,target) {
     return state.seed/4294967296;
   };
   const evadedPercent=evadePercent(state.bonuses[1-side],random);
-  const damage=Math.min(health(target),attacker.count*troopAttack(attacker,target)*(1-evadedPercent/100));
+  const damage=Math.min(health(target),attacker.count*attackAgainst(attacker,target)*(1-evadedPercent/100));
   const remaining=Math.max(0,health(target)-damage);
   const count=Math.max(0,Math.ceil(remaining/target.hp-1e-9));
   const kills=target.count-count;
@@ -79,7 +82,7 @@ function aiChoice(state,side) {
   for(const group of state.sides[side]){
     if(!alive(group)||group.spent)continue;
     for(const target of targetsFor(state,side,group)){
-      const damage=group.count*troopAttack(group,target);
+      const damage=group.count*attackAgainst(group,target);
       const kills=Math.min(target.count,Math.floor((target.wounds+damage)/target.hp));
       // Prefer silencing an unused stack, then eliminating the most troops.
       const score=((kills===target.count&&!target.spent)?1000000:0)+kills*1000+Math.min(health(target),damage);

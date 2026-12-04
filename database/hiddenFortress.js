@@ -61,7 +61,7 @@ function strengthFraction(army, upgrades, deployed) {
   let initial = 0, remaining = 0;
   for (const [unit, count] of Object.entries(deployed)) {
     const stats = unitCombatStats(unit, upgrades?.[unit]);
-    const weight = stats.health * stats.attack.infantry;
+    const weight = stats.health * (stats.attack.infantry || stats.wallAttack);
     initial += count * weight;
     remaining += (army[unit] || 0) * weight;
   }
