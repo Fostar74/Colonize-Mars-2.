@@ -11,7 +11,7 @@ import ResourceTransferForm,{canSendResources} from "../shared/ResourceTransferF
 import { createPortal } from "react-dom";
 import { useLanguage } from "../language";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import StructurePanel from "./StructurePanel";
 import BattleSimulator from "./BattleSimulator";
 import CyberKnightPanel from "./CyberKnightPanel";
@@ -651,8 +651,9 @@ function Game() {
   const [showAlliance,setShowAlliance]=useState(false);
   const [allianceTab,setAllianceTab]=useState("members");
   const [showRankings,setShowRankings]=useState(false);
-  const [showEvents,setShowEvents]=useState(false);
-  const [openLabyrinthFromMission,setOpenLabyrinthFromMission]=useState(false);
+  const fromVolcano=new URLSearchParams(useLocation().search).get("labyrinth")==="1";
+  const [showEvents,setShowEvents]=useState(fromVolcano);
+  const [openLabyrinthFromMission,setOpenLabyrinthFromMission]=useState(fromVolcano);
   const [showTalents,setShowTalents]=useState(false);
   const [showInventory, setShowInventory] = useState(false);
   const [showMarket,setShowMarket]=useState(()=>window.location.hash.includes("market=1"));
