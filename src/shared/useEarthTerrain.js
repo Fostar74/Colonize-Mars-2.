@@ -1,6 +1,9 @@
 import {useEffect,useRef,useState} from "react";
 import {visibleTerrainChunks} from "./planetMap";
 
+// Each decoded terrain tile is about 9 MiB. Retain a small number beyond the viewport.
+const retainedChunks=10;
+const terrainVersion="?v=262";
 const padNames=["plain","rock","shore","plateau"];
 export const earthMapArt=(process.env.PUBLIC_URL||"")+"/earth-map/";
 
@@ -11,24 +14,31 @@ export default function useEarthTerrain(viewport,scale,offset) {
   const keys=visible.map(({key})=>key).join(",");
   useEffect(()=>{
     const cache=images.current;
-    const needed=["overview",...padNames.map(name=>"pad-"+name),...keys.split(",").filter(Boolean)];
+    const visibleKeys=keys.split(",").filter(Boolean);
+    const fixedKeys=["overview",...padNames.map(name=>"pad-"+name)];
+    const needed=new Set([...fixedKeys,...visibleKeys]);
+    const limit=fixedKeys.length+Math.max(visibleKeys.length,retainedChunks);
     let active=true;
-    for(const key of [...cache.keys()]){
-      if(!needed.includes(key)&&cache.size>24){
-        cache.get(key).onload=null;
-        cache.delete(key);
-      }
-    }
+    let loadedFromCache=false;
     for(const key of needed){
       let image=cache.get(key);
-      if(!image){
-        image=new Image();
+      if(image)cache.delete(key);
+      else image=new Image();
+      cache.set(key,image);
+      image.onload=()=>{if(active)redraw(value=>value+1);};
+      if(!image.hasAttribute("src")){
         image.decoding="async";
-        cache.set(key,image);
-        image.src=earthMapArt+key+".webp";
+        image.src=earthMapArt+key+".webp"+(fixedKeys.includes(key)?"":terrainVersion);
+        loadedFromCache ||= image.complete&&image.naturalWidth>0;
       }
-      if(!image.complete)image.onload=()=>{if(active)redraw(value=>value+1);};
     }
+    for(const [key,image] of cache){
+      if(cache.size<=limit)break;
+      if(needed.has(key))continue;
+      image.onload=null;
+      cache.delete(key);
+    }
+    if(loadedFromCache)redraw(value=>value+1);
     return()=>{active=false;};
   },[keys]);
   const ready=key=>{
