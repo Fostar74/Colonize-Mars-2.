@@ -1,40 +1,59 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { planets, clampZoom, project, unproject, markerPoint, cameraOffset, nearestMarker, routeGeometry } = require("../src/shared/planetMap");
-const offset = { x: 597, y: -415 };
+const { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, arrangeMarkers, markerAt, placeLabel, routeGeometry } = require("../src/shared/planetMap");
+const offset = { x: 597, y: -2485 };
 const near = (actual, expected) => {
   assert.ok(Math.abs(actual.x - expected.x) < 1e-9);
   assert.ok(Math.abs(actual.y - expected.y) < 1e-9);
 };
+const overlaps = (a, b) => Math.abs(a.x - b.x) < (a.width + b.width) / 2 &&
+  Math.abs(a.y - b.y) < (a.height + b.height) / 2;
 
-test("Earth preserves one-based tile centers and exact hits through projection", () => {
+test("fixed Earth projection preserves logical coordinates through pan", () => {
   assert.equal(planets.earth.size, 100);
   assert.equal(planets.mars.size, 200);
-  assert.notEqual(planets.earth.ground, planets.mars.ground);
-  const items = [{x: 1, y: 100}, {x: 100, y: 1}, {x: 50, y: 50}];
-  for (const scale of [9, 23.4, 60]) {
-    for (const item of items) {
-      const pixel = markerPoint(item, scale, offset);
-      const world = unproject(pixel, scale, offset);
-      assert.equal(Math.floor(world.x) + 1, item.x);
-      assert.equal(Math.floor(world.y) + 1, item.y);
-      assert.equal(nearestMarker(items, pixel, scale, offset, 10), item);
-    }
-    const outside = unproject(project(100.2, 54, scale, offset), scale, offset);
-    assert.equal(Math.floor(outside.x) + 1, 101);
-  }
+  assert.equal(EARTH_TILE_SIZE, 120);
+  const scale = EARTH_TILE_SIZE;
+  const pixel = { x: 540, y: 350 };
+  const world = unproject(pixel, scale, offset);
+  const shifted = { x: 580, y: 310 };
+  const camera = cameraOffset(world, shifted, scale);
+  near(project(world.x, world.y, scale, camera), shifted);
+  const tile = { x: 100, y: 1 };
+  near(unproject(markerPoint(tile, scale, camera), scale, camera), { x: 99.5, y: .5 });
 });
 
-test("wheel and pinch keep the same world point under the gesture anchor", () => {
-  assert.equal(clampZoom(0), .15);
-  assert.equal(clampZoom(5), 1);
-  const anchor = { x: 540, y: 350 };
-  const world = unproject(anchor, 23.4, offset);
-  for (const target of [anchor, { x: 580, y: 310 }]) {
-    const next = cameraOffset(world, target, 51);
-    near(project(world.x, world.y, 51, next), target);
+test("adjacent and coincident markers, including rings, fit inside their own tile and use its hitbox", () => {
+  const groups = [
+    ["castle", [{ x: 50, y: 50 }, { x: 51, y: 50 }]],
+    ["mothership", [{ x: 50, y: 50 }]],
+    ["mine", [{ x: 50, y: 51 }]],
+    ["alien", [{ x: 51, y: 51 }]],
+    ["orangeEmpire", [{ x: 49, y: 49 }]],
+    ["station", [{ x: 49, y: 50 }]],
+    ["allianceMine", [{ x: 50, y: 49 }]],
+  ];
+  const markers = arrangeMarkers(groups, EARTH_TILE_SIZE, offset);
+  for (const marker of markers) {
+    for (const dx of [-marker.width / 2, marker.width / 2]) {
+      for (const dy of [-marker.height / 2, marker.height / 2]) {
+        const world = unproject({ x: marker.x + dx, y: marker.y + dy }, EARTH_TILE_SIZE, offset);
+        assert.ok(world.x > marker.item.x - 1 && world.x < marker.item.x);
+        assert.ok(world.y > marker.item.y - 1 && world.y < marker.item.y);
+      }
+    }
+    assert.equal(markerAt(markers, marker, marker.item.x, marker.item.y), marker);
+    assert.ok(markers.every(other => other === marker || !overlaps(marker, other)));
   }
-  near(project(world.x, world.y, 23.4, { x: offset.x + 40, y: offset.y - 40 }), { x: 580, y: 310 });
+  const occupied = [...markers];
+  for (const marker of markers) {
+    const label = placeLabel(marker, 104, occupied, 1280, 800);
+    if (!label) continue;
+    assert.ok(occupied.every(other => !overlaps(label, other)));
+    occupied.push(label);
+  }
+  assert.ok(occupied.length > markers.length);
+  assert.ok(occupied.length < markers.length * 2);
 });
 
 test("the decorative march curve keeps its original endpoints", () => {

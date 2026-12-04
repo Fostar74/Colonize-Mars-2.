@@ -17,7 +17,6 @@ import ReportsPanel from "./ReportsPanel";
 import usePlayerNotifications from "../utils/usePlayerNotifications";
 import {gatheringReportNoticeText,isGatheringReportNotice} from "../shared/gatheringReports";
 import {touchesTile} from "../shared/mapSpacing";
-import {castleMarkerSize} from "../shared/mapHitTargets";
 import planetMap from "../shared/planetMap";
 import {playerLevelFromXp,hasPvpLevelGap} from "../shared/playerTargeting";
 import AllianceMineProgress from "./AllianceMineProgress";
@@ -25,7 +24,7 @@ import { useLanguage } from "../language";
 
 // Colonize Mars Map.jsx with full formatting, mines, and alien bases
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import hqIconFile from "../images/hq-icon.png";
 import goldMineImg from "../images/mine-gold.png";
@@ -49,7 +48,7 @@ import formations from "../shared/formations";
 import alienBases from "../shared/alienBases";
 import spaceStations from "../shared/spaceStations";
 import earthMapBackground from "../images/3C5B6E22-97A8-422D-B54F-96E836796ABC.png";
-const { planets, clampZoom, project, unproject, markerPoint, cameraOffset, visible, nearestMarker, routeGeometry, paintTerrain } = planetMap;
+const { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, visible, arrangeMarkers, markerAt, placeLabel, routeGeometry, paintTerrain } = planetMap;
 const {units, defaultFormation, normalizeFormation}=formations;
 const allianceMineArtDirectory=(process.env.PUBLIC_URL||"").replace(/\/$/,"")+"/alliance-mines/";
 const allianceMineArtKey=mine=>mine.resource+"-"+(mine.status==="construction"?"construction":"completed");
@@ -61,7 +60,7 @@ const formatDuration = milliseconds => {
 };
 
 
-// Small, repeatable ground texture for close zoom. Purely visual; no map coordinates change.
+// Repeatable decorative ground texture in world coordinates.
 function createEarthDetailTexture(){
   const texture=document.createElement("canvas");
   texture.width=512;texture.height=512;
@@ -95,20 +94,16 @@ function Map() {
   const canvasRef = useRef(null);
   const labelRef = useRef(null);
   const marsRef = useRef(null);
-  const pointers = useRef(new window.Map());
   const dragRef = useRef(null);
   const [marsOpen, setMarsOpen] = useState(false);
   const [focusedRouteId, setFocusedRouteId] = useState(null);
   const [grid, setGrid] = useState(true);
   const [quality, setQuality] = useState("High");
   const suppressClickRef = useRef(false);
-  const [zoom,setZoom] = useState(() => clampZoom(Number(localStorage.getItem("planet-map-zoom")) || .39));
-  useEffect(() => { localStorage.setItem("planet-map-zoom", String(zoom)); }, [zoom]);
   const [terrainImage,setTerrainImage]=useState(null);
   const [allianceBaseIcons,setAllianceBaseIcons]=useState([]);
   const [earthDetailTexture]=useState(createEarthDetailTexture);
   useEffect(()=>{const img=new Image();img.onload=()=>setTerrainImage(img);img.src=earthMapBackground;},[]);
-  const tileSize = 60 * zoom;
   const mapSize = planets.earth.size;
 
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -447,190 +442,94 @@ function Map() {
     }
   }, [reconShortcut,localLabel,questAlienLevel,questMine,questShip]);
 
+  const mothershipEvent = campaign.mothershipEvent;
+  const markerGroups = [
+    ["allianceMine", allianceMines],
+    ["castle", castles],
+    ["orangeEmpire", orangeEmpireBases],
+    ["mothership", mothershipEvent?.active ? [mothershipEvent.coordinates] : []],
+    ["station", campaign.stations?.stations || spaceStations],
+    ["mine", mineData],
+    ["alien", alienBases],
+  ];
+  const markers = arrangeMarkers(markerGroups, EARTH_TILE_SIZE, offset)
+    .filter(marker => visible(marker, viewport.width, viewport.height, EARTH_TILE_SIZE));
+
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
-
     const labels = labelRef.current.getContext("2d");
     labels.clearRect(0, 0, canvas.width, canvas.height);
     paintTerrain(ctx, { planet: planets.earth, width: canvas.width, height: canvas.height,
-      scale: tileSize, offset, image: terrainImage, texture: earthDetailTexture, grid, quality });
-    const objects = [];
-    const label = (value, x, y, color = "#fff", font = "bold 14px Arial") => {
-      labels.font = font;
-      labels.textAlign = "center";
-      labels.lineWidth = 3;
-      labels.strokeStyle = "#101923";
-      labels.fillStyle = color;
-      labels.strokeText(value, x, y);
-      labels.fillText(value, x, y);
-    };
-    const add = (item, draw) => {
-      const point = markerPoint(item, tileSize, offset);
-      if (visible(point, canvas.width, canvas.height, Math.max(185, tileSize * 3))) {
-        objects.push({ depth: point.y, draw: () => draw(point.x, point.y) });
-      }
-    };
+      scale: EARTH_TILE_SIZE, offset, image: terrainImage, texture: earthDetailTexture, grid, quality });
 
-    [...mineData,...allianceMines].forEach(mine => add(mine, (sx, sy) => {
-      const artwork = mine.status && allianceMineArt[allianceMineArtKey(mine)];
-      const icon = artwork || mineIcons[mine.resource];
-      const markerSize = Math.max(78, tileSize * 1.85);
-      const artScale=artwork?markerSize*1.75/Math.max(icon.naturalWidth,icon.naturalHeight):1;
-      const height=artwork?icon.naturalHeight*artScale:markerSize;
-      const width=artwork?icon.naturalWidth*artScale:markerSize;
-      if (
-        icon && icon.complete && icon.naturalWidth > 0 &&
-        sx + width / 2 >= 0 &&
-        sy + markerSize / 2 >= 0 &&
-        sx - width / 2 < canvas.width &&
-        sy + markerSize / 2 - height < canvas.height
-      ) {
-        ctx.drawImage(icon,sx-width/2,sy+markerSize/2-height,width,height);
-        if (mine.status) {
-          ctx.strokeStyle = mine.ally ? "#77efcd" : "#c6a4fa";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(sx - tileSize / 2, sy);
-          ctx.lineTo(sx, sy - tileSize / 4);
-          ctx.lineTo(sx + tileSize / 2, sy);
-          ctx.lineTo(sx, sy + tileSize / 4);
-          ctx.closePath();
-          ctx.stroke();
-        }
+    const username = sessionStorage.getItem("username");
+    const names = [];
+    for (const marker of markers) {
+      const { type, item, x, y, width, height } = marker;
+      let icon, title, color, fill;
+      if (type === "castle") {
+        const own = item.username === username;
+        icon = hqIcon;
+        color = item.staffTest ? "#ff7770" : own ? "#67ffd0" : "#a8d8ff";
+        fill = item.abandoned ? "#515c62" : "#142c42";
+        title = (own ? "★ " : "") + item.username + (item.staffTest ? " · ADMIN" : "");
+      } else if (type === "mine" || type === "allianceMine") {
+        icon = (item.status && allianceMineArt[allianceMineArtKey(item)]) || mineIcons[item.resource];
+        color = type === "allianceMine" ? (item.ally ? "#77efcd" : "#c6a4fa") : "#e5ce8d";
+        fill = "#33433c";
+      } else if (type === "orangeEmpire") {
+        icon = empireIcons[item.emperor ? "emperor" : "commander"];
+        color = "#ffb260";
+        fill = "#5b2e1d";
+        title = item.emperor ? t("Emperor", "Император") : t("Commander", "Командир") + " " + item.id;
+      } else if (type === "station") {
+        icon = allianceBaseIcons[Number(item.id) - 1];
+        color = item.locked ? "#9bb1c3" : "#7cffd2";
+        fill = "#15313e";
+        title = item.allianceName || t("Alliance Base", "Съюзническа база") + " " + item.id;
+      } else {
+        icon = alienIcon;
+        color = type === "mothership" ? "#ff6347" : "#eccdff";
+        fill = "#3b214c";
+        title = type === "mothership" ? t("Alien Command Ship", "Командният кораб на извънземните") : "Lv" + item.level;
       }
-    }));
-
-    orangeEmpireBases.forEach(base => add(base, (sx, sy) => {
-      const radius = Math.max(8, tileSize * 0.42);
-      const icon=empireIcons[base.emperor?"emperor":"commander"];
-      const size=Math.max(104,tileSize*2.5)*(base.emperor?1.25:1);
-      if(icon && icon.naturalWidth>0){
-        const height=size*icon.naturalHeight/icon.naturalWidth;
-        if(sx+size/2<0||sy+height/2<0||sx-size/2>canvas.width||sy-height/2>canvas.height)return;
-        ctx.save();
-        ctx.drawImage(icon,sx-size/2,sy-height/2,size,height);
-        ctx.font="bold 16px Arial";ctx.textAlign="center";ctx.lineWidth=4;
-        ctx.strokeStyle="rgba(0,0,0,.9)";ctx.fillStyle="#ffb260";
-        const title=(base.emperor?t("Emperor","Император"):t("Commander","Командир")+" "+base.id)+" · Lv"+base.level;
-        label(title, sx, sy - height / 2 - 5, "#ffb260");
-        ctx.restore();return;
-      }
-      if (sx + radius < 0 || sy + radius < 0 || sx - radius > canvas.width || sy - radius > canvas.height) return;
-      ctx.save();
       ctx.beginPath();
-      ctx.arc(sx, sy, radius, 0, Math.PI * 2);
-      ctx.fillStyle = "#8e3c1a";
-      ctx.strokeStyle = "#ffb260";
-      ctx.lineWidth = 2;
+      ctx.ellipse(x, y, width / 2 - 1.5, height / 2 - 1.5, 0, 0, 2 * Math.PI);
+      ctx.fillStyle = fill;
       ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = type === "castle" && (item.staffTest || Number(item.protected_until || item.protectedUntil) > Date.now()) ? 3 : 1.5;
       ctx.stroke();
-      ctx.fillStyle = "#fff4e8";
-      ctx.font = "bold " + Math.max(10, radius * 0.85) + "px Arial";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(String(base.level), sx, sy);
-      ctx.restore();
-    }));
 
-    alienBases.forEach(base => add(base, (sx, sy) => {
+      if (icon?.naturalWidth && icon.naturalHeight) {
+        const scale = Math.min((width - 6) / icon.naturalWidth, (height - 4) / icon.naturalHeight);
+        const artWidth = icon.naturalWidth * scale, artHeight = icon.naturalHeight * scale;
+        ctx.globalAlpha = item.abandoned ? .55 : 1;
+        ctx.drawImage(icon, x - artWidth / 2, y - artHeight / 2, artWidth, artHeight);
+        ctx.globalAlpha = 1;
+      }
+      if (title) names.push({ marker, title, color });
+    }
 
-      // Keep alien fortresses legible even at the default 39% map zoom.
-      // Only the visual marker grows; its map position stays unchanged.
-      const markerSize = Math.max(104, tileSize * 2.5);
-      if (
-        sx + markerSize / 2 >= 0 &&
-        sy + markerSize / 2 >= 0 &&
-        sx - markerSize / 2 < canvas.width &&
-        sy - markerSize / 2 < canvas.height
-      ) {
-        ctx.save();
-        if (alienIcon) ctx.drawImage(alienIcon, sx - markerSize / 2, sy - markerSize / 2, markerSize, markerSize);
-        ctx.font = "bold 16px Arial";
-        ctx.textAlign = "center";
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = "rgba(0,0,0,.9)";
-        label(`Lv${base.level}`, sx, sy - markerSize / 2 - 5);
-        ctx.fillStyle = "#ffffff";
-
-        ctx.restore();
-      }
-    }));
-
-    (campaign.stations?.stations||spaceStations).forEach(station => add(station, (sx, sy) => {
-      const markerSize=Math.max(104,tileSize*2.5);
-      if(sx+markerSize/2<0||sy+markerSize/2<0||sx-markerSize/2>canvas.width||sy-markerSize/2>canvas.height)return;
-      const unlocked=!station.locked;
-      const icon=allianceBaseIcons[Number(station.id)-1];
-      ctx.save();
-      if(icon?.complete && icon.naturalWidth>0){
-        ctx.drawImage(icon,sx-markerSize/2,sy-markerSize/2,markerSize,markerSize);
-      }else{
-        ctx.strokeStyle=unlocked?"#7cffd2":"#9bb1c3";
-        ctx.fillStyle=unlocked?"rgba(57,220,171,.22)":"rgba(150,177,198,.16)";
-        ctx.lineWidth=2;
-        ctx.beginPath();ctx.arc(sx,sy,markerSize*.38,0,Math.PI*2);ctx.fill();ctx.stroke();
-      }
-      const title=station.allianceName || t("ALLIANCE BASE", "СЪЮЗНИЧЕСКА БАЗА") + " " + station.id;
-      ctx.font="bold 13px Arial";
-      ctx.textAlign="center";
-      ctx.lineWidth=3;
-      ctx.strokeStyle="rgba(0,0,0,.85)";
-      ctx.fillStyle="#ffffff";
-      label(title, sx, sy + markerSize * .6);
-      ctx.restore();
-    }));
-
-    castles.forEach(c => add(c, (sx, sy) => {
-      // Preserve world coordinates while drawing a larger screen-space marker.
-      const markerSize = castleMarkerSize(tileSize);
-      if(sx+markerSize/2<0||sy+markerSize/2<0||sx-markerSize/2>canvas.width||sy-markerSize/2>canvas.height)return;
-      const isOwn=c.username===sessionStorage.getItem("username");
-      const abandoned=!!c.abandoned;
-      ctx.save();
-      const protectedUntil=Number(c.protected_until||c.protectedUntil||0);
-      if(c.staffTest||protectedUntil>Date.now()){
-        ctx.fillStyle="rgba(135,225,255,0.20)";
-        ctx.strokeStyle="rgba(194,246,255,0.95)";
-        ctx.lineWidth=2;
-        ctx.beginPath();ctx.arc(sx,sy,markerSize*.62,0,Math.PI*2);ctx.fill();ctx.stroke();
-      }
-      ctx.beginPath();ctx.arc(sx,sy,markerSize*.54,0,Math.PI*2);
-      ctx.fillStyle=c.staffTest?"#442832":isOwn?"rgba(22,92,79,.85)":"rgba(8,24,48,.8)";
-      ctx.fill();
-      ctx.strokeStyle=c.staffTest?"#ff7770":isOwn?"#67ffd0":"#a8d8ff";
-      ctx.lineWidth=isOwn?3:2;ctx.stroke();
-      if(hqIcon){
-        ctx.drawImage(hqIcon,sx-markerSize/2,sy-markerSize/2,markerSize,markerSize);
-        if(abandoned){
-          ctx.fillStyle="rgba(115,115,115,.65)";
-          ctx.beginPath();ctx.arc(sx,sy,markerSize*.54,0,Math.PI*2);ctx.fill();
-        }
-      }
-      if(c.staffTest){
-        const plateWidth=Math.max(40,markerSize*.76),plateHeight=Math.max(13,markerSize*.23);
-        ctx.fillStyle="#8c292f";ctx.fillRect(sx-plateWidth/2,sy+markerSize*.40-plateHeight/2,plateWidth,plateHeight);
-        ctx.fillStyle="#fff5f0";ctx.font="bold "+Math.max(10,markerSize*.15)+"px Arial";ctx.textAlign="center";
-        ctx.fillText("ADMIN",sx,sy+markerSize*.40+plateHeight*.3);
-      }
-      ctx.font=isOwn||c.staffTest?"bold 15px Arial":"14px Arial";
-      ctx.textAlign="center";
-      ctx.lineWidth=3;ctx.strokeStyle="rgba(0,0,0,.9)";
-      const name=`${isOwn?"★ ":""}${c.username} (${c.x}:${c.y})${abandoned?` · ${t("Abandoned","Необитаема")}`:""}`;
-      label(name, sx, sy + markerSize * .8, c.staffTest ? "#ff7770" : isOwn ? "#aaffdb" : "white", ctx.font);
-      ctx.restore();
-    }));
-    const event=campaign.mothershipEvent;
-    if(event?.active) add(event.coordinates, (sx, sy) => {
-      ctx.save();ctx.beginPath();ctx.arc(sx,sy,tileSize*2.55,0,Math.PI*2);
-      ctx.fillStyle="rgba(220,66,44,.35)";ctx.fill();ctx.strokeStyle="#ff6347";ctx.lineWidth=3;ctx.stroke();
-      if(alienIcon)ctx.drawImage(alienIcon,sx-tileSize*1.74,sy-tileSize*1.74,tileSize*3.48,tileSize*3.48);
-      ctx.fillStyle="#fff2c9";ctx.font="bold 13px Arial";ctx.textAlign="center";
-      label(t("ALIEN COMMAND SHIP","КОМАНДНИЯТ КОРАБ НА ИЗВЪНЗЕМНИТЕ"), sx, sy + tileSize * 1.05, "#fff2c9");
-      ctx.restore();
-    });
-    objects.sort((a, b) => a.depth - b.depth).forEach(object => object.draw());
-  }, [grid, quality, viewport.width, viewport.height, tileSize, offset, castles, orangeEmpireBases, empireIcons, hqIcon, mineIcons, allianceMineArt, alienIcon, allianceBaseIcons, terrainImage, earthDetailTexture, campaign, mineData, allianceMines, t]);
+    labels.font = "bold 12px Arial";
+    labels.textAlign = "center";
+    labels.textBaseline = "middle";
+    labels.lineWidth = 3;
+    labels.strokeStyle = "#101923";
+    const occupied = [...markers];
+    for (const { marker, title, color } of names) {
+      const measured = labels.measureText(title).width;
+      const textWidth = Math.min(108, measured);
+      const position = placeLabel(marker, textWidth + 6, occupied, canvas.width, canvas.height);
+      if (!position) continue;
+      occupied.push(position);
+      labels.fillStyle = color;
+      labels.strokeText(title, position.x, position.y, textWidth);
+      labels.fillText(title, position.x, position.y, textWidth);
+    }
+  }, [markers, grid, quality, offset, terrainImage, earthDetailTexture, hqIcon, empireIcons,
+    mineIcons, allianceMineArt, alienIcon, allianceBaseIcons, t]);
 
   const centerMapOn = (x, y) => setViewCenter({x,y});
   const goToMyBase = () => {
@@ -644,69 +543,29 @@ function Map() {
   };
   useEffect(() => {
     setOffset(cameraOffset({ x: viewCenter.x - .5, y: viewCenter.y - .5 },
-      { x: viewport.width / 2, y: viewport.height / 2 }, 60 * zoom));
-    // Explicit navigation and resize center the map. Zoom anchors itself independently.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      { x: viewport.width / 2, y: viewport.height / 2 }, EARTH_TILE_SIZE));
   }, [viewCenter, viewport.width, viewport.height]);
 
-  const camera = useRef({ zoom, offset });
-  camera.current = { zoom, offset };
-  const changeZoom = useCallback((next, anchor, target = anchor) => {
-    const previous = camera.current;
-    const updatedZoom = clampZoom(next);
-    const world = unproject(anchor, 60 * previous.zoom, previous.offset);
-    const updatedOffset = cameraOffset(world, target, 60 * updatedZoom);
-    camera.current = { zoom: updatedZoom, offset: updatedOffset };
-    setZoom(updatedZoom);
-    setOffset(updatedOffset);
-  }, []);
-  const canvasPoint = event => {
-    const rect = canvasRef.current.getBoundingClientRect();
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
-  };
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const wheel = event => {
-      event.preventDefault();
-      changeZoom(camera.current.zoom * Math.exp(-event.deltaY * .002), canvasPoint(event));
-    };
-    canvas.addEventListener("wheel", wheel, { passive: false });
-    return () => canvas.removeEventListener("wheel", wheel);
-  }, [changeZoom]);
   const startDrag = event => {
-    if (event.button !== 0 || pointers.current.size >= 2) return;
-    if (!pointers.current.size) {
-      suppressClickRef.current = false;
-      dragRef.current = { moved: false };
-    } else dragRef.current.moved = true;
-    const point = canvasPoint(event);
-    pointers.current.set(event.pointerId, { ...point, start: point });
+    if (event.button !== 0 || !event.isPrimary) return;
+    suppressClickRef.current = false;
+    dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const moveDrag = event => {
-    const previous = pointers.current.get(event.pointerId);
-    if (!previous) return;
-    const next = canvasPoint(event);
-    if (pointers.current.size === 2) {
-      const other = [...pointers.current.entries()].find(([id]) => id !== event.pointerId)[1];
-      const midpoint = point => ({ x: (point.x + other.x) / 2, y: (point.y + other.y) / 2 });
-      const distance = point => Math.hypot(point.x - other.x, point.y - other.y);
-      changeZoom(camera.current.zoom * distance(next) / Math.max(1, distance(previous)), midpoint(previous), midpoint(next));
-    } else {
-      const drag = dragRef.current;
-      if (!drag.moved && Math.hypot(next.x - previous.start.x, next.y - previous.start.y) < 5) return;
-      drag.moved = true;
-      const before = camera.current.offset;
-      const updated = { x: before.x + next.x - previous.x, y: before.y + next.y - previous.y };
-      camera.current = { ...camera.current, offset: updated };
-      setOffset(updated);
-    }
-    pointers.current.set(event.pointerId, { ...next, start: previous.start });
+    const drag = dragRef.current;
+    if (drag?.id !== event.pointerId) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    drag.moved = true;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    setOffset(previous => ({ x: previous.x + dx, y: previous.y + dy }));
   };
   const endDrag = event => {
-    if (!pointers.current.delete(event.pointerId)) return;
-    if (dragRef.current?.moved || event.type === "pointercancel") suppressClickRef.current = true;
-    if (!pointers.current.size) dragRef.current = null;
+    if (dragRef.current?.id !== event.pointerId) return;
+    if (dragRef.current.moved || event.type === "pointercancel") suppressClickRef.current = true;
+    dragRef.current = null;
   };
 
   const handleMouseMove = e => {
@@ -714,11 +573,11 @@ function Map() {
     const rect=canvas.getBoundingClientRect();
     const mouseX=(e.clientX-rect.left)*canvas.width/rect.width;
     const mouseY=(e.clientY-rect.top)*canvas.height/rect.height;
-    const world = unproject({ x: mouseX, y: mouseY }, tileSize, offset);
+    const world = unproject({ x: mouseX, y: mouseY }, EARTH_TILE_SIZE, offset);
     const x = Math.floor(world.x) + 1, y = Math.floor(world.y) + 1;
     setCursorCoord(x>=1&&x<=mapSize&&y>=1&&y<=mapSize?{x,y}:null);
-    const hovered=nearestMarker(castles,{x:mouseX,y:mouseY},tileSize,offset,castleMarkerSize(tileSize)*.54);
-    setHoveredTitle(hovered?`${hovered.username} – ${t("Headquarters","Щаб")} (${hovered.x}:${hovered.y})`:"");
+    const hovered = markerAt(markers, { x: mouseX, y: mouseY }, x, y)?.item;
+    setHoveredTitle(hovered?.username?`${hovered.username} – ${t("Headquarters","Щаб")} (${hovered.x}:${hovered.y})`:"");
   };
 
   const handleMapClick = e => {
@@ -727,40 +586,11 @@ function Map() {
     const rect=canvas.getBoundingClientRect();
     const px=(e.clientX-rect.left)*canvas.width/rect.width;
     const py=(e.clientY-rect.top)*canvas.height/rect.height;
-    const world = unproject({ x: px, y: py }, tileSize, offset);
+    const world = unproject({ x: px, y: py }, EARTH_TILE_SIZE, offset);
     const x = Math.floor(world.x), y = Math.floor(world.y);
     if(x<0||x>=mapSize||y<0||y>=mapSize){setSelectedTarget(null);setSelectedAlien(null);return;}
-    const pixel={x:px,y:py};
-    const mothership=campaign.mothershipEvent;
-    const markers=[
-      ["allianceMine",allianceMines,0],
-      ["castle",castles,castleMarkerSize(tileSize)*.54],
-      ["orangeEmpire",orangeEmpireBases,Math.max(8,tileSize*.42)],
-      ["mothership",mothership?.active?[mothership.coordinates]:[],tileSize*2.55],
-      ["station",campaign.stations?.stations||spaceStations,Math.max(13,tileSize*.8)],
-      ["mine",mineData,Math.max(13,tileSize*.8)],
-      ["alien",alienBases,Math.max(13,tileSize*.8)]
-    ];
-    const exact=items=>items.find(item=>Number(item.x)===x+1&&Number(item.y)===y+1);
-    let selection=null;
-    for(const [type,items] of markers){
-      const hit=exact(items);
-      if(hit){selection={...hit,type};break;}
-    }
-    if(!selection&&!selectPlacementTile){
-      let closest=Infinity;
-      for(const [type,items,radius] of markers){
-        if(!radius)continue;
-        const hit=nearestMarker(items,pixel,tileSize,offset,radius);
-        if(!hit)continue;
-        const position = markerPoint(hit, tileSize, offset);
-        const distance = Math.hypot(position.x - px, position.y - py);
-        if(distance<closest){
-          closest=distance;
-          selection={...hit,type};
-        }
-      }
-    }
+    const hit = markerAt(markers, { x: px, y: py }, x + 1, y + 1);
+    const selection = hit ? { ...hit.item, type: hit.type } : null;
     if(selection?.type==="station")selection.stationId=selection.id;
     setSelectedAlien(selection?.type==="alien"?selection:null);
     setAllianceMineNotice("");
@@ -1210,11 +1040,11 @@ function Map() {
             </div>;
           })}
         </section>);
-  const screenPoint = point => markerPoint(point, tileSize, offset);
+  const screenPoint = point => markerPoint(point, EARTH_TILE_SIZE, offset);
   const midpoint = { x: viewport.width / 2, y: viewport.height / 2 };
   const mapOffset = { x: 62, y: 6 };
   const baseDot = ownBase && markerPoint(ownBase, 1.12, mapOffset);
-  const mapFocus = unproject(midpoint, tileSize, offset);
+  const mapFocus = unproject(midpoint, EARTH_TILE_SIZE, offset);
   const mapBound = value => Math.min(mapSize, Math.max(0, value));
   const mapDot = project(mapBound(mapFocus.x), mapBound(mapFocus.y), 1.12, mapOffset);
   useEffect(() => {
@@ -1363,10 +1193,6 @@ function Map() {
         <div>{t("Alien campaign: defeated level","Извънземна кампания: победено ниво")} {campaign.highestDefeated}{t("/20 · Next: level","/20 · Следващо ниво")} {campaign.nextLevel} {t("· Attacks left:","· Оставащи атаки:")} {campaign.remaining??"—"}{t("/20 · Cyber Knight Lv","/20 · Cyber Knight ниво")} {campaign.knightLevel||1}</div>
         <div style={{fontSize:12}}>{t("Instant Alien Base battles · Daily reset: 00:00 UTC","Мигновени битки с извънземните · Нулиране в 00:00 UTC")}</div>
         <div style={{margin:"8px 0",display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
-          <span>{t("Map zoom","Мащаб на картата")}: {Math.round(zoom*100)}%</span>
-          <button type="button" onClick={() => changeZoom(zoom - .15, midpoint)}>−</button>
-          <button type="button" onClick={() => changeZoom(zoom + .15, midpoint)}>+</button>
-          <button type="button" onClick={() => changeZoom(1, midpoint)}>100%</button>
           <label><input type="checkbox" checked={grid} onChange={event => setGrid(event.target.checked)}/> {t("Grid","Мрежа")}</label>
           <label>{t("Graphics","Графика")} <select value={quality} onChange={event => setQuality(event.target.value)}>
             <option value="Low">{t("Low","Ниска")}</option>
