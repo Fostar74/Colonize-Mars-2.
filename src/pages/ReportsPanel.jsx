@@ -1,4 +1,8 @@
-import VisualCombatReport from "../shared/VisualCombatReport";
+import VisualCombatReport,{ReportTime} from "../shared/VisualCombatReport";
+import gatherGold from "../images/gold.png";
+import gatherIron from "../images/iron.png";
+import gatherWater from "../images/water.png";
+import gatherSolar from "../images/solar.png";
 import {IncomingAttackTiming,incomingAttacker} from "../shared/IncomingAttacks";
 import TroopRoster from "../shared/TroopRoster";
 import ReportShare from "../shared/ReportShare";
@@ -191,13 +195,13 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     {shareControls("mothership",report.id)}
   </article>;
   const gatheringReport=report=>{
-    const resource={gold:t("Gold","Злато"),iron:t("Iron","Желязо"),water:t("Water","Вода"),solar:t("Solar","Слънчева енергия")}[String(report.resource).toLowerCase()]||report.resource;
-    const title=report.reason==="depleted"?t("Mine depleted · army returned","Мината се изчерпа · армията се прибра"):report.reason==="cargo_full"?t("Cargo full · army returned","Товарът е пълен · армията се прибра"):t("Army recalled from mine","Армията се прибра от мината");
+    const key=String(report.resource).toLowerCase();
+    const resource={gold:t("Gold","злато"),iron:t("Iron","желязо"),water:t("Water","вода"),solar:t("Solar energy","слънчева енергия")}[key]||report.resource;
+    const image={gold:gatherGold,iron:gatherIron,water:gatherWater,solar:gatherSolar}[key];
+    const amount=Number(report.amount||0).toLocaleString(locale);
     return <article key={"gathering-"+report.id} style={card}>
-      <h3>{title} · {report.source==="alliance"?localLabel("Alliance Mine"):t("Mine","Мина")} #{report.mineId} ({coordinateLink(report.x,report.y)})</h3>
-      <p>{t("Resources collected","Източен ресурс")}: {Number(report.amount||0).toLocaleString(locale)} {resource}</p>
-      {army(t("Army returned","Върната армия"),report.units)}
-      <p>{new Date(report.returnedAt).toLocaleString(locale)}</p>
+      <p>{t("Your workers returned to your base and brought","Вашите работници се завърнаха във вашата база и донесоха")}{" "}{image&&<img src={image} alt="" width={22} height={22} style={{verticalAlign:"middle",objectFit:"contain"}}/>} <strong>{amount} {resource}</strong>.</p>
+      <ReportTime at={new Date(report.returnedAt).getTime()}/>
       {shareControls("gathering",report.id)}
     </article>;
   };
