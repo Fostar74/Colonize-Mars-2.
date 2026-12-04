@@ -44,7 +44,7 @@ test("opening a leaf clears only that category and keeps all pages",async()=>{
     expect(screen.queryByRole("checkbox",{name:"Unread only"})).toBeNull();
     fireEvent.click(screen.getByRole("button",{name:/Economy/}));
     await waitFor(()=>expect(categories).toEqual(["scout","gathering"]));
-    expect(screen.getByRole("heading",{name:/Mine #42/})).toBeTruthy();
+    expect(screen.getByText("1 gold").closest("p").textContent).toBe("Your workers returned to your base and brought 1 gold.");
     fireEvent.click(screen.getByRole("button",{name:/^Trade/}));
     await waitFor(()=>expect(categories).toEqual(["scout","gathering","trade"]));
     expect(screen.getByRole("heading",{name:/Trade report/})).toBeTruthy();
@@ -63,7 +63,7 @@ test.each([
   const fetchBefore=global.fetch;
   global.fetch=jest.fn(async()=>({ok:true,json:async()=>({
     playerScoutMissions:reports,
-    gatheringReports:[{id:1,mineId:42,returnedAt:10,resource:"gold",amount:1}],
+    gatheringReports:[{id:1,mineId:42,returnedAt:10,resource:"Iron",amount:5000,source:"alliance",reason:"cargo_full",x:12,y:34,units:{"Mech Walker":9}}],
   })}));
   try{
     render(<MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><LanguageProvider><ReportsPanel initialTab="espionage"/></LanguageProvider></MemoryRouter>);
@@ -77,12 +77,17 @@ test.each([
     expect(headings()[0]).toContain("Scout fixture 2");
     expect(within(nav).getByRole("button",{name:next}).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button",{name:economy}));
-    expect(headings()).toHaveLength(1);
-    expect(headings()[0]).toContain("#42");
+    const amount=(5000).toLocaleString(language==="bg"?"bg-BG":"en-US");
+    const card=screen.getByText(language==="bg"?amount+" желязо":amount+" iron").closest("article");
+    expect(card.querySelector("p").textContent).toBe((language==="bg"?
+      "Вашите работници се завърнаха във вашата база и донесоха ":"Your workers returned to your base and brought ")+amount+(language==="bg"?" желязо.":" iron."));
+    expect(card.querySelector("img")).toBeTruthy();
+    expect(card.querySelector("time").textContent).toBe("1970-01-01 00:00:00 UTC");
+    expect(card.textContent).not.toMatch(/#42|12:34|Mech Walker|cargo_full/);
     expect(screen.queryByRole("navigation",{name:pages})).toBeNull();
     fireEvent.click(screen.getByRole("button",{name:/Espionage|Шпионажи/}));
     expect(headings()).toHaveLength(5);
-    expect(screen.getByText("1 / 2")).toBeTruthy();
+    expect(screen.getByRole("button",{name:"1"}).getAttribute("aria-current")).toBe("page");
     expect(global.fetch.mock.calls[0][0]).toMatch(/\?history=1$/);
   }finally{
     global.fetch=fetchBefore;
