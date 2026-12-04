@@ -9,6 +9,7 @@ import "./HiddenFortress.css";
 const art = (process.env.PUBLIC_URL || "") + "/";
 const unitArt = unit => art+"unit-art/"+unit.toLowerCase().replaceAll(" ","-")+".webp";
 const errors = {
+  draft:["Choose four different troop types and one offered opponent.","Избери четири различни вида войници и един от предложените противници."],
   locked:["Cyber Knight level 10 is required.","Изисква се ниво 10 на Cyber Knight."],
   limit:["All daily attempts have been used.","Всички дневни опити са използвани."],
   complete:["All obstacles are cleared.","Всички препятствия са преодолени."],
@@ -18,6 +19,8 @@ const errors = {
   missing:["This report is unavailable.","Този доклад е недостъпен."],
   network:["The Fortress is unavailable. Try again.","Крепостта е недостъпна. Опитай отново."],
 };
+
+const commanderName=(id,t)=>id===10?t("Emperor","Император"):t("Commander","Командир")+" "+id;
 
 function Army({army,label}) {
   return <ul className="fortress-army">{Object.entries(army).map(([unit,count])=><li key={unit}>
@@ -38,7 +41,7 @@ function BattleReport({report,t,label,locale}) {
   return <section className="fortress-card">
     <h2>{t("Battle report","Боен доклад")} · {obstacle.number} · {result.victory?t("Victory","Победа"):t("Defeat","Поражение")}</h2>
     <p><time dateTime={new Date(report.at).toISOString()}>{new Date(report.at).toLocaleString(locale,{timeZone:"UTC"})} UTC</time>
-      {" · Cyber Knight "}{t("level","ниво")} {snapshot.knightLevel}</p>
+      {" · Cyber Knight "}{t("level","ниво")} {snapshot.knightLevel}{obstacle.opponentId&&<> · {commanderName(obstacle.opponentId,t)}</>}</p>
     {result.expired&&<p>{t(...errors.expired)}</p>}
     <h3>{t("Surviving temporary troops","Оцелели временни войски")}</h3>
     <Army army={result.activeSurvivors} label={label}/>
@@ -81,6 +84,8 @@ function BattleReport({report,t,label,locale}) {
 export default function HiddenFortress() {
   const {t,label,locale}=useLanguage();
   const [status,setStatus]=useState(null);
+  const [units,setUnits]=useState([]);
+  const [opponentId,setOpponentId]=useState("");
   const [report,setReport]=useState(null);
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
@@ -103,6 +108,7 @@ export default function HiddenFortress() {
       const snapshot=data.status||data;
       setOffset(snapshot.serverTime-Date.now());
       setStatus(snapshot);
+      setOpponentId(selected=>snapshot.offers?.some(offer=>offer.id===selected)?selected:"");
     }
     if(!response.ok) throw new Error(data.error||"network");
     return data;
@@ -121,19 +127,21 @@ export default function HiddenFortress() {
   },[expired,request]);
 
   async function fight() {
-    if(busy||!status?.unlocked||!status.nextObstacle||!status.attemptsRemaining||expired)return;
+    if(busy||!status?.unlocked||!status.nextObstacle||!status.attemptsRemaining||expired||units.length!==4||!opponentId)return;
     setBusy(true);
     setNotice("");
     try{
       const candidate={requestId:crypto.randomUUID(),week:status.week,day:status.day,
-        obstacle:status.nextObstacle.number,attempt:status.maxAttempts-status.attemptsRemaining+1};
+        obstacle:status.nextObstacle.number,attempt:status.maxAttempts-status.attemptsRemaining+1,units,opponentId};
       const pending=JSON.parse(sessionStorage.getItem(pendingKey)||"null");
       const body=pending?.week===candidate.week&&pending?.day===candidate.day&&
-        pending?.obstacle===candidate.obstacle&&pending?.attempt===candidate.attempt?pending:candidate;
+        pending?.obstacle===candidate.obstacle&&pending?.attempt===candidate.attempt&&pending?.opponentId===opponentId&&
+        JSON.stringify(pending.units)===JSON.stringify(units)?pending:candidate;
       sessionStorage.setItem(pendingKey,JSON.stringify(body));
       const result=await request("/attempt",body);
       sessionStorage.removeItem(pendingKey);
       setReport(result.attempt);
+      setUnits([]);
     }catch(error){
       if(errors[error.message]&&error.message!=="network")sessionStorage.removeItem(pendingKey);
       setNotice(errors[error.message]?error.message:"network");
@@ -198,9 +206,25 @@ export default function HiddenFortress() {
           {battle?null:!status.unlocked?<p>{t(...errors.locked)} ({status.knightLevel}/{status.requiredLevel})</p>:status.nextObstacle?<>
             <h3>{t("Next obstacle","Следващо препятствие")} {status.nextObstacle.number}
               {status.nextObstacle.boss&&" · "+t("Boss","Бос")}</h3>
-            <Army army={status.temporaryArmy} label={label}/>
-            <p>{t("The temporary army returns at full strength for every attempt.","Временната армия е в пълен състав при всеки опит.")}</p>
-            <button className="fortress-primary" onClick={fight} disabled={busy||expired||status.attemptsRemaining===0}>
+            <fieldset className="fortress-draft" disabled={busy||expired}>
+              <legend>{t("Choose four troop types","Избери четири вида войници")} · {units.length}/4</legend>
+              <div className="fortress-formation">
+                {(status.troopTypes||[]).map(unit=><button key={unit} type="button" className="fortress-unit"
+                  aria-pressed={units.includes(unit)} disabled={units.length===4&&!units.includes(unit)}
+                  onClick={()=>setUnits(selected=>selected.includes(unit)?selected.filter(item=>item!==unit):[...selected,unit])}>
+                  <img className="fortress-troop" src={unitArt(unit)} alt="" width="42" height="42"/>
+                  <span>{label(unit)}</span>
+                </button>)}
+              </div>
+            </fieldset>
+            <fieldset className="fortress-draft" disabled={busy||expired}>
+              <legend>{t("Choose an opponent","Избери противник")}</legend>
+              {(status.offers||[]).map(offer=><label key={offer.id} className="fortress-offer">
+                <input type="radio" name="fortress-opponent" checked={offer.id===opponentId} onChange={()=>setOpponentId(offer.id)}/>
+                {commanderName(offer.commanderId,t)} · {t("Hidden army","Скрита армия")}
+              </label>)}
+            </fieldset>
+            <button className="fortress-primary" onClick={fight} disabled={busy||expired||status.attemptsRemaining===0||units.length!==4||!opponentId}>
               {busy?t("Resolving battle…","Битката се изчислява…"):t("Fight obstacle","Започни битката")}
             </button>
           </>:<p>{t(...errors.complete)}</p>}

@@ -1,18 +1,18 @@
 const { applyCombatProfile, troopAttack, evadePercent, playerTypes, maxRevivePercent } = require("./combatEngine");
 const { applyDesertion } = require("./neuralCommand");
 const {forgeSlotPercent}=require("../src/shared/cyberKnightEquipment");
-const { categories } = require("../src/shared/unitEconomy");
+const { categories, specialUnitCombatBonuses } = require("../src/shared/unitEconomy");
 const { temporaryArmy } = require("../src/shared/hiddenFortress");
 
 const alive = group => group.count > 0;
 const anyAlive = groups => groups.some(alive);
 const health = group => Math.max(0,group.count * group.hp - group.wounds);
 // In the Fortress, heavy systems are valid siege targets for the wall-only unit.
-const attackAgainst = (group,target) => group.unit==="Demolition Bot"&&target.category==="artillery"
+const attackAgainst = (state,group,target) => state.rulesVersion!==3&&group.unit==="Demolition Bot"&&target.category==="artillery"
   ? group.wallAttack : troopAttack(group,target);
 
 function targetsFor(state,side,group) {
-  return state.sides[1-side].filter(target=>alive(target)&&group.range>=group.row+target.row-1&&attackAgainst(group,target)>0);
+  return state.sides[1-side].filter(target=>alive(target)&&group.range>=group.row+target.row-1&&attackAgainst(state,group,target)>0);
 }
 
 function choices(state,side) {
@@ -34,17 +34,23 @@ function beginRound(state) {
   }
 }
 
-function createBattle(obstacle,bonuses,seed,{equipped={},legacy=false}={}) {
+function createBattle(obstacle,bonuses,seed,{equipped={},legacy=false,draftArmy}={}) {
   const bySide=[bonuses,{...obstacle.combatModifiers,unitUpgrades:obstacle.unitUpgrades}];
-  const roster=Object.entries(obstacle.army).filter(([unit])=>!legacy||categories.Ground.includes(unit));
-  const sides=bySide.map((owner,side)=>roster.map(([unit,count])=>{
-    return applyCombatProfile({
-      ...playerTypes[unit],unit,count:legacy&&!side?temporaryArmy[unit]:count,
-      original:legacy&&!side?temporaryArmy[unit]:count,row:1,wounds:0,reviveCarry:0,
-    },owner.unitUpgrades?.[unit],owner,bySide[1-side].enemyDebuffs,undefined,{attack:0,health:0});
-  }));
+  const sides=bySide.map((owner,side)=>{
+    const army=!side&&draftArmy?draftArmy:obstacle.army;
+    // Preserve the AI General's canonical attack effect while keeping same-type max HP equal.
+    const special={attack:draftArmy?specialUnitCombatBonuses(army).attack:0,health:0};
+    return Object.entries(army).filter(([unit])=>!legacy||categories.Ground.includes(unit)).map(([unit,count])=>
+      applyCombatProfile({
+        ...playerTypes[unit],unit,count:legacy&&!side?temporaryArmy[unit]:count,
+        original:legacy&&!side?temporaryArmy[unit]:count,row:1,wounds:0,reviveCarry:0,
+      },owner.unitUpgrades?.[unit],owner,bySide[1-side].enemyDebuffs,undefined,special));
+  });
   const state={sides,bonuses:bySide,seed,round:0,version:0,report:[],outcome:null};
-  if(!legacy){
+  if(draftArmy){
+    state.rulesVersion=3;
+    state.healsUsed=[false,false];
+  }else if(!legacy){
     state.rulesVersion=2;
     state.phase="attack";
     state.pendingOpeningDesertion=true;
@@ -66,7 +72,7 @@ function impact(state,side,attacker,target) {
     return state.seed/4294967296;
   };
   const evadedPercent=evadePercent(state.bonuses[1-side],random);
-  const damage=Math.min(health(target),attacker.count*attackAgainst(attacker,target)*(1-evadedPercent/100));
+  const damage=Math.min(health(target),attacker.count*attackAgainst(state,attacker,target)*(1-evadedPercent/100));
   const remaining=Math.max(0,health(target)-damage);
   const count=Math.max(0,Math.ceil(remaining/target.hp-1e-9));
   const kills=target.count-count;
@@ -82,7 +88,7 @@ function aiChoice(state,side) {
   for(const group of state.sides[side]){
     if(!alive(group)||group.spent)continue;
     for(const target of targetsFor(state,side,group)){
-      const damage=group.count*attackAgainst(group,target);
+      const damage=group.count*attackAgainst(state,group,target);
       const kills=Math.min(target.count,Math.floor((target.wounds+damage)/target.hp));
       // Prefer silencing an unused stack, then eliminating the most troops.
       const score=((kills===target.count&&!target.spent)?1000000:0)+kills*1000+Math.min(health(target),damage);
@@ -135,8 +141,8 @@ function applyRegeneration(state,side,group) {
 }
 
 function closeRound(state) {
-  if(state.rulesVersion!==2)recover(state);
-  else {
+  if(state.rulesVersion===1||!state.rulesVersion)recover(state);
+  else if(state.rulesVersion===2){
     if(recoveryChoices(state,0).length){state.phase="regeneration";return false;}
     const target=weakestRecoveryTarget(state,1);
     if(target)applyRegeneration(state,1,target);
@@ -146,7 +152,33 @@ function closeRound(state) {
   return true;
 }
 
+function fullHeal(state,side,group) {
+  const restoredHp=group.original*group.hp-health(group);
+  const revived=group.original-group.count;
+  group.count=group.original;
+  group.wounds=0;
+  state.healsUsed[side]=true;
+  const event={kind:"regeneration",sourceSide:side,unit:group.unit,restoredHp,revived,count:group.count,hp:Math.ceil(health(group))};
+  state.report.at(-1).events.push(event);
+  return event;
+}
+
+function recordStrike(state,side,attacker,target,autoFriendly) {
+  state.report.at(-1).events.push(impact(state,side,attacker,target));
+  const defendingSide=1-side;
+  if(state.rulesVersion===3 && (defendingSide===1||autoFriendly) && !state.healsUsed[defendingSide] &&
+      alive(target) && health(target)<target.original*target.hp*.2-1e-9){
+    fullHeal(state,defendingSide,target);
+  }
+}
+
 function regenerate(state,unit) {
+  if(state.rulesVersion===3){
+    const group=state.sides[0].find(candidate=>candidate.unit===unit);
+    if(state.outcome||state.healsUsed[0]||!group||!alive(group)||health(group)>=group.original*group.hp)return null;
+    state.version++;
+    return [fullHeal(state,0,group)];
+  }
   if(state.outcome||state.phase!=="regeneration")return null;
   const group=recoveryChoices(state,0).find(candidate=>candidate.unit===unit);
   if(!group)return null;
@@ -175,18 +207,18 @@ function terminal(state) {
   return Boolean(state.outcome);
 }
 
-function advanceRoundIfNeeded(state) {
+function advanceRoundIfNeeded(state,autoFriendly=false) {
   while(!terminal(state)&&!choices(state,0).length){
     const enemy=aiChoice(state,1);
     if(enemy){
-      state.report.at(-1).events.push(impact(state,1,enemy.attacker,enemy.target));
+      recordStrike(state,1,enemy.attacker,enemy.target,autoFriendly);
       continue;
     }
     if(!closeRound(state))break;
   }
 }
 
-function strike(state,unit,target){
+function strike(state,unit,target,autoFriendly=false){
   if(state.outcome||state.phase==="regeneration")return null;
   const pick=choices(state,0).find(entry=>entry.attacker===unit);
   if(!pick?.targets.includes(target))return null;
@@ -198,11 +230,11 @@ function strike(state,unit,target){
     applyDesertion(state.sides,side=>state.bonuses[side],round.events);
     state.pendingOpeningDesertion=false;
   }
-  if(!terminal(state)&&alive(from)&&alive(to))round.events.push(impact(state,0,from,to));
+  if(!terminal(state)&&alive(from)&&alive(to))recordStrike(state,0,from,to,autoFriendly);
   if(!terminal(state)){
     const enemy=aiChoice(state,1);
-    if(enemy)round.events.push(impact(state,1,enemy.attacker,enemy.target));
-    advanceRoundIfNeeded(state);
+    if(enemy)recordStrike(state,1,enemy.attacker,enemy.target,autoFriendly);
+    advanceRoundIfNeeded(state,autoFriendly);
   }
   state.version++;
   return eventsSince(state,round,before);
@@ -211,13 +243,16 @@ function strike(state,unit,target){
 function autoStrike(state) {
   if(state.phase==="regeneration")return regenerate(state,weakestRecoveryTarget(state,0)?.unit);
   const pick=aiChoice(state,0);
-  return pick?strike(state,pick.attacker.unit,pick.target.unit):null;
+  return pick?strike(state,pick.attacker.unit,pick.target.unit,true):null;
 }
 
 function publicBattle(id,state,obstacle) {
   return {id,obstacle,round:state.round,version:state.version,outcome:state.outcome,
     rulesVersion:state.rulesVersion||1,phase:state.phase||"attack",regeneration:state.regeneration,
     regenerationTargets:!state.outcome&&state.phase==="regeneration"?recoveryChoices(state,0).map(group=>group.unit):[],
+    healsUsed:state.healsUsed,
+    fullHealTargets:state.rulesVersion===3&&!state.outcome&&!state.healsUsed[0]?state.sides[0]
+      .filter(group=>alive(group)&&health(group)<group.original*group.hp).map(group=>group.unit):[],
     eligible:state.outcome||state.phase==="regeneration"?[]:choices(state,0),
     sides:state.sides.map(groups=>groups.map(group=>({
       unit:group.unit,count:group.count,hp:Math.ceil(health(group)),
