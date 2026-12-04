@@ -17,14 +17,15 @@ import ReportsPanel from "./ReportsPanel";
 import usePlayerNotifications from "../utils/usePlayerNotifications";
 import {gatheringReportNoticeText,isGatheringReportNotice} from "../shared/gatheringReports";
 import {touchesTile} from "../shared/mapSpacing";
-import {castleMarkerSize,nearestMapMarker} from "../shared/mapHitTargets";
+import {castleMarkerSize} from "../shared/mapHitTargets";
+import planetMap from "../shared/planetMap";
 import {playerLevelFromXp,hasPvpLevelGap} from "../shared/playerTargeting";
 import AllianceMineProgress from "./AllianceMineProgress";
 import { useLanguage } from "../language";
 
 // Colonize Mars Map.jsx with full formatting, mines, and alien bases
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import hqIconFile from "../images/hq-icon.png";
 import goldMineImg from "../images/mine-gold.png";
@@ -48,6 +49,7 @@ import formations from "../shared/formations";
 import alienBases from "../shared/alienBases";
 import spaceStations from "../shared/spaceStations";
 import earthMapBackground from "../images/3C5B6E22-97A8-422D-B54F-96E836796ABC.png";
+const { planets, clampZoom, project, unproject, markerPoint, cameraOffset, visible, nearestMarker, routeGeometry, paintTerrain } = planetMap;
 const {units, defaultFormation, normalizeFormation}=formations;
 const allianceMineArtDirectory=(process.env.PUBLIC_URL||"").replace(/\/$/,"")+"/alliance-mines/";
 const allianceMineArtKey=mine=>mine.resource+"-"+(mine.status==="construction"?"construction":"completed");
@@ -91,15 +93,23 @@ function Map() {
   const reportNotice=notifications.find(item=>item.kind==="espionage_report")||notifications.find(isGatheringReportNotice);
   const isEconomicNotice=isGatheringReportNotice(reportNotice);
   const canvasRef = useRef(null);
+  const labelRef = useRef(null);
+  const marsRef = useRef(null);
+  const pointers = useRef(new window.Map());
   const dragRef = useRef(null);
+  const [marsOpen, setMarsOpen] = useState(false);
+  const [focusedRouteId, setFocusedRouteId] = useState(null);
+  const [grid, setGrid] = useState(true);
+  const [quality, setQuality] = useState("High");
   const suppressClickRef = useRef(false);
-  const [zoom,setZoom] = useState(.39);
+  const [zoom,setZoom] = useState(() => clampZoom(Number(localStorage.getItem("planet-map-zoom")) || .39));
+  useEffect(() => { localStorage.setItem("planet-map-zoom", String(zoom)); }, [zoom]);
   const [terrainImage,setTerrainImage]=useState(null);
   const [allianceBaseIcons,setAllianceBaseIcons]=useState([]);
   const [earthDetailTexture]=useState(createEarthDetailTexture);
   useEffect(()=>{const img=new Image();img.onload=()=>setTerrainImage(img);img.src=earthMapBackground;},[]);
   const tileSize = 60 * zoom;
-  const mapSize = 100;
+  const mapSize = planets.earth.size;
 
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [selectedTarget, setSelectedTarget] = useState(null);
@@ -177,7 +187,7 @@ function Map() {
   const [viewCenter, setViewCenter] = useState({x:50,y:50});
   const [viewport, setViewport] = useState({width:1200,height:800});
   useEffect(()=>{
-    const resize=()=>setViewport({width:Math.max(320,window.innerWidth),height:Math.max(320,window.innerHeight)});
+    const resize=()=>setViewport({width:window.innerWidth,height:window.innerHeight});
     resize();window.addEventListener("resize",resize);return()=>window.removeEventListener("resize",resize);
   },[]);
   useEffect(() => {
@@ -290,7 +300,7 @@ function Map() {
     });
     return ()=>{active=false;images.forEach(img=>{img.onload=null;});};
   },[]);
-  const [mapMenuOpen, setMapMenuOpen] = useState(true);
+  const [mapMenuOpen, setMapMenuOpen] = useState(() => window.innerWidth >= 600);
   const [alienSearchLevel, setAlienSearchLevel] = useState("");
   const [playerSearch,setPlayerSearch]=useState("");
   const [inactiveOnly,setInactiveOnly]=useState(false);
@@ -441,41 +451,34 @@ function Map() {
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
 
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    // Earth is a fixed, full-viewport decorative backdrop. Zoom and pan affect
-    // world-space gameplay markers, never the image itself.
-    if(terrainImage){
-      ctx.imageSmoothingEnabled=true;
-      ctx.imageSmoothingQuality="high";
-      const scale=Math.max(canvas.width/terrainImage.width,canvas.height/terrainImage.height);
-      const width=terrainImage.width*scale,height=terrainImage.height*scale;
-      ctx.drawImage(terrainImage,(canvas.width-width)/2,(canvas.height-height)/2,width,height);
-    }else{
-      ctx.fillStyle="#173447";
-      ctx.fillRect(0,0,canvas.width,canvas.height);
-    }
-    // Subtle coordinate lattice, visible mainly when zoomed in.
-    if(tileSize>=16){
-      ctx.strokeStyle="rgba(238,177,126,.14)";ctx.lineWidth=.7;
-      for(let n=0;n<=100;n++){
-        const x=offset.x+n*tileSize,y=offset.y+n*tileSize;
-        if(x>=0&&x<=canvas.width){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,canvas.height);ctx.stroke();}
-        if(y>=0&&y<=canvas.height){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(canvas.width,y);ctx.stroke();}
+    const labels = labelRef.current.getContext("2d");
+    labels.clearRect(0, 0, canvas.width, canvas.height);
+    paintTerrain(ctx, { planet: planets.earth, width: canvas.width, height: canvas.height,
+      scale: tileSize, offset, image: terrainImage, texture: earthDetailTexture, grid, quality });
+    const objects = [];
+    const label = (value, x, y, color = "#fff", font = "bold 14px Arial") => {
+      labels.font = font;
+      labels.textAlign = "center";
+      labels.lineWidth = 3;
+      labels.strokeStyle = "#101923";
+      labels.fillStyle = color;
+      labels.strokeText(value, x, y);
+      labels.fillText(value, x, y);
+    };
+    const add = (item, draw) => {
+      const point = markerPoint(item, tileSize, offset);
+      if (visible(point, canvas.width, canvas.height, Math.max(185, tileSize * 3))) {
+        objects.push({ depth: point.y, draw: () => draw(point.x, point.y) });
       }
-    }
+    };
 
-    [...mineData,...allianceMines].forEach((mine) => {
-      const px = (mine.x-1) * tileSize + offset.x;
-      const py = (mine.y-1) * tileSize + offset.y;
+    [...mineData,...allianceMines].forEach(mine => add(mine, (sx, sy) => {
       const artwork = mine.status && allianceMineArt[allianceMineArtKey(mine)];
       const icon = artwork || mineIcons[mine.resource];
       const markerSize = Math.max(78, tileSize * 1.85);
       const artScale=artwork?markerSize*1.75/Math.max(icon.naturalWidth,icon.naturalHeight):1;
       const height=artwork?icon.naturalHeight*artScale:markerSize;
       const width=artwork?icon.naturalWidth*artScale:markerSize;
-      const sx = px + tileSize / 2;
-      const sy = py + tileSize / 2;
       if (
         icon && icon.complete && icon.naturalWidth > 0 &&
         sx + width / 2 >= 0 &&
@@ -487,14 +490,18 @@ function Map() {
         if (mine.status) {
           ctx.strokeStyle = mine.ally ? "#77efcd" : "#c6a4fa";
           ctx.lineWidth = 2;
-          ctx.strokeRect(sx-tileSize/2,sy-tileSize/2,tileSize,tileSize);
+          ctx.beginPath();
+          ctx.moveTo(sx - tileSize / 2, sy);
+          ctx.lineTo(sx, sy - tileSize / 4);
+          ctx.lineTo(sx + tileSize / 2, sy);
+          ctx.lineTo(sx, sy + tileSize / 4);
+          ctx.closePath();
+          ctx.stroke();
         }
       }
-    });
+    }));
 
-    orangeEmpireBases.forEach(base => {
-      const sx = (base.x - 0.5) * tileSize + offset.x;
-      const sy = (base.y - 0.5) * tileSize + offset.y;
+    orangeEmpireBases.forEach(base => add(base, (sx, sy) => {
       const radius = Math.max(8, tileSize * 0.42);
       const icon=empireIcons[base.emperor?"emperor":"commander"];
       const size=Math.max(104,tileSize*2.5)*(base.emperor?1.25:1);
@@ -505,8 +512,8 @@ function Map() {
         ctx.drawImage(icon,sx-size/2,sy-height/2,size,height);
         ctx.font="bold 16px Arial";ctx.textAlign="center";ctx.lineWidth=4;
         ctx.strokeStyle="rgba(0,0,0,.9)";ctx.fillStyle="#ffb260";
-        const label=(base.emperor?t("Emperor","Император"):t("Commander","Командир")+" "+base.id)+" · Lv"+base.level;
-        ctx.strokeText(label,sx,sy-height/2-5);ctx.fillText(label,sx,sy-height/2-5);
+        const title=(base.emperor?t("Emperor","Император"):t("Commander","Командир")+" "+base.id)+" · Lv"+base.level;
+        label(title, sx, sy - height / 2 - 5, "#ffb260");
         ctx.restore();return;
       }
       if (sx + radius < 0 || sy + radius < 0 || sx - radius > canvas.width || sy - radius > canvas.height) return;
@@ -524,17 +531,13 @@ function Map() {
       ctx.textBaseline = "middle";
       ctx.fillText(String(base.level), sx, sy);
       ctx.restore();
-    });
+    }));
 
-    alienBases.forEach((base) => {
-      const px = (base.x-1) * tileSize + offset.x;
-      const py = (base.y-1) * tileSize + offset.y;
+    alienBases.forEach(base => add(base, (sx, sy) => {
 
       // Keep alien fortresses legible even at the default 39% map zoom.
       // Only the visual marker grows; its map position stays unchanged.
       const markerSize = Math.max(104, tileSize * 2.5);
-      const sx = px + tileSize / 2;
-      const sy = py + tileSize / 2;
       if (
         sx + markerSize / 2 >= 0 &&
         sy + markerSize / 2 >= 0 &&
@@ -547,16 +550,14 @@ function Map() {
         ctx.textAlign = "center";
         ctx.lineWidth = 4;
         ctx.strokeStyle = "rgba(0,0,0,.9)";
-        ctx.strokeText(`Lv${base.level}`, sx, sy - markerSize / 2 - 5);
+        label(`Lv${base.level}`, sx, sy - markerSize / 2 - 5);
         ctx.fillStyle = "#ffffff";
-        ctx.fillText(`Lv${base.level}`, sx, sy - markerSize / 2 - 5);
+
         ctx.restore();
       }
-    });
+    }));
 
-    (campaign.stations?.stations||spaceStations).forEach(station=>{
-      const sx=(station.x-1)*tileSize+offset.x+tileSize/2;
-      const sy=(station.y-1)*tileSize+offset.y+tileSize/2;
+    (campaign.stations?.stations||spaceStations).forEach(station => add(station, (sx, sy) => {
       const markerSize=Math.max(104,tileSize*2.5);
       if(sx+markerSize/2<0||sy+markerSize/2<0||sx-markerSize/2>canvas.width||sy-markerSize/2>canvas.height)return;
       const unlocked=!station.locked;
@@ -570,21 +571,18 @@ function Map() {
         ctx.lineWidth=2;
         ctx.beginPath();ctx.arc(sx,sy,markerSize*.38,0,Math.PI*2);ctx.fill();ctx.stroke();
       }
-      const label=station.allianceName || "СЪЮЗНИЧЕСКА БАЗА "+station.id;
+      const title=station.allianceName || t("ALLIANCE BASE", "СЪЮЗНИЧЕСКА БАЗА") + " " + station.id;
       ctx.font="bold 13px Arial";
       ctx.textAlign="center";
       ctx.lineWidth=3;
       ctx.strokeStyle="rgba(0,0,0,.85)";
       ctx.fillStyle="#ffffff";
-      ctx.strokeText(label,sx,sy+markerSize*.6);
-      ctx.fillText(label,sx,sy+markerSize*.6);
+      label(title, sx, sy + markerSize * .6);
       ctx.restore();
-    });
+    }));
 
-    castles.forEach((c) => {
+    castles.forEach(c => add(c, (sx, sy) => {
       // Preserve world coordinates while drawing a larger screen-space marker.
-      const sx = (c.x-.5)*tileSize + offset.x;
-      const sy = (c.y-.5)*tileSize + offset.y;
       const markerSize = castleMarkerSize(tileSize);
       if(sx+markerSize/2<0||sy+markerSize/2<0||sx-markerSize/2>canvas.width||sy-markerSize/2>canvas.height)return;
       const isOwn=c.username===sessionStorage.getItem("username");
@@ -618,26 +616,22 @@ function Map() {
       ctx.font=isOwn||c.staffTest?"bold 15px Arial":"14px Arial";
       ctx.textAlign="center";
       ctx.lineWidth=3;ctx.strokeStyle="rgba(0,0,0,.9)";
-      const name=`${isOwn?"★ ":""}${c.username} (${c.x}:${c.y})${abandoned?" · Необитаема":""}`;
-      ctx.strokeText(name,sx,sy+markerSize*.8);
-      ctx.fillStyle=c.staffTest?"#ff7770":isOwn?"#aaffdb":"white";
-      ctx.fillText(name,sx,sy+markerSize*.8);
+      const name=`${isOwn?"★ ":""}${c.username} (${c.x}:${c.y})${abandoned?` · ${t("Abandoned","Необитаема")}`:""}`;
+      label(name, sx, sy + markerSize * .8, c.staffTest ? "#ff7770" : isOwn ? "#aaffdb" : "white", ctx.font);
       ctx.restore();
-    });
+    }));
     const event=campaign.mothershipEvent;
-    if(event?.active){
-      const sx=(event.coordinates.x-1)*tileSize+offset.x+tileSize/2;
-      const sy=(event.coordinates.y-1)*tileSize+offset.y+tileSize/2;
+    if(event?.active) add(event.coordinates, (sx, sy) => {
       ctx.save();ctx.beginPath();ctx.arc(sx,sy,tileSize*2.55,0,Math.PI*2);
       ctx.fillStyle="rgba(220,66,44,.35)";ctx.fill();ctx.strokeStyle="#ff6347";ctx.lineWidth=3;ctx.stroke();
       if(alienIcon)ctx.drawImage(alienIcon,sx-tileSize*1.74,sy-tileSize*1.74,tileSize*3.48,tileSize*3.48);
       ctx.fillStyle="#fff2c9";ctx.font="bold 13px Arial";ctx.textAlign="center";
-      ctx.fillText(t("ALIEN COMMAND SHIP","КОМАНДНИЯТ КОРАБ НА ИЗВЪНЗЕМНИТЕ"),sx,sy+tileSize*1.05);ctx.restore();
-    }
-  }, [offset, castles, orangeEmpireBases, empireIcons, hqIcon, mineIcons, allianceMineArt, alienIcon, allianceBaseIcons, terrainImage, earthDetailTexture, zoom, campaign, mineData, allianceMines, t]);
+      label(t("ALIEN COMMAND SHIP","КОМАНДНИЯТ КОРАБ НА ИЗВЪНЗЕМНИТЕ"), sx, sy + tileSize * 1.05, "#fff2c9");
+      ctx.restore();
+    });
+    objects.sort((a, b) => a.depth - b.depth).forEach(object => object.draw());
+  }, [grid, quality, viewport.width, viewport.height, tileSize, offset, castles, orangeEmpireBases, empireIcons, hqIcon, mineIcons, allianceMineArt, alienIcon, allianceBaseIcons, terrainImage, earthDetailTexture, campaign, mineData, allianceMines, t]);
 
-  // All markers and the grid share one fixed world coordinate system.
-  // The map is not draggable; only zoom and explicit coordinate navigation change the view.
   const centerMapOn = (x, y) => setViewCenter({x,y});
   const goToMyBase = () => {
     const username=sessionStorage.getItem("username");
@@ -649,26 +643,81 @@ function Map() {
     } catch {}
   };
   useEffect(() => {
-    setOffset({x:viewport.width/2-(viewCenter.x-.5)*tileSize,y:viewport.height/2-(viewCenter.y-.5)*tileSize});
-  }, [viewCenter, zoom, tileSize, viewport.width, viewport.height]);
-  const startDrag=e=>{suppressClickRef.current=false;dragRef.current={x:e.clientX,y:e.clientY,moved:false};e.currentTarget.setPointerCapture(e.pointerId);};
-  const moveDrag=e=>{
-    const d=dragRef.current;if(!d)return;
-    const dx=e.clientX-d.x,dy=e.clientY-d.y;
-    if(Math.abs(dx)+Math.abs(dy)>2){d.moved=true;setOffset(o=>({x:o.x+dx,y:o.y+dy}));}
-    d.x=e.clientX;d.y=e.clientY;
+    setOffset(cameraOffset({ x: viewCenter.x - .5, y: viewCenter.y - .5 },
+      { x: viewport.width / 2, y: viewport.height / 2 }, 60 * zoom));
+    // Explicit navigation and resize center the map. Zoom anchors itself independently.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewCenter, viewport.width, viewport.height]);
+
+  const camera = useRef({ zoom, offset });
+  camera.current = { zoom, offset };
+  const changeZoom = useCallback((next, anchor, target = anchor) => {
+    const previous = camera.current;
+    const updatedZoom = clampZoom(next);
+    const world = unproject(anchor, 60 * previous.zoom, previous.offset);
+    const updatedOffset = cameraOffset(world, target, 60 * updatedZoom);
+    camera.current = { zoom: updatedZoom, offset: updatedOffset };
+    setZoom(updatedZoom);
+    setOffset(updatedOffset);
+  }, []);
+  const canvasPoint = event => {
+    const rect = canvasRef.current.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
-  const endDrag=()=>{if(dragRef.current?.moved)suppressClickRef.current=true;dragRef.current=null;};
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const wheel = event => {
+      event.preventDefault();
+      changeZoom(camera.current.zoom * Math.exp(-event.deltaY * .002), canvasPoint(event));
+    };
+    canvas.addEventListener("wheel", wheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", wheel);
+  }, [changeZoom]);
+  const startDrag = event => {
+    if (event.button !== 0 || pointers.current.size >= 2) return;
+    if (!pointers.current.size) {
+      suppressClickRef.current = false;
+      dragRef.current = { moved: false };
+    } else dragRef.current.moved = true;
+    const point = canvasPoint(event);
+    pointers.current.set(event.pointerId, { ...point, start: point });
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveDrag = event => {
+    const previous = pointers.current.get(event.pointerId);
+    if (!previous) return;
+    const next = canvasPoint(event);
+    if (pointers.current.size === 2) {
+      const other = [...pointers.current.entries()].find(([id]) => id !== event.pointerId)[1];
+      const midpoint = point => ({ x: (point.x + other.x) / 2, y: (point.y + other.y) / 2 });
+      const distance = point => Math.hypot(point.x - other.x, point.y - other.y);
+      changeZoom(camera.current.zoom * distance(next) / Math.max(1, distance(previous)), midpoint(previous), midpoint(next));
+    } else {
+      const drag = dragRef.current;
+      if (!drag.moved && Math.hypot(next.x - previous.start.x, next.y - previous.start.y) < 5) return;
+      drag.moved = true;
+      const before = camera.current.offset;
+      const updated = { x: before.x + next.x - previous.x, y: before.y + next.y - previous.y };
+      camera.current = { ...camera.current, offset: updated };
+      setOffset(updated);
+    }
+    pointers.current.set(event.pointerId, { ...next, start: previous.start });
+  };
+  const endDrag = event => {
+    if (!pointers.current.delete(event.pointerId)) return;
+    if (dragRef.current?.moved || event.type === "pointercancel") suppressClickRef.current = true;
+    if (!pointers.current.size) dragRef.current = null;
+  };
 
   const handleMouseMove = e => {
     const canvas=canvasRef.current;
     const rect=canvas.getBoundingClientRect();
     const mouseX=(e.clientX-rect.left)*canvas.width/rect.width;
     const mouseY=(e.clientY-rect.top)*canvas.height/rect.height;
-    const x=Math.floor((mouseX-offset.x)/tileSize)+1;
-    const y=Math.floor((mouseY-offset.y)/tileSize)+1;
-    setCursorCoord(x>=1&&x<=100&&y>=1&&y<=100?{x,y}:null);
-    const hovered=nearestMapMarker(castles,{x:mouseX,y:mouseY},offset,tileSize,castleMarkerSize(tileSize)*.54);
+    const world = unproject({ x: mouseX, y: mouseY }, tileSize, offset);
+    const x = Math.floor(world.x) + 1, y = Math.floor(world.y) + 1;
+    setCursorCoord(x>=1&&x<=mapSize&&y>=1&&y<=mapSize?{x,y}:null);
+    const hovered=nearestMarker(castles,{x:mouseX,y:mouseY},tileSize,offset,castleMarkerSize(tileSize)*.54);
     setHoveredTitle(hovered?`${hovered.username} – ${t("Headquarters","Щаб")} (${hovered.x}:${hovered.y})`:"");
   };
 
@@ -678,9 +727,9 @@ function Map() {
     const rect=canvas.getBoundingClientRect();
     const px=(e.clientX-rect.left)*canvas.width/rect.width;
     const py=(e.clientY-rect.top)*canvas.height/rect.height;
-    const x=Math.floor((px-offset.x)/tileSize);
-    const y=Math.floor((py-offset.y)/tileSize);
-    if(x<0||x>=100||y<0||y>=100){setSelectedTarget(null);setSelectedAlien(null);return;}
+    const world = unproject({ x: px, y: py }, tileSize, offset);
+    const x = Math.floor(world.x), y = Math.floor(world.y);
+    if(x<0||x>=mapSize||y<0||y>=mapSize){setSelectedTarget(null);setSelectedAlien(null);return;}
     const pixel={x:px,y:py};
     const mothership=campaign.mothershipEvent;
     const markers=[
@@ -702,9 +751,10 @@ function Map() {
       let closest=Infinity;
       for(const [type,items,radius] of markers){
         if(!radius)continue;
-        const hit=nearestMapMarker(items,pixel,offset,tileSize,radius);
+        const hit=nearestMarker(items,pixel,tileSize,offset,radius);
         if(!hit)continue;
-        const distance=Math.hypot((Number(hit.x)-.5)*tileSize+offset.x-px,(Number(hit.y)-.5)*tileSize+offset.y-py);
+        const position = markerPoint(hit, tileSize, offset);
+        const distance = Math.hypot(position.x - px, position.y - py);
         if(distance<closest){
           closest=distance;
           selection={...hit,type};
@@ -1027,7 +1077,7 @@ function Map() {
   ].sort((a,b)=>a.arrives_at-b.arrives_at);
   const allianceAttackRoutes=allianceAttacks.filter(attack=>attack.faction==="orange"||
     !(campaign.playerMissions||[]).some(mission=>mission.id===attack.id)).map(attack=>({
-    id:attack.faction+"-incoming-"+attack.id,color:"#ff5252",
+    id:attack.faction+"-incoming-"+attack.id,color:attack.faction==="orange"?"#ff972f":"#ff5252",
     from:{x:attack.origin_x,y:attack.origin_y},to:{x:attack.x,y:attack.y},
     start:attack.launched_at,end:attack.arrives_at,
   }));
@@ -1039,10 +1089,10 @@ function Map() {
     const recallStart=m.recall_started_at??m.recall_at-duration;
     if(m.recall_at){
       const fraction=Math.max(0,Math.min(1,(recallStart-m.launched_at)/duration));
-      return [{id:"support-"+(m.variant||"stationed")+"-"+m.id,color:"#54b8ff",from:{x:sender.x+(recipient.x-sender.x)*fraction,y:sender.y+(recipient.y-sender.y)*fraction},
+      return [{id:"support-"+(m.variant||"stationed")+"-"+m.id,color:"#4de991",from:{x:sender.x+(recipient.x-sender.x)*fraction,y:sender.y+(recipient.y-sender.y)*fraction},
         to:sender,start:recallStart,end:m.recall_at}];
     }
-    return [{id:"support-"+(m.variant||"stationed")+"-"+m.id,color:"#54b8ff",from:sender,to:recipient,start:m.launched_at,end:m.arrives_at}];
+    return [{id:"support-"+(m.variant||"stationed")+"-"+m.id,color:"#4de991",from:sender,to:recipient,start:m.launched_at,end:m.arrives_at}];
   });
   const scoutRoutes=[...(campaign.scoutMissions||[]),...(campaign.playerScoutMissions||[])].filter(m=>!m.returned_at).map(m=>({
     id:"scout-"+m.id,color:"#f7d34e",from:clock<m.arrives_at?m.origin:m.target,to:clock<m.arrives_at?m.target:m.origin,
@@ -1052,10 +1102,10 @@ function Map() {
     id:"invasion-"+m.id,color:"#ff6b5e",level:m.level,targetName:m.targetName,from:{x:m.originX,y:m.originY},to:{x:m.targetX,y:m.targetY},start:m.launchedAt,end:m.arrivesAt
   }));
   const gatheringRoutes=mapMines.filter(m=>m.claimed_by&&Number(m.arrives_at)>clock).map(m=>({
-    id:"gather-"+m.id,color:"#ffd166",from:{x:m.origin_x,y:m.origin_y},to:{x:m.x,y:m.y},start:m.launched_at,end:m.arrives_at
+    id:"gather-"+m.id,color:"#54b8ff",from:{x:m.origin_x,y:m.origin_y},to:{x:m.x,y:m.y},start:m.launched_at,end:m.arrives_at
   }));
   if(allianceMarch?.arrives_at>clock)gatheringRoutes.push({
-    id:"alliance-mine-"+allianceMarch.id,color:"#77efcd",
+    id:"alliance-mine-"+allianceMarch.id,color:"#54b8ff",
     from:{x:allianceMarch.origin_x,y:allianceMarch.origin_y},to:{x:allianceMarch.x,y:allianceMarch.y},
     start:allianceMarch.launched_at,end:allianceMarch.arrives_at,
   });
@@ -1074,6 +1124,7 @@ function Map() {
       clock: mothershipClock,
     }));
   const routes=[...attackRoutes,...allianceAttackRoutes,...mothershipRoutes,...invasionRoutes,...supportRoutes,...scoutRoutes,...gatheringRoutes].filter(route=>route.end>(route.clock??clock));
+  const focusedRoute = routes.find(route => route.id === focusedRouteId);
   const viewerId=Number(sessionStorage.getItem("userId"));
   const home={...ownBase,username:ownUsername};
   const buildGathering=(mine,type)=>({
@@ -1159,7 +1210,21 @@ function Map() {
             </div>;
           })}
         </section>);
-  const screenPoint=point=>({x:(point.x-.5)*tileSize+offset.x,y:(point.y-.5)*tileSize+offset.y});
+  const screenPoint = point => markerPoint(point, tileSize, offset);
+  const midpoint = { x: viewport.width / 2, y: viewport.height / 2 };
+  const mapOffset = { x: 62, y: 6 };
+  const baseDot = ownBase && markerPoint(ownBase, 1.12, mapOffset);
+  const mapFocus = unproject(midpoint, tileSize, offset);
+  const mapBound = value => Math.min(mapSize, Math.max(0, value));
+  const mapDot = project(mapBound(mapFocus.x), mapBound(mapFocus.y), 1.12, mapOffset);
+  useEffect(() => {
+    if (!marsOpen) return;
+    const canvas = marsRef.current;
+    paintTerrain(canvas.getContext("2d"), {
+      planet: planets.mars, width: canvas.width, height: canvas.height, scale: 3,
+      offset: { x: canvas.width / 2, y: -56 }, grid: false, quality: "High",
+    });
+  }, [marsOpen]);
 
   return (
     <div
@@ -1184,30 +1249,83 @@ function Map() {
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
+          onLostPointerCapture={endDrag}
         onClick={handleMapClick}
         onMouseMove={handleMouseMove}
         title={hoveredTitle}
       />
 
-      {!!routes.length && <svg aria-hidden="true" width="100%" height="100%" viewBox={`0 0 ${viewport.width} ${viewport.height}`}
+      {!!routes.length && <svg width="100%" height="100%" viewBox={`0 0 ${viewport.width} ${viewport.height}`}
         preserveAspectRatio="none" style={{position:"absolute",inset:0,pointerEvents:"none"}}>
-        {routes.map(route=>{
-          const from=screenPoint(route.from),to=screenPoint(route.to);
-          const progress=Math.max(0,Math.min(1,((route.clock??clock)-route.start)/Math.max(1,route.end-route.start)));
-          const x=from.x+(to.x-from.x)*progress,y=from.y+(to.y-from.y)*progress;
-          return <g key={route.id}>
-            {route.id.startsWith("invasion-")&&<title>{t("Alien Base Lv","Извънземна база ниво")} {route.level} → {route.targetName}</title>}
-            <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={route.color} strokeWidth="3" strokeDasharray={route.id.startsWith("scout-")?"7 5":undefined}/>
-            <circle cx={x} cy={y} r="6" fill={route.color} stroke="white" strokeWidth="2"/>
+        {routes.map(route => {
+          if (!route.from || !route.to) return null;
+          const from = screenPoint(route.from), to = screenPoint(route.to);
+          const progress = Math.max(0, Math.min(1, ((route.clock ?? clock) - route.start) / Math.max(1, route.end - route.start)));
+          const { control, point, angle } = routeGeometry(from, to, progress);
+          const xs = [from.x, control.x, to.x], ys = [from.y, control.y, to.y];
+          if (Math.max(...xs) < -24 || Math.min(...xs) > viewport.width + 24 ||
+              Math.max(...ys) < -24 || Math.min(...ys) > viewport.height + 24) return null;
+          const path = `M ${from.x} ${from.y} Q ${control.x} ${control.y} ${to.x} ${to.y}`;
+          const details = t("March details", "Подробности за похода") + " · " + formatDuration(route.end - (route.clock ?? clock));
+          const openDetails = () => {
+            setFocusedRouteId(route.id);
+            setCampaignTab("active");
+            setMarchHistoryOpen(true);
+          };
+          return <g key={route.id} fill="none">
+            <path d={path} stroke={route.color} strokeWidth="7" opacity=".17"/>
+            <path d={path} stroke={route.color} strokeWidth="2" strokeDasharray={route.id.startsWith("scout-") ? "7 5" : "12 4"}/>
+            <g transform={`translate(${point.x} ${point.y}) rotate(${angle})`} role="button" tabIndex={0} aria-label={details}
+              style={{pointerEvents:"auto",cursor:"pointer"}}
+              onClick={openDetails} onKeyDown={event => {
+                if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openDetails(); }
+              }}>
+              <title>{details}</title>
+              <circle r="21" fill="transparent"/>
+              <path d="M-16 0H-7" stroke={route.color} strokeWidth="3" opacity=".65"/>
+              <path d="M11 0 2-6-8-7-5 0-8 7 2 6Z" fill="#142936" stroke={route.color} strokeWidth="2"/>
+              <path d="M-2 0H5" stroke="#e9ffff" strokeWidth="2"/>
+            </g>
           </g>;
         })}
+      </svg>}
+      <canvas ref={labelRef} width={viewport.width} height={viewport.height} aria-hidden="true"
+        style={{position:"absolute",inset:0,width:"100%",height:"100%",pointerEvents:"none"}} />
+
+      <div style={{position:"absolute",right:12,top:12,zIndex:11,display:"flex",gap:5}}>
+        <button type="button" aria-pressed={!marsOpen} onClick={() => setMarsOpen(false)}>{t("EARTH","ЗЕМЯ")} · 100×100</button>
+        <button type="button" aria-pressed={marsOpen} onClick={() => setMarsOpen(true)}>{t("MARS","МАРС")} · {t("Locked","Заключен")}</button>
+      </div>
+      {marsOpen && <section aria-label={t("Locked Mars preview","Предварителен изглед на заключения Марс")}
+        style={{position:"absolute",inset:0,zIndex:10,background:"radial-gradient(ellipse at 50% 45%,#243649,#070c17 70%)",color:"#e9f6ff",
+          display:"grid",placeItems:"center",textAlign:"center",padding:24}}>
+        <div>
+          <canvas ref={marsRef} width="300" height="200" aria-hidden="true"
+            style={{width:"min(58vw,288px,42vh)",aspectRatio:"1",borderRadius:"50%",border:"1px solid #a2e4ff",
+              boxShadow:"0 0 45px #66beea65",background:"#893e30"}}/>
+          <h2>{t("MARS","МАРС")} · {planets.mars.size}×{planets.mars.size}</h2>
+          <p>{t("Build the Space Base to unlock Mars.","Построй Космическата база, за да отключиш Марс.")}</p>
+        </div>
+      </section>}
+      {!marsOpen && <svg aria-label={t("Earth minimap","Миникарта на Земята")} role="img" viewBox="0 0 124 68"
+        style={{position:"absolute",right:14,bottom:76,width:"min(29vw,148px)",zIndex:11,cursor:"crosshair",background:"#101e2cdd",border:"1px solid #85c9dd",borderRadius:6}}
+        onClick={event => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          const target = unproject({ x: (event.clientX - rect.left) * 124 / rect.width, y: (event.clientY - rect.top) * 68 / rect.height },
+            1.12, mapOffset);
+          const tile = value => Math.min(mapSize, Math.floor(mapBound(value)) + 1);
+          centerMapOn(tile(target.x), tile(target.y));
+        }}>
+        <path d="M62 6 118 34 62 62 6 34Z" fill="#466c50" stroke="#96d6da"/>
+        {baseDot && <circle cx={baseDot.x} cy={baseDot.y} r="2.5" fill="#8cffcf"/>}
+        <circle cx={mapDot.x} cy={mapDot.y} r="4" stroke="#c6f5ff" fill="#0c263a"/>
       </svg>}
 
       <div
         style={{
           position: "absolute",
-          top: 20,
-          left: 20,
+          top: 52,
+          left: 12,
           maxWidth: "calc(100% - 40px)",
           boxSizing: "border-box",
           maxHeight: "75%",
@@ -1217,6 +1335,7 @@ function Map() {
           borderRadius: 8,
           color: "white",
           zIndex: 10,
+          display: marsOpen ? "none" : undefined,
         }}
       >
         <div style={{display:"flex",justifyContent:"space-between",gap:8,marginBottom:mapMenuOpen?8:0}}>
@@ -1244,10 +1363,16 @@ function Map() {
         <div>{t("Alien campaign: defeated level","Извънземна кампания: победено ниво")} {campaign.highestDefeated}{t("/20 · Next: level","/20 · Следващо ниво")} {campaign.nextLevel} {t("· Attacks left:","· Оставащи атаки:")} {campaign.remaining??"—"}{t("/20 · Cyber Knight Lv","/20 · Cyber Knight ниво")} {campaign.knightLevel||1}</div>
         <div style={{fontSize:12}}>{t("Instant Alien Base battles · Daily reset: 00:00 UTC","Мигновени битки с извънземните · Нулиране в 00:00 UTC")}</div>
         <div style={{margin:"8px 0",display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
-          <span>{t("Object zoom","Мащаб на обектите")}: {Math.round(zoom*100)}%</span>
-          <button type="button" onClick={()=>setZoom(z=>Math.max(.15,Math.round((z-.15)*100)/100))}>−</button>
-          <button type="button" onClick={()=>setZoom(z=>Math.min(1,Math.round((z+.15)*100)/100))}>+</button>
-          <button type="button" onClick={()=>setZoom(1)}>100%</button>
+          <span>{t("Map zoom","Мащаб на картата")}: {Math.round(zoom*100)}%</span>
+          <button type="button" onClick={() => changeZoom(zoom - .15, midpoint)}>−</button>
+          <button type="button" onClick={() => changeZoom(zoom + .15, midpoint)}>+</button>
+          <button type="button" onClick={() => changeZoom(1, midpoint)}>100%</button>
+          <label><input type="checkbox" checked={grid} onChange={event => setGrid(event.target.checked)}/> {t("Grid","Мрежа")}</label>
+          <label>{t("Graphics","Графика")} <select value={quality} onChange={event => setQuality(event.target.value)}>
+            <option value="Low">{t("Low","Ниска")}</option>
+            <option value="Medium">{t("Medium","Средна")}</option>
+            <option value="High">{t("High","Висока")}</option>
+          </select></label>
         </div>
         {allianceMine?.canPlace&&<button type="button" aria-pressed={selectPlacementTile} onClick={()=>setSelectPlacementTile(active=>!active)}>
           {t("Select exact tile for alliance mine","Избери точен сектор за алиансна мина")}
@@ -1326,7 +1451,7 @@ function Map() {
         </div>
         </div>
       </div>
-      {(selectedTarget || marchDraft) && <div role="dialog" aria-modal="true" aria-labelledby="map-campaign-title" style={{position:"absolute",inset:0,zIndex:1101,background:"rgba(3,8,19,.72)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+      {!marsOpen && (selectedTarget || marchDraft) && <div role="dialog" aria-modal="true" aria-labelledby="map-campaign-title" style={{position:"absolute",inset:0,zIndex:1101,background:"rgba(3,8,19,.72)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
         <div className="campaign-modal-panel" style={{background:"linear-gradient(135deg,#182c40,#0c1424)",border:"1px solid #5d8ca7",boxShadow:"0 16px 60px #000",borderRadius:12,color:"#f0f7ff",width:"min(920px,96vw)",maxHeight:"86vh",overflowY:"auto",padding:22}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12}}>
             <h2 id="map-campaign-title" style={{margin:0,color:"#9cdbff"}}>{marchDraft?localLabel("MARCH CONTROL"):localLabel("TARGET COMMAND")}</h2>
@@ -1532,7 +1657,7 @@ function Map() {
           <button type="button" onClick={()=>setMarchSuccess("")} style={{background:"#26765e",color:"white",padding:"10px 24px"}}>{t("Continue","Продължи")}</button>
         </div>
       </div>}
-      <button type="button" onClick={()=>{setCampaignTab("active");setMarchHistoryOpen(true);}} style={{position:"absolute",right:18,bottom:22,zIndex:12,background:"#142b39",color:"#ccecff",border:"1px solid #64a9c9",padding:"12px 20px",borderRadius:8,cursor:"pointer"}}>{t("🚀 CAMPAIGNS","🚀 КАМПАНИИ")}{allianceAttacks.length>0&&<span className="reports-badge" title={t("Active incoming attacks","Активни входящи нападения")}>{allianceAttacks.length}</span>}</button>
+      <button type="button" onClick={()=>{setFocusedRouteId(null);setCampaignTab("active");setMarchHistoryOpen(true);}} style={{position:"absolute",right:18,bottom:22,zIndex:12,background:"#142b39",color:"#ccecff",border:"1px solid #64a9c9",padding:"12px 20px",borderRadius:8,cursor:"pointer"}}>{t("🚀 CAMPAIGNS","🚀 КАМПАНИИ")}{allianceAttacks.length>0&&<span className="reports-badge" title={t("Active incoming attacks","Активни входящи нападения")}>{allianceAttacks.length}</span>}</button>
       {marchHistoryOpen && <div role="dialog" aria-modal="true" aria-labelledby="campaign-list-title" style={{position:"absolute",inset:0,zIndex:1102,background:"rgba(0,0,0,.76)",display:"grid",placeItems:"center",padding:16}}>
         <div className="campaign-modal-panel" style={{width:"min(1040px,95vw)",maxHeight:"85vh",overflowY:"auto",padding:24,background:"#122334",color:"#edf6ff",border:"1px solid #69a5c2",borderRadius:12}}>
           <div style={{display:"flex",justifyContent:"space-between"}}><h2 id="campaign-list-title" style={{margin:0}}>{t("🚀 CAMPAIGNS","🚀 КАМПАНИИ")}</h2><button onClick={()=>setMarchHistoryOpen(false)}>{t("✕ Close","✕ Затвори")}</button></div>
@@ -1616,6 +1741,10 @@ function Map() {
             {formationMessage&&<p role="status">{localLabel(formationMessage)}</p>}
           </section> : <>
           {campaignTab==="active"&&<>
+            {focusedRoute?.from && focusedRoute?.to && <p style={{borderLeft:`3px solid ${focusedRoute.color}`,paddingLeft:12}}>
+              {t("Selected march","Избран поход")} · {Math.round(focusedRoute.from.x)}:{Math.round(focusedRoute.from.y)} → {focusedRoute.to.x}:{focusedRoute.to.y}
+              {" · "}{t("Time remaining","Оставащо време")} {formatDuration(focusedRoute.end - (focusedRoute.clock ?? clock))}
+            </p>}
             {incomingAttacksPanel}
             <CampaignList entries={activeCampaigns} slots={campaign.reinforcementSlots}
               recalling={campaignRecall} onRecall={recallCampaign} formatDuration={formatDuration}/>
