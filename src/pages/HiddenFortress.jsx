@@ -3,7 +3,7 @@ import {Link} from "react-router-dom";
 import {useLanguage} from "../language";
 import FortressInstructions from "../shared/FortressInstructions";
 import FortressBattlefield from "./FortressBattlefield";
-import {rewardForRank} from "../shared/hiddenFortress";
+import {draftGroupFor,rewardForRank} from "../shared/hiddenFortress";
 import "./HiddenFortress.css";
 
 const art = (process.env.PUBLIC_URL || "") + "/";
@@ -209,12 +209,18 @@ export default function HiddenFortress() {
             <fieldset className="fortress-draft" disabled={busy||expired}>
               <legend>{t("Choose four troop types","Избери четири вида войници")} · {units.length}/4</legend>
               <div className="fortress-formation">
-                {(status.troopTypes||[]).map(unit=><button key={unit} type="button" className="fortress-unit"
+                {(status.troopTypes||[]).map(unit=>{
+                  const group=draftGroupFor(unit);
+                  if(!group?.count)return null;
+                  return <button key={unit} type="button" className="fortress-unit"
                   aria-pressed={units.includes(unit)} disabled={units.length===4&&!units.includes(unit)}
                   onClick={()=>setUnits(selected=>selected.includes(unit)?selected.filter(item=>item!==unit):[...selected,unit])}>
                   <img className="fortress-troop" src={unitArt(unit)} alt="" width="42" height="42"/>
                   <span>{label(unit)}</span>
-                </button>)}
+                  <small>{group.population} {t("pop. per troop","поп. на войник")}</small>
+                  <strong>{group.count} {t("troops","войници")}</strong>
+                </button>;
+                })}
               </div>
             </fieldset>
             <fieldset className="fortress-draft" disabled={busy||expired}>
