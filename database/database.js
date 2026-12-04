@@ -23,7 +23,6 @@ const {xpForKills,awardHuman} = require("./combatXp");
 const playerAvatars = require("./playerAvatars");
 const earthChapter = require("./earthChapter");
 const fortress = require("./hiddenFortress");
-const {temporaryArmy} = require("../src/shared/hiddenFortress");
 const orangeEmpire = require("./orangeEmpire");
 const orangeEmpireCombat = require("./orangeEmpireCombat");
 const orangeEmpireMines = require("./orangeEmpireMines");
@@ -5037,30 +5036,6 @@ Rewards are distributed per participating player, not once per alliance. / На�
         gathering_started_at=NULL,gathering_rate=NULL,gathering_units='{}' WHERE id=? AND claimed_by=?`).run(Math.max(0,Number(mine.amount)-gathered),mine.id,userId);
       return {success:true,returnedUnits,resource:resourceKey,amountCollected:gathered,...this.getMapResources(userId)};
     })();
-  }
-
-  fortressSnapshot(knightLevel, equipped, upgrades, protocols) {
-    const gear = equipmentCombatBonuses(equipped);
-    const unitUpgrades = Object.fromEntries(Object.keys(temporaryArmy)
-      .map(unit => [unit, upgrades[unit] || {attack:1,defense:1}]));
-    return { knightLevel, equipped, bonuses: {
-      ...protocols(gear), unitUpgrades, unitEffects: gear.unitEffects, enemyDebuffs: gear.enemyDebuffs,
-    } };
-  }
-
-  fortressHumanSnapshot(userId,now=Date.now()) {
-    const equipped = this.getUserEquipment(userId)?.equippedItems || {};
-    const row = db.prepare("SELECT unit_upgrades,upgrade_jobs FROM game_runtime WHERE user_id=?").get(userId);
-    const upgrades=JSON.parse(row?.unit_upgrades || "{}");
-    settleDueUnitUpgrades(upgrades,JSON.parse(row?.upgrade_jobs || "[]"),now);
-    return this.fortressSnapshot(this.knightLevelForReport(userId), equipped, upgrades,
-      gear=>this.protocolCombatBonuses(userId,gear));
-  }
-
-  fortressNpcSnapshot(state) {
-    const catalog = new Map(this.talentCatalog().map(({name,values})=>[name,values]));
-    return this.fortressSnapshot(Number(state.knight?.level)||1,state.knight?.equippedItems||{},state.upgrades||{},
-      gear=>combatProtocolBonuses(name=>equippedProtocolValue(catalog.get(name)?.[(state.protocols?.[name]||0)-1]||0,name,gear,{})));
   }
 
   fortressSummary(userId,now=Date.now()) { return fortress.summary(db,this,userId,now); }

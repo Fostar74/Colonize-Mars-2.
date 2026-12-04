@@ -8,7 +8,7 @@ const {spawnSync}=require("node:child_process");
 const SQLite = require("better-sqlite3");
 const tactics = require("../shared/fortressTactics");
 const { categories } = require("../src/shared/unitEconomy");
-const { obstacles,temporaryArmy,periodAt,dayMs } = require("../src/shared/hiddenFortress");
+const { obstacles,temporaryArmy,periodAt } = require("../src/shared/hiddenFortress");
 
 const directory=mkdtempSync(join(tmpdir(),"fortress-269-"));
 process.env.DATABASE_PATH=join(directory,"game.sqlite");
@@ -16,206 +16,146 @@ process.env.ORANGE_EMPIRE_ENABLED="true";
 const Game=require("../database/database");
 const monday=Date.UTC(2026,11,7,0,5);
 
+const chosen=["Explorer Trooper","Pulse Sniper","Mech Walker","Gene Warrior"];
+const armyFor=units=>Object.fromEntries(units.map(unit=>[unit,100]));
+const upgradesFor=army=>Object.fromEntries(Object.keys(army).map(unit=>[unit,{attack:10,defense:10}]));
 function input(status) {
-  return { requestId:randomUUID(),week:status.week,day:status.day,
-    obstacle:status.nextObstacle.number,attempt:status.maxAttempts-status.attemptsRemaining+1 };
+  return {requestId:randomUUID(),week:status.week,day:status.day,obstacle:status.nextObstacle.number,
+    attempt:status.maxAttempts-status.attemptsRemaining+1,units:chosen,opponentId:status.offers[0]?.id};
 }
 
-test("Fortress and Labyrinth gates, alternating rounds, zero real troop deductions, and weekly idempotency",()=>{
-  const game=new Game();
-  const sql=new SQLite(process.env.DATABASE_PATH);
+test("Draft offers remain secret and fixed across restarts until a valid committed start",()=>{
+  const game=new Game(), sql=new SQLite(process.env.DATABASE_PATH);
   try{
     const player=game.createUser("first@sample.test","Fortress Alpha","fixture").userId;
-    const outsider=game.createUser("second@sample.test","Fortress Beta","fixture").userId;
-    const third=game.createUser("third@sample.test","Fortress Gamma","fixture").userId;
-    const setLevel=(id,level)=>sql.prepare(`INSERT INTO alien_rewards(user_id,knight_level) VALUES (?,?)
-      ON CONFLICT(user_id) DO UPDATE SET knight_level=excluded.knight_level`).run(id,level);
-    assert.equal(game.labyrinthBattle(player,"start").error,"Labyrinth is locked.");
-    assert.equal(game.fortressAttempt(player,input(game.fortressStatus(player,monday)),monday).error,"locked");
-    setLevel(player,7);
-    assert.equal(game.getLabyrinthStatus(player).unlocked,true);
-    assert.equal(game.fortressStatus(player,monday).unlocked,false);
-    setLevel(player,10);
-    setLevel(third,10);
-    const real=()=>({
-      progress:sql.prepare("SELECT * FROM game_progress WHERE user_id=?").get(player),
-      runtime:sql.prepare("SELECT * FROM game_runtime WHERE user_id=?").get(player),
-      xp:sql.prepare("SELECT * FROM game_stats WHERE user_id=?").get(player),
-    });
+    const level=level=>sql.prepare(`INSERT INTO alien_rewards(user_id,knight_level) VALUES (?,?)
+      ON CONFLICT(user_id) DO UPDATE SET knight_level=excluded.knight_level`).run(player,level);
+    level(9);
+    assert.deepEqual(game.fortressStatus(player,monday).offers,[]);
+    level(18);
     game.initializeLogin(player,"Fortress Alpha");
-    sql.prepare("UPDATE game_runtime SET upgrade_jobs=? WHERE user_id=?").run(JSON.stringify([
-      {unit:"Explorer Trooper",stat:"attack",level:2,completionXp:20,endsAt:monday-1}
-    ]),player);
-    const before=real();
+    sql.prepare("UPDATE game_runtime SET unit_upgrades=? WHERE user_id=?").run('{"Mech Walker":{"attack":2,"defense":3}}',player);
+    const actual=()=>sql.prepare("SELECT * FROM game_runtime WHERE user_id=?").get(player);
+    const before=actual();
     const status=()=>game.fortressStatus(player,monday);
-    const activeState=id=>JSON.parse(sql.prepare("SELECT battle FROM fortress_active WHERE user_id=?").get(id).battle).state;
-    const tacticalAction=id=>{
-      const event=tactics.autoStrike(activeState(id)).find(entry=>entry.sourceSide===0 && (entry.target || entry.kind==="regeneration"));
-      return {unit:event.unit,target:event.target,action:event.kind==="regeneration"?"regenerate":"strike"};
-    };
-    const finish=(id,battle,at)=>{
-      for(let index=0;index<320;index++){
-        const move=game.fortressStrike(id,{id:battle.id,version:battle.version,...tacticalAction(id)},at);
-        if(move.attempt)return move;
-        assert.ok(move.battle,move.error);
-        battle=move.battle;
-      }
-      assert.fail("Battle exceeded its turn limit");
-    };
-    const first=input(status());
-    const started=game.fortressAttempt(player,first,monday);
-    assert.equal(started.battle.version,0);
-    assert.equal(started.battle.sides[0].reduce((total,group)=>total+group.count,0),1700);
-    assert.equal(status().attemptsRemaining,4);
-    assert.equal(status().cleared,0);
-    assert.deepEqual(game.fortressAttempt(player,first,monday+5),started);
-    assert.deepEqual(game.fortressAttempt(player,{...first,requestId:randomUUID()},monday),started);
-    const {attacker,targets}=started.battle.eligible[0];
-    const action={id:started.battle.id,version:0,unit:attacker,target:targets.at(-1)};
-    assert.equal(game.fortressStrike(outsider,action,monday).error,"stale");
-    assert.equal(game.fortressStrike(player,{...action,target:"Wrong unit"},monday).error,"target");
-    const exchange=game.fortressStrike(player,action,monday);
-    assert.equal(exchange.events[0].sourceSide,0);
-    assert.equal(exchange.events[0].target,action.target);
-    assert.equal(exchange.events[1].sourceSide,1);
-    assert.equal(game.fortressStrike(player,action,monday).error,"stale");
-    assert.deepEqual(status().activeBattle,exchange.battle);
-    const reopened=spawnSync(process.execPath,["-e",`const g=new(require("./database/database"))();
-      const active=g.fortressStatus(${player},${monday}).activeBattle;
-      if(active?.version!==1)process.exitCode=1;
-      g.close();`],{encoding:"utf8"});
-    assert.equal(reopened.status,0,reopened.stderr);
-    const outcome=finish(player,exchange.battle,monday);
-    assert.equal(outcome.attempt.result.victory,true);
-    assert.deepEqual(outcome.attempt.army,temporaryArmy);
-    assert.equal(outcome.attempt.snapshot.bonuses.unitUpgrades["Explorer Trooper"].attack,2);
-    assert.deepEqual(game.fortressStrike(player,action,monday).attempt,outcome.attempt);
-    assert.equal(status().cleared,1);
-    assert.equal(status().activeBattle,null);
-    for(let i=0;i<4;i++){
-      const attempt=game.fortressAttempt(player,input(status()),monday+i+10);
-      finish(player,attempt.battle,monday+i+10);
+    const first=status();
+    assert.equal(first.attemptsRemaining,5);
+    assert.equal(first.troopTypes.length,17);
+    assert.equal(first.offers.length,2);
+    assert.notEqual(first.offers[0].commanderId,first.offers[1].commanderId);
+    assert.ok(first.offers.every(offer=>Object.keys(offer).sort().join(",")==="commanderId,id"));
+    assert.deepEqual(first.nextObstacle,{number:1,boss:false});
+    const restart=spawnSync(process.execPath,["-e",`const g=new(require("./database/database"))();
+      const status=g.fortressStatus(${player},${monday});console.log(JSON.stringify(status.offers));g.close();`],{encoding:"utf8"});
+    assert.equal(restart.status,0,restart.stderr);
+    assert.deepEqual(JSON.parse(restart.stdout.trim().split("\n").at(-1)),first.offers);
+    const request=input(first);
+    assert.equal(game.fortressAttempt(player,{...request,units:Array(4).fill(chosen[0])},monday).error,"draft");
+    assert.equal(game.fortressAttempt(player,{...request,opponentId:randomUUID()},monday).error,"draft");
+    assert.equal(status().attemptsRemaining,5);
+    assert.deepEqual(status().offers,first.offers);
+    const secret=JSON.parse(sql.prepare("SELECT offers FROM fortress_draft_offers WHERE entrant=?").get("player-"+player).offers);
+    const started=game.fortressAttempt(player,request,monday);
+    assert.equal(started.battle.rulesVersion,3);
+    assert.deepEqual(started.battle.sides[0].map(group=>group.unit).sort(),[...chosen].sort());
+    assert.deepEqual(started.battle.sides[1].map(group=>group.unit).sort(),[...secret[0].units].sort());
+    for(const side of started.battle.sides)for(const group of side){
+      assert.equal(group.count,100);
+      assert.equal(group.hp,group.maxHp);
+      assert.equal(group.hp,Math.ceil(require("../src/shared/unitProfiles").unitCombatStats(group.unit,{attack:10,defense:10}).health*100));
     }
-    assert.equal(status().attemptsRemaining,0);
-    assert.equal(game.fortressAttempt(player,input(status()),monday+20).error,"limit");
-    assert.deepEqual(real(),before);
-    const reportId=status().recentReports.at(-1).id;
-    assert.deepEqual(game.fortressReport(player,reportId),outcome.attempt);
-    assert.equal(game.fortressReport(outsider,reportId),null);
-    const tomorrow=game.fortressStatus(player,monday+dayMs);
-    assert.equal(tomorrow.attemptsRemaining,5);
-    assert.equal(tomorrow.cleared,status().cleared);
-    assert.equal(obstacles.length,35);
-    assert.deepEqual(obstacles.filter(obs=>obs.boss).map(obs=>obs.number),[5,10,15,20,25,30,35]);
+    assert.equal(status().attemptsRemaining,4);
+    assert.deepEqual(status().offers,[]);
+    assert.deepEqual(game.fortressAttempt(player,request,monday),started);
+    assert.deepEqual(actual(),before);
 
     game.advanceOrangeEmpire(monday);
-    const npcRows=sql.prepare("SELECT id,state FROM orange_empire_commanders ORDER BY id").all();
-    assert.equal(npcRows.length,10);
-    for(const row of npcRows){
-      const state=JSON.parse(row.state);
-      state.knight.level=10;
-      state.upgrades["Explorer Trooper"]={attack:7,defense:4};
-      state.protocols["Infantry Command"]=2;
-      sql.prepare("UPDATE orange_empire_commanders SET state=? WHERE id=?").run(JSON.stringify(state),row.id);
-    }
-    const npcSnapshot=sql.prepare("SELECT id,state FROM orange_empire_commanders ORDER BY id").all();
     game.tickFortress(monday);
-    game.tickFortress(periodAt(monday).nextDay-1);
-    game.tickFortress(periodAt(monday).nextDay-1);
-    const attempts=sql.prepare("SELECT commander_id,report FROM fortress_attempts WHERE commander_id IS NOT NULL").all();
-    assert.equal(attempts.length,50);
-    for(const row of attempts){
-      const {snapshot,army,result}=JSON.parse(row.report);
-      assert.deepEqual(army,temporaryArmy);
-      assert.deepEqual(Object.keys(result.defenderSurvivors),Object.keys(temporaryArmy));
-      assert.equal(snapshot.knightLevel,10);
-      const gear=require("../src/shared/cyberKnightEquipment").equipmentCombatBonuses(snapshot.equipped);
-      assert.equal(snapshot.bonuses.infantryAttack,25+(gear.protocolBoosts["Infantry Command"]?.value||0));
-      assert.deepEqual(snapshot.bonuses.unitUpgrades["Explorer Trooper"],{attack:7,defense:4});
+    game.tickFortress(monday+2000);
+    const reports=sql.prepare("SELECT commander_id,report FROM fortress_attempts WHERE commander_id IS NOT NULL").all();
+    assert.equal(reports.length,10);
+    for(const row of reports){
+      const report=JSON.parse(row.report);
+      assert.equal(report.result.rulesVersion,3);
+      assert.equal(Object.keys(report.army).length,4);
+      assert.equal(Object.keys(report.obstacle.army).length,4);
+      assert.ok(Object.values({...report.army,...report.obstacle.army}).every(count=>count===100));
+      assert.ok(Object.values(report.snapshot.bonuses.unitUpgrades).every(level=>level.attack===10&&level.defense===10));
+      assert.notEqual(report.obstacle.opponentId,row.commander_id);
+      assert.deepEqual(report.snapshot.equipped,{});
     }
-    assert.deepEqual(sql.prepare("SELECT id,state FROM orange_empire_commanders ORDER BY id").all(),npcSnapshot);
-    assert.equal(status().leaderboard.filter(row=>row.commanderId).length,10);
-
-    const period=periodAt(monday);
-    sql.prepare(`INSERT INTO fortress_attempts(entrant,player_id,request_id,week,day,fought_at,obstacle,victory,strength,report)
-      VALUES (?,?,?,?,?,?,34,1,1,'{}')`).run("player-"+third,third,randomUUID(),period.week,period.day,monday);
-    const late=game.fortressStatus(third,monday+500);
-    const remaining=game.fortressAttempt(third,input(late),monday+500);
-    const loss=finish(third,remaining.battle,monday+500);
-    assert.equal(loss.attempt.result.victory,false);
-    assert.equal(game.fortressStatus(third,monday+500).cleared,34);
-    assert.equal(game.fortressStatus(third,monday+500).attemptsRemaining,3);
-
-    const resetAt=period.nextWeek;
-    const overnight=game.fortressAttempt(third,input(game.fortressStatus(third,resetAt-1)),resetAt-1);
-    assert.ok(overnight.battle);
-    const wallet=()=>sql.prepare("SELECT user_id,balance,total_earned FROM player_green_crystals ORDER BY user_id").all();
-    const beforeWallet=wallet();
-    const final=status().leaderboard;
-    const playerRank=final.find(row=>row.isYou).rank;
-    const expected=([150,130,120][playerRank-1]||50);
-    game.tickFortress(resetAt);
-    const afterWallet=wallet();
-    assert.equal(game.fortressReport(third,overnight.battle.id).result.expired,true);
-    assert.equal(afterWallet.find(row=>row.user_id===third).balance,150);
-    assert.equal(afterWallet.find(row=>row.user_id===player).balance-(beforeWallet.find(row=>row.user_id===player)?.balance||0),expected);
-    assert.equal(afterWallet.some(row=>row.user_id===outsider),false);
-    assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM fortress_rewards WHERE amount=0").get().count,10);
-    const restart=spawnSync(process.execPath,["-e",`const g=new (require("./database/database"))();
-      g.tickFortress(${resetAt+20000});
-      const replay=g.fortressAttempt(${player},${JSON.stringify(first)},${resetAt+20000});
-      if(replay.attempt?.at!==${monday})process.exitCode=1;
-      g.close();`],{encoding:"utf8"});
-    assert.equal(restart.status,0,restart.stderr);
-    assert.deepEqual(wallet(),afterWallet);
-    const reset=game.fortressStatus(player,resetAt);
-    assert.equal(reset.cleared,0);
-    assert.equal(reset.attemptsRemaining,5);
-    assert.deepEqual(game.fortressReport(player,reportId),outcome.attempt);
-
-    const boots={id:"fixture-boots",slot:"BOOTS",level:10,stars:1,effects:[{kind:"protocolBoost",target:"Combat Recovery"}]};
-    game.saveUserEquipment(player,{BOOTS:boots},[boots],{});
-    const now=resetAt+25000;
-    let healing=game.fortressAttempt(player,input(game.fortressStatus(player,now)),now).battle;
-    assert.equal(healing.rulesVersion,2);
-    while(healing.phase!=="regeneration"){
-      healing=game.fortressStrike(player,{id:healing.id,version:healing.version,...tacticalAction(player)},now).battle;
-      assert.equal(healing.outcome,null);
-    }
-    assert.equal(healing.regeneration[0].net,10);
-    assert.equal(healing.regeneration[1].net,2);
-    const phaseRestart=spawnSync(process.execPath,["-e",`const g=new(require("./database/database"))();
-      const battle=g.fortressStatus(${player},${now}).activeBattle;
-      if(battle?.phase!=="regeneration"||battle.version!==${healing.version}||
-        g.fortressStatus(${player},${now}).attemptsRemaining!==4)process.exitCode=1;
-      g.close();`],{encoding:"utf8"});
-    assert.equal(phaseRestart.status,0,phaseRestart.stderr);
-    const selection={action:"regenerate",id:healing.id,version:healing.version,unit:healing.regenerationTargets[0]};
-    assert.equal(game.fortressStrike(player,{...selection,unit:"Invalid"},now).error,"target");
-    const healed=game.fortressStrike(player,selection,now);
-    assert.ok(healed.events.some(e=>e.kind==="regeneration"&&e.sourceSide===0&&e.restoredHp>0));
-    assert.ok(healed.events.some(e=>e.kind==="regeneration"&&e.sourceSide===1&&e.restoredHp>0));
-    assert.equal(game.fortressStrike(player,selection,now).error,"stale");
-    assert.equal(game.fortressStatus(player,now).attemptsRemaining,4);
-
-    setLevel(outsider,10);
-    const oldRoster=Object.fromEntries(categories.Ground.map(unit=>[unit,100]));
-    const oldObstacle={...obstacles[0],army:oldRoster};
-    const oldState=tactics.createBattle(oldObstacle,{},1);
-    oldState.sides[1].forEach((group,index)=>{group.count=index===0?1:0;});
-    const oldPeriod=periodAt(now);
-    const attemptId=Number(sql.prepare(`INSERT INTO fortress_attempts(entrant,player_id,request_id,week,day,fought_at,obstacle,victory,strength,report)
-      VALUES (?,?,?,?,?,?,1,0,0,'{}')`).run("player-"+outsider,outsider,randomUUID(),oldPeriod.week,oldPeriod.day,now).lastInsertRowid);
-    sql.prepare("INSERT INTO fortress_active(user_id,attempt_id,battle) VALUES (?,?,?)").run(outsider,attemptId,JSON.stringify({
-      state:oldState,snapshot:{bonuses:{unitUpgrades:{}}},obstacle:1,startedAt:now
+    const veteran=game.createUser("veteran@sample.test","Fortress Veteran","fixture").userId;
+    const oldArmy=Object.fromEntries(categories.Ground.map(unit=>[unit,100]));
+    const oldObstacle={...obstacles[0],army:oldArmy};
+    const old=tactics.createBattle(oldObstacle,{},1);
+    old.sides[1].forEach((group,index)=>{group.count=index===0?1:0;});
+    const oldId=Number(sql.prepare(`INSERT INTO fortress_attempts(entrant,player_id,request_id,week,day,fought_at,obstacle,victory,strength,report)
+      VALUES (?,?,?,?,?,?,1,0,0,'{}')`).run("player-"+veteran,veteran,randomUUID(),first.week,first.day,monday).lastInsertRowid);
+    sql.prepare("INSERT INTO fortress_active(user_id,attempt_id,battle) VALUES (?,?,?)").run(veteran,oldId,JSON.stringify({
+      state:old,snapshot:{knightLevel:10,equipped:{},bonuses:{unitUpgrades:{}}},obstacle:oldObstacle,startedAt:monday
     }));
-    const resumed=game.fortressStatus(outsider,now).activeBattle;
-    assert.deepEqual(resumed.sides.map(side=>side.map(group=>group.unit)),[categories.Ground,categories.Ground]);
-    const oldResult=finish(outsider,resumed,now).attempt;
-    assert.deepEqual(oldResult.army,oldRoster);
-    assert.equal(oldResult.strength,1000000);
-    assert.deepEqual(game.fortressReport(outsider,attemptId),oldResult);
+    const resumed=game.fortressStatus(veteran,monday).activeBattle;
+    assert.equal(resumed.rulesVersion,2);
+    const finished=game.fortressStrike(veteran,{id:oldId,version:0,unit:categories.Ground[0],target:categories.Ground[0]},monday);
+    assert.deepEqual(finished.attempt.army,oldArmy);
+    assert.equal(finished.attempt.strength,1000000);
+    const reset=periodAt(monday).nextWeek;
+    game.tickFortress(reset);
+    assert.equal(game.fortressReport(player,started.battle.id).result.expired,true);
+    assert.equal(game.fortressStatus(player,reset).attemptsRemaining,5);
+    assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM fortress_settled_weeks WHERE week=?").get(first.week).count,1);
   }finally{sql.close();game.close();rmSync(directory,{recursive:true,force:true});}
+});
+
+test("Draft uses canonical target damage, equal HP, and one full heal",()=>{
+  const {unitCombatStats}=require("../src/shared/unitProfiles");
+  const units=["Explorer Trooper","Pulse Sniper","Mech Walker","Missile Carrier"];
+  const army=armyFor(units),unitUpgrades=upgradesFor(army);
+  const create=()=>tactics.createBattle({army,unitUpgrades},{unitUpgrades},1,{draftArmy:army});
+  for(const target of units){
+    const battle=create(), attacker=battle.sides[0][0];
+    const rival=battle.sides[1].find(group=>group.unit===target);
+    const category=rival.category;
+    assert.equal(rival.hp,battle.sides[0].find(group=>group.unit===target).hp);
+    const [hit]=tactics.strike(battle,attacker.unit,target);
+    const stats=unitCombatStats(attacker.unit,{attack:10,defense:10});
+    assert.equal(hit.damage,Math.round(Math.min(rival.original*rival.hp,100*stats.attack[category])));
+  }
+  const battle=create();
+  const group=battle.sides[0][0];
+  group.count=18;
+  assert.ok(tactics.publicBattle(1,battle,1).fullHealTargets.includes(group.unit));
+  group.spent=true;
+  const heal=tactics.regenerate(battle,group.unit)[0];
+  assert.equal(heal.count,100);
+  assert.equal(heal.revived,82);
+  assert.equal(group.spent,true);
+  group.count=10;
+  assert.equal(tactics.regenerate(battle,group.unit),null);
+  const thresholdStrike=fraction=>{
+    const state=create();
+    const enemy=state.sides[1][0],attacker=state.sides[0][1];
+    attacker.count=10;
+    const current=attacker.count*attacker.attackVs[enemy.category]+enemy.original*enemy.hp*fraction;
+    assert.ok(current<enemy.original*enemy.hp);
+    enemy.count=Math.ceil(current/enemy.hp);
+    enemy.wounds=enemy.count*enemy.hp-current;
+    return {state,events:tactics.strike(state,attacker.unit,enemy.unit)};
+  };
+  assert.ok(thresholdStrike(.2).events.every(event=>event.kind!=="regeneration"));
+  const {state,events}=thresholdStrike(.19);
+  assert.equal(events.find(event=>event.kind==="regeneration"&&event.sourceSide===1).count,100);
+  assert.deepEqual(JSON.parse(JSON.stringify(state)).healsUsed,[false,true]);
+  assert.deepEqual(JSON.parse(JSON.stringify(battle)).healsUsed,[true,false]);
+
+  const elite=armyFor(["AI General","Gene Warrior","Explorer Trooper","Missile Carrier"]);
+  const regular=armyFor(["Demolition Bot","Pulse Sniper","Explorer Trooper","Missile Carrier"]);
+  const mirror=tactics.createBattle({army:regular,unitUpgrades:upgradesFor(regular)},
+    {unitUpgrades:upgradesFor(elite)},1,{draftArmy:elite});
+  const [withGeneral,withoutGeneral]=mirror.sides.map(side=>side.find(group=>group.unit==="Explorer Trooper"));
+  assert.equal(withGeneral.hp,withoutGeneral.hp);
+  assert.equal(withGeneral.attackVs.infantry,withoutGeneral.attackVs.infantry*1.05);
+  assert.equal(tactics.publicBattle(1,mirror,1).eligible.some(choice=>choice.targets.includes("Demolition Bot")),true);
 });
 
 test("Selecting different groups and targets can change the result of the same seeded obstacle",()=>{
