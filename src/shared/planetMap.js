@@ -3,7 +3,7 @@ const planets = {
   mars: { size: 200, ground: "#893e30", light: "rgba(243,150,91,.35)", shadow: "rgba(62,16,19,.44)" },
 };
 
-const clampZoom = zoom => Math.min(1, Math.max(.15, zoom));
+const EARTH_TILE_SIZE = 120;
 const project = (x, y, scale, offset) => ({
   x: offset.x + (x - y) * scale / 2,
   y: offset.y + (x + y) * scale / 4,
@@ -20,18 +20,57 @@ const cameraOffset = (world, pixel, scale) => {
 const visible = (point, width, height, margin = 0) =>
   point.x >= -margin && point.y >= -margin && point.x <= width + margin && point.y <= height + margin;
 
-function nearestMarker(items, point, scale, offset, radius) {
-  let nearest;
-  let minDistance = radius;
-  for (const item of items) {
-    const position = markerPoint(item, scale, offset);
-    const distance = Math.hypot(position.x - point.x, position.y - point.y);
-    if (distance <= minDistance) {
-      nearest = item;
-      minDistance = distance;
+// The centered marker rectangle occupies 80% of the diamond's available space:
+// width / tile width + height / tile height = .8. Split coincident objects inside that box.
+function arrangeMarkers(groups, scale, offset) {
+  const tiles = new Map();
+  for (const [type, items] of groups) {
+    for (const item of items) {
+      const key = item.x + ":" + item.y;
+      if (!tiles.has(key)) tiles.set(key, []);
+      tiles.get(key).push({ type, item });
     }
   }
-  return nearest;
+  const markers = [];
+  for (const entries of tiles.values()) {
+    const center = markerPoint(entries[0].item, scale, offset);
+    const slot = scale * .4 / entries.length;
+    entries.forEach((entry, index) => markers.push({
+      ...entry,
+      x: center.x + (index - (entries.length - 1) / 2) * slot,
+      y: center.y,
+      width: slot * .92,
+      height: scale * .2,
+    }));
+  }
+  return markers.sort((a, b) => a.y - b.y);
+}
+
+function markerAt(markers, pixel, tileX, tileY) {
+  let best, distance = Infinity;
+  for (const marker of markers) {
+    if (Number(marker.item.x) !== tileX || Number(marker.item.y) !== tileY) continue;
+    const dx = Math.abs(marker.x - pixel.x);
+    if (dx < distance) {
+      best = marker;
+      distance = dx;
+    }
+  }
+  return best;
+}
+
+function placeLabel(marker, width, occupied, viewportWidth, viewportHeight) {
+  const height = 16;
+  for (const direction of [1, -1]) {
+    const position = { x: marker.x, y: marker.y + direction * (marker.height / 2 + height / 2 + 2), width, height };
+    if (!visible(position, viewportWidth, viewportHeight) ||
+        position.x - width / 2 < 0 || position.x + width / 2 > viewportWidth ||
+        position.y - height / 2 < 0 || position.y + height / 2 > viewportHeight) continue;
+    const overlaps = occupied.some(box => Math.abs(position.x - box.x) < (width + box.width) / 2 &&
+      Math.abs(position.y - box.y) < (height + box.height) / 2);
+    if (!overlaps) return position;
+  }
+  return null;
 }
 
 function routeGeometry(from, to, progress) {
@@ -125,4 +164,4 @@ function paintTerrain(ctx, { planet, width, height, scale, offset, image, textur
   ctx.restore();
 }
 
-module.exports = { planets, clampZoom, project, unproject, markerPoint, cameraOffset, visible, nearestMarker, routeGeometry, paintTerrain };
+module.exports = { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, visible, arrangeMarkers, markerAt, placeLabel, routeGeometry, paintTerrain };
