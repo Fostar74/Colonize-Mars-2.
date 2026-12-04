@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, clampCameraOffset, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, visibleTerrainChunks } = require("../src/shared/planetMap");
-const offset = { x: -4815, y: -4950 };
+const offset = { x: -4815 * .9, y: -4950 * .9 };
 const near = (actual, expected) => {
   assert.ok(Math.abs(actual.x - expected.x) < 1e-9);
   assert.ok(Math.abs(actual.y - expected.y) < 1e-9);
@@ -12,7 +12,7 @@ const overlaps = (a, b) => Math.abs(a.x - b.x) < (a.width + b.width) / 2 &&
 test("square tiles preserve logical coordinates and a shared route anchor", () => {
   assert.equal(planets.earth.size, 100);
   assert.equal(planets.mars.size, 100);
-  assert.equal(EARTH_TILE_SIZE, 108);
+  assert.equal(EARTH_TILE_SIZE, 108 * .9);
   const scale = EARTH_TILE_SIZE;
   near(unproject(project(99.5, .5, scale, offset), scale, offset), { x: 99.5, y: .5 });
   const origin = project(0, 0, scale, offset);
@@ -87,11 +87,19 @@ test("the decorative march curve keeps its original endpoints", () => {
 test("the terrain renderer only selects camera-visible chunks within the square map",()=>{
   assert.deepEqual(visibleTerrainChunks({width:390,height:844},108,{x:0,y:0}).map(chunk=>chunk.key),["0-0"]);
   assert.deepEqual(visibleTerrainChunks({width:1280,height:800},108,{x:-9500,y:-10000}).map(chunk=>chunk.key),["8-9","9-9"]);
-  const art={width:100,height:75};
-  const at={x:50,y:50};
-  const original=spriteBounds(arrangeMarkers([["castle",[at]]],120,{x:0,y:0})[0],art);
-  const resized=spriteBounds(arrangeMarkers([["castle",[at]]],108,{x:0,y:0})[0],art);
-  near(resized,{width:original.width*.9,height:original.height*.9,x:original.x*.9,y:original.y*.9});
+});
+
+test("smaller Earth cells retain existing sprite sizes and enlarge higher alien tiers",()=>{
+  const coords={x:50,y:50};
+  const get=(type,scale,level)=>arrangeMarkers([[type,[{...coords,level}]]],scale,{x:0,y:0})[0];
+  for (const type of ["castle","mine","station","orangeEmpire","mothership"]) {
+    const previous=get(type,108);
+    const current=get(type,EARTH_TILE_SIZE);
+    assert.equal(current.width,previous.width);
+    near(current,{x:previous.x*.9,y:previous.y*.9});
+  }
+  const widths=[1,11,20].map(level=>get("alien",EARTH_TILE_SIZE,level).width);
+  assert.ok(widths[0]>get("mine",EARTH_TILE_SIZE).width && widths[0]<widths[1] && widths[1]<widths[2]);
 });
 
 test("Earth landmarks stay within the world and only load in the visible region", () => {
@@ -103,6 +111,8 @@ test("Earth landmarks stay within the world and only load in the visible region"
   assert.deepEqual(on(50,50),[]);
   for (const landmark of earthLandmarks) {
     assert.deepEqual(on(landmark.x + landmark.width / 2,landmark.y + landmark.height / 2), [landmark]);
+    const [x,y]=landmark.cell;
+    assert.ok(x>landmark.x && x-1<landmark.x+landmark.width && y>landmark.y && y-1<landmark.y+landmark.height);
     assert.ok(landmark.x >= 0 && landmark.x + landmark.width <= 100);
     assert.ok(landmark.y >= 0 && landmark.y + landmark.height <= 100);
     assert.ok(Math.abs(landmark.pixels[0] / landmark.width - 216) < 1e-9);
