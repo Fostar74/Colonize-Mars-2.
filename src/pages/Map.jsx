@@ -442,7 +442,7 @@ function Map() {
 
   const mothershipEvent = campaign.mothershipEvent;
   const offset = cameraOffset({ x: viewCenter.x - .5, y: viewCenter.y - .5 }, viewport, EARTH_TILE_SIZE, mapSize);
-  const {overview,chunks,pads}=useEarthTerrain(viewport,EARTH_TILE_SIZE,offset);
+  const {chunks,pads}=useEarthTerrain(viewport,EARTH_TILE_SIZE,offset);
   const resourceSiteName=resource=>({
     gold:t("Gold Mine","Златна мина"),iron:t("Iron Mine","Желязна мина"),
     water:t("Water Extraction Station","Водоизвличаща станция"),solar:t("Solar Power Station","Слънчева електроцентрала"),
@@ -499,7 +499,7 @@ function Map() {
     labels.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     labels.clearRect(0, 0, width, height);
     paintTerrain(ctx, { planet: planets.earth, width, height,
-      scale: EARTH_TILE_SIZE, offset, image: overview,chunks,pads,occupied:markers,grid,quality });
+      scale: EARTH_TILE_SIZE, offset, chunks,pads,occupied:markers,grid,quality });
     ctx.imageSmoothingQuality = "high";
 
     for (const { x, y, indicator, width: markerWidth } of markers) {
@@ -556,7 +556,7 @@ function Map() {
       labels.strokeText(marker.title, position.x, position.y, textWidth);
       labels.fillText(marker.title, position.x, position.y, textWidth);
     }
-  }, [markers, grid, quality, offset, overview,chunks,pads,viewport, pixelRatio]);
+  }, [markers, grid, quality, offset, chunks,pads,viewport, pixelRatio]);
 
   const centerMapOn = (x, y) => setViewCenter({x,y});
   const goToMyBase = () => {

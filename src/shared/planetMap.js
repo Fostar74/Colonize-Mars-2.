@@ -140,7 +140,7 @@ function paintLegacyGround(ctx,marker,pads){
   if(pad)ctx.drawImage(pad,item.x-1.25,item.y-.97,1.5,1.4);
 }
 
-function paintTerrain(ctx,{planet,width,height,scale,offset,image,chunks=[],pads={},occupied=[],grid,quality}){
+function paintTerrain(ctx,{planet,width,height,scale,offset,chunks=[],pads={},occupied=[],grid,quality}){
   ctx.fillStyle="#0c1821";
   ctx.fillRect(0,0,width,height);
   const first=unproject({x:0,y:0},scale,offset);
@@ -153,7 +153,6 @@ function paintTerrain(ctx,{planet,width,height,scale,offset,image,chunks=[],pads
   ctx.fillRect(0,0,planet.size,planet.size);
   if(planet===planets.earth){
     ctx.imageSmoothingQuality=quality==="Low"?"low":quality==="Medium"?"medium":"high";
-    if(image)ctx.drawImage(image,0,0,planet.size,planet.size);
     for(const chunk of chunks)ctx.drawImage(chunk.image,chunk.x,chunk.y,TERRAIN_CHUNK_SIZE,TERRAIN_CHUNK_SIZE);
     for(const marker of occupied)paintLegacyGround(ctx,marker,pads);
   }else{

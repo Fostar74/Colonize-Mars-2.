@@ -1,9 +1,9 @@
 import {useEffect,useRef,useState} from "react";
 import {visibleTerrainChunks} from "./planetMap";
 
-// Each decoded terrain tile is about 9 MiB. Retain a small number beyond the viewport.
-const retainedChunks=10;
-const terrainVersion="?v=262";
+// Each decoded terrain tile is about 18 MiB. Retain a small number beyond the viewport.
+const retainedChunks=6;
+const terrainVersion="?v=drone-focus";
 const padNames=["plain","rock","shore","plateau"];
 export const earthMapArt=(process.env.PUBLIC_URL||"")+"/earth-map/";
 
@@ -15,7 +15,7 @@ export default function useEarthTerrain(viewport,scale,offset) {
   useEffect(()=>{
     const cache=images.current;
     const visibleKeys=keys.split(",").filter(Boolean);
-    const fixedKeys=["overview",...padNames.map(name=>"pad-"+name)];
+    const fixedKeys=padNames.map(name=>"pad-"+name);
     const needed=new Set([...fixedKeys,...visibleKeys]);
     const limit=fixedKeys.length+Math.max(visibleKeys.length,retainedChunks);
     let active=true;
@@ -28,7 +28,7 @@ export default function useEarthTerrain(viewport,scale,offset) {
       image.onload=()=>{if(active)redraw(value=>value+1);};
       if(!image.hasAttribute("src")){
         image.decoding="async";
-        image.src=earthMapArt+key+".webp"+(fixedKeys.includes(key)?"":terrainVersion);
+        image.src=earthMapArt+key+".webp"+terrainVersion;
         loadedFromCache ||= image.complete&&image.naturalWidth>0;
       }
     }
@@ -45,7 +45,7 @@ export default function useEarthTerrain(viewport,scale,offset) {
     const image=images.current.get(key);
     return image?.complete&&image.naturalWidth?image:null;
   };
-  return {overview:ready("overview"),pads:Object.fromEntries(padNames.map(name=>[name,ready("pad-"+name)])),chunks:visible.flatMap(tile=>{
+  return {pads:Object.fromEntries(padNames.map(name=>[name,ready("pad-"+name)])),chunks:visible.flatMap(tile=>{
     const image=ready(tile.key);
     return image?[{...tile,image}]:[];
   })};
