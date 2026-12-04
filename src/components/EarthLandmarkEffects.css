@@ -1,0 +1,26 @@
+.earth-landmark-motion {
+  position: absolute;
+  pointer-events: none;
+  overflow: hidden;
+}
+.earth-landmark-flow { stroke-dasharray: 18 32; animation: earth-flow 1.25s linear infinite; opacity: .28; }
+.earth-landmark-wave { stroke-dasharray: 29 34; animation: earth-wave 4.5s ease-out infinite; }
+.earth-landmark-reflection { animation: earth-reflection 5.6s ease-in-out infinite; }
+.earth-landmark-lava { stroke-dasharray: 8 35; animation: earth-lava 6s linear infinite; opacity: .45; }
+.earth-landmark-steam { stroke-dasharray: 12 30; animation: earth-steam 4.8s ease-out infinite; }
+
+@keyframes earth-flow { to { stroke-dashoffset: -50; } }
+@keyframes earth-wave {
+  from { opacity: 0; stroke-dashoffset: 28; }
+  40% { opacity: .38; }
+  to { opacity: 0; stroke-dashoffset: -35; }
+}
+@keyframes earth-reflection { 0%,100% { opacity: .04; } 50% { opacity: .34; } }
+@keyframes earth-lava { to { stroke-dashoffset: -43; } }
+@keyframes earth-steam {
+  from { opacity: .22; stroke-dashoffset: 0; }
+  to { opacity: 0; stroke-dashoffset: -42; transform: translate(5px,-17px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .earth-landmark-motion { display: none; }
+}

@@ -93,3 +93,27 @@ test("the terrain renderer only selects camera-visible chunks within the square 
   const resized=spriteBounds(arrangeMarkers([["castle",[at]]],108,{x:0,y:0})[0],art);
   near(resized,{width:original.width*.9,height:original.height*.9,x:original.x*.9,y:original.y*.9});
 });
+
+test("Earth landmarks stay within the world and only load in the visible region", () => {
+  const { earthLandmarks, visibleEarthLandmarks } = require("../src/shared/earthLandmarks");
+  const { centralReserved, terrainAt } = require("../src/shared/earthGeography");
+  const viewport = { width: 390, height: 844 };
+  const scale = EARTH_TILE_SIZE;
+  const on = (x,y) => visibleEarthLandmarks(viewport,scale,cameraOffset({x,y},viewport,scale,100));
+  assert.deepEqual(on(50,50),[]);
+  for (const landmark of earthLandmarks) {
+    assert.deepEqual(on(landmark.x + landmark.width / 2,landmark.y + landmark.height / 2), [landmark]);
+    assert.ok(landmark.x >= 0 && landmark.x + landmark.width <= 100);
+    assert.ok(landmark.y >= 0 && landmark.y + landmark.height <= 100);
+    assert.ok(Math.abs(landmark.pixels[0] / landmark.width - 216) < 1e-9);
+    assert.ok(Math.abs(landmark.pixels[1] / landmark.height - 216) < 1e-9);
+    const cells = [];
+    for (let y=Math.floor(landmark.y)+1;y<=Math.ceil(landmark.y+landmark.height);y++)
+      for (let x=Math.floor(landmark.x)+1;x<=Math.ceil(landmark.x+landmark.width);x++) {
+        assert.equal(centralReserved(x,y),false);
+        cells.push(terrainAt(x,y));
+      }
+    if (landmark.key==="crater") assert.ok(cells.every(cell=>cell==="m" || cell==="r"));
+    else assert.ok(cells.includes("w") && cells.some(cell=>cell!=="w"));
+  }
+});

@@ -1,5 +1,7 @@
 const {terrainAt,resourceTerrain}=require("./earthGeography");
 
+const {earthLandmarks,intersectsLandmark}=require("./earthLandmarks");
+
 const planets = {
   earth: { size: 100, ground: "#415738", light: "rgba(131,156,86,.24)", shadow: "rgba(25,48,38,.27)" },
   mars: { size: 100, ground: "#893e30", light: "rgba(243,150,91,.35)", shadow: "rgba(62,16,19,.44)" },
@@ -135,12 +137,14 @@ function paintLegacyGround(ctx,marker,pads){
   const cell=terrainAt(item.x,item.y);
   const resource=type==="mine"?String(item.resource).toLowerCase():null;
   const expected=resourceTerrain[resource];
-  if(expected?cell===expected:["p","f","h","s"].includes(cell))return;
+  const overlapsLandmark=earthLandmarks.some(landmark=>intersectsLandmark(landmark,item.x-1,item.y-1,1,1));
+  const isBase=["castle","alien","station","orangeEmpire"].includes(type);
+  if(!overlapsLandmark && (expected?cell===expected:!isBase))return;
   const pad=pads[expected==="r"?"rock":expected==="s"?"shore":expected==="h"?"plateau":"plain"];
   if(pad)ctx.drawImage(pad,item.x-1.25,item.y-.97,1.5,1.4);
 }
 
-function paintTerrain(ctx,{planet,width,height,scale,offset,chunks=[],pads={},occupied=[],grid,quality}){
+function paintTerrain(ctx,{planet,width,height,scale,offset,chunks=[],landmarks=[],pads={},occupied=[],grid,quality}){
   ctx.fillStyle="#0c1821";
   ctx.fillRect(0,0,width,height);
   const first=unproject({x:0,y:0},scale,offset);
@@ -154,6 +158,7 @@ function paintTerrain(ctx,{planet,width,height,scale,offset,chunks=[],pads={},oc
   if(planet===planets.earth){
     ctx.imageSmoothingQuality=quality==="Low"?"low":quality==="Medium"?"medium":"high";
     for(const chunk of chunks)ctx.drawImage(chunk.image,chunk.x,chunk.y,TERRAIN_CHUNK_SIZE,TERRAIN_CHUNK_SIZE);
+    for(const landmark of landmarks)ctx.drawImage(landmark.image,landmark.x,landmark.y,landmark.width,landmark.height);
     for(const marker of occupied)paintLegacyGround(ctx,marker,pads);
   }else{
     // Locked Mars is an abstract surface, with no future map objects.
