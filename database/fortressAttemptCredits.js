@@ -10,11 +10,22 @@ function migrateCredits(db) {
     user_id INTEGER NOT NULL REFERENCES users(id),
     day INTEGER NOT NULL,
     created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS fortress_progress_credits (
+    issue INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    day INTEGER NOT NULL,
+    week INTEGER NOT NULL,
+    victories INTEGER NOT NULL CHECK(victories >= 0),
+    through_obstacle INTEGER NOT NULL,
+    supersedes_attempt_credit INTEGER REFERENCES fortress_attempt_credits(issue),
+    created_at INTEGER NOT NULL
   )`);
 }
 
 function dailyCredits(db, userId, day) {
-  return db.prepare("SELECT COUNT(*) AS count FROM fortress_attempt_credits WHERE user_id=? AND day=?")
+  return db.prepare(`SELECT COUNT(*) AS count FROM fortress_attempt_credits AS credit WHERE user_id=? AND day=?
+    AND NOT EXISTS(SELECT 1 FROM fortress_progress_credits p WHERE p.supersedes_attempt_credit=credit.issue)`)
     .get(userId, day).count;
 }
 

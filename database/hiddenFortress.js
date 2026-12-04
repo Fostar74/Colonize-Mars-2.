@@ -4,11 +4,17 @@ const {migrateCredits,dailyCredits}=require("./fortressAttemptCredits");
 const { unitCombatStats } = require("../src/shared/unitProfiles");
 const { temporaryArmy, draftGroupFor, obstacles, requiredLevel, maxAttempts, rewardForRank, periodAt, dayMs } = require("../src/shared/hiddenFortress");
 
-const ranking = `WITH results AS (
+const ranking = `WITH progression AS (
+  SELECT entrant,player_id,commander_id,obstacle,victory,strength,fought_at
+  FROM fortress_attempts WHERE week=@week
+  UNION ALL
+  SELECT 'player-'||user_id,user_id,NULL,through_obstacle,1,0,created_at
+  FROM fortress_progress_credits WHERE week=@week AND victories>0
+), results AS (
   SELECT entrant, player_id, commander_id, MAX(obstacle * victory) AS cleared,
     COALESCE(MAX(CASE WHEN victory=1 THEN obstacle*1000001 + strength END) % 1000001,0) AS strength,
     MAX(CASE WHEN victory=1 THEN fought_at END) AS cleared_at
-  FROM fortress_attempts WHERE week=? GROUP BY entrant
+  FROM progression GROUP BY entrant
 )
 SELECT results.*, users.username FROM results LEFT JOIN users ON users.id=results.player_id
 ORDER BY cleared DESC, strength DESC, cleared_at ASC, entrant COLLATE BINARY ASC`;
@@ -53,9 +59,13 @@ function migrate(db) {
 
 const human = userId => ({ key: "player-" + userId, userId, commanderId: null });
 const commander = commanderId => ({ key: "orange-" + commanderId, userId: null, commanderId });
-const latest = (db, entrant, week) => db.prepare(
-  "SELECT COALESCE(MAX(obstacle * victory),0) AS cleared FROM fortress_attempts WHERE week=? AND entrant=?"
-).get(week, entrant).cleared;
+const latest = (db, entrant, week) => db.prepare(`
+  SELECT COALESCE(MAX(cleared),0) AS cleared FROM (
+    SELECT MAX(obstacle * victory) AS cleared FROM fortress_attempts WHERE week=@week AND entrant=@entrant
+    UNION ALL
+    SELECT MAX(through_obstacle) FROM fortress_progress_credits WHERE week=@week
+      AND 'player-'||user_id=@entrant AND victories>0
+  )`).get({week,entrant}).cleared;
 const used = (db, entrant, day) => db.prepare(
   "SELECT COUNT(*) AS count FROM fortress_attempts WHERE entrant=? AND day=?"
 ).get(entrant, day).count;
@@ -82,7 +92,7 @@ function settle(db, currentWeek, now) {
   const weeks = db.prepare(`SELECT DISTINCT week FROM fortress_attempts
     WHERE week<? AND week NOT IN (SELECT week FROM fortress_settled_weeks) ORDER BY week`).all(currentWeek);
   for (const { week } of weeks) {
-    const rows = db.prepare(ranking).all(week);
+    const rows = db.prepare(ranking).all({week});
     rows.forEach((row,index) => {
       const rank = index + 1;
       const amount = row.player_id == null ? 0 : rewardForRank(rank);
@@ -234,7 +244,7 @@ function tick(db, game, now) {
       }
     }
     if (!firstAfterGrant.size) return [];
-    return db.prepare(ranking).all(period.week).flatMap((row, index) => {
+    return db.prepare(ranking).all({week:period.week}).flatMap((row, index) => {
       const result = firstAfterGrant.get(row.commander_id);
       return result ? [{ commanderId: row.commander_id, rank: index + 1, cleared: row.cleared, ...result }] : [];
     });
@@ -262,13 +272,14 @@ function status(db, game, userId, now) {
   const offers=current.unlocked&&!active&&next&&current.attemptsRemaining>0
     ? db.transaction(()=>offersFor(db,entrant,current.day,used(db,entrant.key,current.day)+1)).immediate()
       .map(({id,commanderId})=>({id,commanderId})) : [];
+  const progressCredit=db.prepare("SELECT victories FROM fortress_progress_credits WHERE user_id=? AND week=? AND victories>0").get(userId,current.week);
   const priorReward = db.prepare("SELECT rank,amount FROM fortress_rewards WHERE entrant=? ORDER BY week DESC LIMIT 1").get(entrant.key);
   return {
     ...current, activeBattle:active, cleared, totalObstacles: obstacles.length,
-    nextObstacle: next ? {number:next.number,boss:next.boss} : null, troopTypes, offers, priorReward,
+    nextObstacle: next ? {number:next.number,boss:next.boss} : null, troopTypes, offers, priorReward, progressCredit,
     recentReports: db.prepare(`SELECT id,obstacle,victory,fought_at AS at FROM fortress_attempts
       WHERE entrant=? AND report<>'{}' ORDER BY id DESC LIMIT 35`).all(entrant.key),
-    leaderboard: db.prepare(ranking).all(current.week)
+    leaderboard: db.prepare(ranking).all({week:current.week})
       .map((row,index) => ({
         rank:index+1, name:row.username, commanderId:row.commander_id,
         cleared:row.cleared, strength:row.strength, isYou:row.entrant===entrant.key,
@@ -276,9 +287,46 @@ function status(db, game, userId, now) {
   };
 }
 
+function compensateXenoReaperVictories(db, now) {
+  const day=Date.UTC(2026,11,4);
+  const userId=2, issue=289;
+  return db.transaction(()=>{
+    migrateCredits(db);
+    if(now<day||now>=day+dayMs)return {status:"outside authorized UTC day"};
+    if(db.prepare("SELECT 1 FROM fortress_progress_credits WHERE issue=?").get(issue))return {status:"already applied"};
+    const account=db.prepare("SELECT username FROM users WHERE id=?").get(userId)?.username;
+    if(account!=="XenoReaper")return {status:"account identification failed"};
+    const prior=db.prepare("SELECT user_id,day FROM fortress_attempt_credits WHERE issue=287").get();
+    if(prior?.user_id!==userId||prior.day!==day)return {status:"prior credit not verified",account,userId};
+    const active=activeRow(db,userId);
+    if(active)return {status:"active battle pending",account,userId,attemptId:active.attempt_id};
+
+    const {week}=periodAt(now);
+    const entrant=human(userId).key;
+    const {starts,wins}=db.prepare(`SELECT COUNT(*) AS starts,COALESCE(SUM(victory),0) AS wins
+      FROM fortress_attempts WHERE day=? AND player_id=?`).get(day,userId);
+    const missing=maxAttempts-wins;
+    const beforeObstacle=latest(db,entrant,week);
+    if(missing<0||beforeObstacle+missing>obstacles.length||starts<maxAttempts||starts>maxAttempts+1)
+      return {status:"unexpected Fortress state",account,userId,starts,wins,beforeObstacle};
+    const leaderboard=()=>{
+      const rows=db.prepare(ranking).all({week});
+      const index=rows.findIndex(row=>row.entrant===entrant);
+      return index<0?null:{rank:index+1,cleared:rows[index].cleared,strength:rows[index].strength};
+    };
+    const before={victories:wins,obstacle:beforeObstacle,attemptsRemaining:maxAttempts-starts+dailyCredits(db,userId,day),leaderboard:leaderboard()};
+    const unused=starts===maxAttempts;
+    db.prepare(`INSERT INTO fortress_progress_credits(issue,user_id,day,week,victories,through_obstacle,supersedes_attempt_credit,created_at)
+      VALUES (?,?,?,?,?,?,?,?)`).run(issue,userId,day,week,missing,beforeObstacle+missing,unused?287:null,now);
+    const after={victories:wins+missing,obstacle:latest(db,entrant,week),
+      attemptsRemaining:maxAttempts-starts+dailyCredits(db,userId,day),leaderboard:leaderboard()};
+    return {status:"applied",account,userId,granted:missing,unusedAttemptWithdrawn:unused,before,after};
+  }).immediate();
+}
+
 function report(db,userId,id) {
   const saved=db.prepare("SELECT report FROM fortress_attempts WHERE id=? AND entrant=? AND report<>'{}'").get(id,human(userId).key);
   return saved ? JSON.parse(saved.report) : null;
 }
 
-module.exports = { migrate, summary, status, humanAttempt, humanStrike, report, tick };
+module.exports = { migrate, summary, status, humanAttempt, humanStrike, report, tick, compensateXenoReaperVictories };

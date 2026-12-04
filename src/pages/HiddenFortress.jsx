@@ -203,6 +203,7 @@ export default function HiddenFortress() {
             <span>{t("Cleared","Преодолени")} <b>{status.cleared}/{status.totalObstacles}</b></span>
             <span>{t("Attempts left today","Оставащи опити днес")} <b>{status.attemptsRemaining}/{status.maxAttempts}</b></span>
           </div>
+          {status.progressCredit&&<p>{t("Compensated victories","Компенсирани победи")} · {status.progressCredit.victories}</p>}
           {battle?null:!status.unlocked?<p>{t(...errors.locked)} ({status.knightLevel}/{status.requiredLevel})</p>:status.nextObstacle?<>
             <h3>{t("Next obstacle","Следващо препятствие")} {status.nextObstacle.number}
               {status.nextObstacle.boss&&" · "+t("Boss","Бос")}</h3>
