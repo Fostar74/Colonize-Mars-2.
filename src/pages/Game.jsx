@@ -1,4 +1,5 @@
 import LabyrinthCrystals from "../shared/LabyrinthCrystals";
+import {canStartHospitalTreatment} from "../shared/hospitalTreatment";
 import {IncomingAttackTiming,incomingAttacker} from "../shared/IncomingAttacks";
 import OrangeEmpireRules from "../shared/OrangeEmpireRules";
 import EventCountdown from "../shared/EventCountdown";
@@ -168,7 +169,7 @@ function HospitalPanel() {
       window.dispatchEvent(new Event("game-progress-updated"));
     }catch(error){setNotice(label(error.message));}finally{setBusy(false);}
   };
-  const waiting=entries.filter(entry=>entry.status==="waiting"&&["player-defense","player-attack","alien-base","saturday-invasion"].includes(entry.source));
+  const waiting=entries.filter(canStartHospitalTreatment);
   const active=entries.find(entry=>entry.status==="healing");
   const total=entries.reduce((sum,entry)=>sum+Object.values(entry.wounded||{}).reduce((subtotal,count)=>subtotal+Number(count||0),0),0);
   const fmt=army=>Object.entries(army||{}).filter(([,count])=>Number(count)>0).map(([unit,count])=>Number(count).toLocaleString(locale)+" "+label(unit)).join(" · ")||"0";
@@ -210,7 +211,7 @@ function HospitalPanel() {
         <span>{entry.status==="event"?t("Auto-recovery after event","Автоматично възстановяване след събитието"):entry.status==="healing"?t("In treatment","На лечение"):t("Waiting for treatment","Очакват лечение")}</span>
       </div>
       <div style={{marginTop:8}}><strong>{t("Wounded units:","Ранени войници:")}</strong> {fmt(entry.wounded)}</div>
-      {entry.status==="waiting"&&["player-defense","player-attack","alien-base","saturday-invasion"].includes(entry.source)&&<div style={{marginTop:6}}>
+      {canStartHospitalTreatment(entry)&&<div style={{marginTop:6}}>
         <div>{t("Treatment cost: Free","Цена на лечението: Безплатно")}</div>
         <div>{t("Treatment time follows the unit training time.","Времето за лечение съответства на времето за обучение на войниците.")}</div>
       </div>}

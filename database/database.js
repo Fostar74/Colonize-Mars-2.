@@ -1,4 +1,5 @@
 const {initializeReportReads,unreadReports,readReports,inboxKeys}=require("./reportReads");
+const {mobilizationSources,manualTreatmentSources}=require("../src/shared/hospitalTreatment");
 const applicationManagerRoles=["Leader","Co-Leader","Diplomat"];
 const {staffFields,staffCombatBlocked,staffCombatMessage,officialAllianceProfile}=require("./staffTesting");
 const {initializeAccountCleanup}=require("./untouchedAccounts");
@@ -3107,7 +3108,7 @@ class DatabaseManager {
           const reserve=db.prepare(`INSERT INTO invasion_hospital_ready(run_id,user_id,unit,quantity) VALUES (?,?,?,?)
             ON CONFLICT(run_id,user_id,unit) DO UPDATE SET quantity=quantity+excluded.quantity`);
           for(const [unit,count] of Object.entries(ready))reserve.run(row.source_id,userId,unit,count);
-        }else if(["player-defense","player-attack","alien-base"].includes(row.source)){
+        }else if(mobilizationSources.includes(row.source)){
           const reserve=db.prepare(`INSERT INTO hospital_mobilization(user_id,unit,quantity) VALUES (?,?,?)
             ON CONFLICT(user_id,unit) DO UPDATE SET quantity=quantity+excluded.quantity`);
           for(const [unit,count] of Object.entries(ready))reserve.run(userId,unit,count);
@@ -3177,7 +3178,9 @@ class DatabaseManager {
     return db.transaction(()=>{
       const now=Date.now(),current=this.syncGame(userId);if(!current)return {error:"Player not found."};
       const active=db.prepare("SELECT MAX(heals_at) AS heals_at FROM hospital_entries WHERE user_id=? AND status='healing'").get(userId);
-      const rows=db.prepare("SELECT * FROM hospital_entries WHERE user_id=? AND source IN ('player-defense','player-attack','alien-base','saturday-invasion') AND status='waiting' ORDER BY created_at,id").all(userId);
+      const sourcePlaceholders=manualTreatmentSources.map(()=>"?").join(",");
+      const rows=db.prepare(`SELECT * FROM hospital_entries WHERE user_id=? AND source IN (${sourcePlaceholders}) AND status='waiting' ORDER BY created_at,id`)
+        .all(userId,...manualTreatmentSources);
       if(!rows.length)return {error:"There are no wounded troops waiting for treatment."};
       const durationMs=rows.reduce((total,row)=>{
         const wounded=JSON.parse(row.wounded||"{}");
