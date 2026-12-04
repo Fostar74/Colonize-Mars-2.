@@ -586,6 +586,19 @@ function Map() {
       const position = placeLabel(marker, textWidth + 6, occupied, width, height);
       if (!position) continue;
       occupied.push(position);
+      if (position.x !== marker.x || position.y === marker.y + 32) {
+        const edge = position.x + Math.sign(marker.x - position.x) * (position.width / 2 + 3);
+        labels.beginPath();
+        labels.moveTo(edge, position.y);
+        labels.lineTo(marker.x, marker.y + 4);
+        labels.strokeStyle = "#101923";
+        labels.stroke();
+        labels.lineWidth = 1;
+        labels.strokeStyle = marker.color;
+        labels.stroke();
+        labels.lineWidth = 3;
+        labels.strokeStyle = "#101923";
+      }
       labels.fillStyle = marker.color;
       labels.strokeText(marker.title, position.x, position.y, textWidth);
       labels.fillText(marker.title, position.x, position.y, textWidth);
