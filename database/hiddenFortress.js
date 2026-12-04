@@ -1,5 +1,6 @@
 const { createHash, randomInt, randomUUID } = require("node:crypto");
 const tactics = require("../shared/fortressTactics");
+const {migrateCredits,dailyCredits}=require("./fortressAttemptCredits");
 const { unitCombatStats } = require("../src/shared/unitProfiles");
 const { temporaryArmy, draftGroupFor, obstacles, requiredLevel, maxAttempts, rewardForRank, periodAt, dayMs } = require("../src/shared/hiddenFortress");
 
@@ -13,6 +14,7 @@ SELECT results.*, users.username FROM results LEFT JOIN users ON users.id=result
 ORDER BY cleared DESC, strength DESC, cleared_at ASC, entrant COLLATE BINARY ASC`;
 
 function migrate(db) {
+  migrateCredits(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS fortress_attempts (
       id INTEGER PRIMARY KEY,
@@ -132,7 +134,8 @@ function offersFor(db,entrant,day,attempt) {
 }
 
 function reserve(db,entrant,requestId,period,now,knightLevel,expected) {
-  const usedToday=used(db,entrant.key,period.day);
+  const started=used(db,entrant.key,period.day);
+  const usedToday=started-(entrant.userId==null?0:dailyCredits(db,entrant.userId,period.day));
   const cleared=latest(db,entrant.key,period.week);
   const stage=obstacles[cleared];
   if(knightLevel<requiredLevel)return {error:"locked"};
@@ -140,8 +143,8 @@ function reserve(db,entrant,requestId,period,now,knightLevel,expected) {
       expected.obstacle!==cleared+1 || expected.attempt!==usedToday+1))return {error:"stale"};
   if(!stage)return {error:"complete"};
   if(usedToday>=maxAttempts)return {error:"limit"};
-  const seed=createHash("sha256").update(`fortress:${entrant.key}:${period.day}:${usedToday+1}`).digest().readUInt32LE();
-  const offers=offersFor(db,entrant,period.day,usedToday+1);
+  const seed=createHash("sha256").update(`fortress:${entrant.key}:${period.day}:${started+1}`).digest().readUInt32LE();
+  const offers=offersFor(db,entrant,period.day,started+1);
   const units=expected?expected.units:draw(troopTypes,4);
   const selected=expected?offers.find(offer=>offer.id===expected.opponentId):draw(offers,1)[0];
   if(!isRoster(units)||!selected||!isRoster(selected.units))return {error:"draft"};
@@ -244,7 +247,7 @@ function summary(db, game, userId, now) {
   const knightLevel = game.knightLevelForReport(userId);
   return {
     ...period, serverTime: now, knightLevel, requiredLevel, unlocked: knightLevel >= requiredLevel,
-    maxAttempts, attemptsRemaining: maxAttempts - used(db, human(userId).key, period.day),
+    maxAttempts, attemptsRemaining: maxAttempts - used(db, human(userId).key, period.day) + dailyCredits(db,userId,period.day),
   };
 }
 
@@ -257,7 +260,7 @@ function status(db, game, userId, now) {
     ? view(row.attempt_id,JSON.parse(row.battle)) : null;
   const next=obstacles[cleared];
   const offers=current.unlocked&&!active&&next&&current.attemptsRemaining>0
-    ? db.transaction(()=>offersFor(db,entrant,current.day,maxAttempts-current.attemptsRemaining+1)).immediate()
+    ? db.transaction(()=>offersFor(db,entrant,current.day,used(db,entrant.key,current.day)+1)).immediate()
       .map(({id,commanderId})=>({id,commanderId})) : [];
   const priorReward = db.prepare("SELECT rank,amount FROM fortress_rewards WHERE entrant=? ORDER BY week DESC LIMIT 1").get(entrant.key);
   return {

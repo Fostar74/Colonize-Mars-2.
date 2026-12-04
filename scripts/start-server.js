@@ -65,6 +65,16 @@ async function start() {
     await notify();
     throw error;
   }
+  if(process.env.RENDER==="true" && Date.now()<Date.UTC(2026,11,5)){
+    const Database=require("better-sqlite3");
+    const db=new Database(process.env.DATABASE_PATH||"/var/data/colonize_mars.db",{fileMustExist:true});
+    try{
+      const {compensateXenoReaper}=require("../database/fortressAttemptCredits");
+      console.info("Hidden Fortress compensation #287",JSON.stringify(compensateXenoReaper(db,Date.now())));
+    }catch(error){
+      console.error("Hidden Fortress compensation #287 failed",error.message);
+    }finally{db.close();}
+  }
   require("../server");
   if(process.env.RENDER==="true"){
     const {startUntouchedAccountCleanup}=require("./untouched-account-cleanup");
