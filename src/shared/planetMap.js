@@ -7,7 +7,10 @@ const planets = {
   mars: { size: 100, ground: "#893e30", light: "rgba(243,150,91,.35)", shadow: "rgba(62,16,19,.44)" },
 };
 
-const EARTH_TILE_SIZE = 120 * .9;
+const EARTH_SPRITE_SCALE = 108;
+const EARTH_TILE_SIZE = EARTH_SPRITE_SCALE * .9;
+const alienTier = level => Number(level) >= 20 ? "citadel" : Number(level) >= 11 ? "bastion" : "outpost";
+const alienWidth = { outpost: 1.10, bastion: 1.19, citadel: 1.28 };
 const TERRAIN_CHUNK_SIZE=10;
 const project = (x, y, scale, offset) => ({
   x: offset.x + x * scale,
@@ -45,11 +48,14 @@ function arrangeMarkers(groups, scale, offset) {
   for (const entries of tiles.values()) {
     const center = markerPoint(entries[0].item, scale, offset);
     const slot = scale * .94 / entries.length;
+    const spriteScale = scale === EARTH_TILE_SIZE ? EARTH_SPRITE_SCALE : scale;
+    const spriteWidth = spriteScale * (.94 - 6 / 120) / entries.length;
     entries.forEach((entry, index) => markers.push({
       ...entry,
       x: center.x + (index - (entries.length - 1) / 2) * slot,
       y: center.y,
-      width: slot - 6 * (scale / 120) / entries.length,
+      worldTop: offset.y,
+      width: spriteWidth * (entry.type === "alien" ? alienWidth[alienTier(entry.item.level)] : 1),
     }));
   }
   return markers.sort((a, b) => a.y - b.y);
@@ -57,7 +63,7 @@ function arrangeMarkers(groups, scale, offset) {
 
 function spriteBounds(marker, artwork) {
   const height = marker.width * artwork.height / artwork.width;
-  return { x: marker.x - marker.width / 2, y: marker.y - height, width: marker.width, height };
+  return { x: marker.x - marker.width / 2, y: Math.max(marker.y - height, marker.worldTop ?? -Infinity), width: marker.width, height };
 }
 
 function markerAt(markers, pixel, tileX, tileY, exactTile = false) {
@@ -86,10 +92,8 @@ function placeLabel(marker, width, occupied, viewportWidth, viewportHeight) {
   const roof = marker.artwork ? spriteBounds(marker, marker.artwork).y : marker.y;
   const side = (marker.width + width) / 2 + 5;
   const candidates = [{ x: marker.x, y: marker.y + 12 }, { x: marker.x, y: roof - 10 }];
-  if (marker.showOwnership) {
-    candidates.push({ x: marker.x - side, y: marker.y + 12 }, { x: marker.x + side, y: marker.y + 12 },
-      { x: marker.x, y: marker.y + 32 });
-  }
+  candidates.push({ x: marker.x - side, y: marker.y + 12 }, { x: marker.x + side, y: marker.y + 12 });
+  if (marker.showOwnership) candidates.push({ x: marker.x, y: marker.y + 32 });
   for (const { x, y } of candidates) {
     const position = { x, y, width, height };
     if (position.x - width / 2 < 0 || position.x + width / 2 > viewportWidth ||
@@ -140,8 +144,13 @@ function paintLegacyGround(ctx,marker,pads){
   const overlapsLandmark=earthLandmarks.some(landmark=>intersectsLandmark(landmark,item.x-1,item.y-1,1,1));
   const isBase=["castle","alien","station","orangeEmpire"].includes(type);
   if(!overlapsLandmark && (expected?cell===expected:!isBase))return;
-  const pad=pads[expected==="r"?"rock":expected==="s"?"shore":expected==="h"?"plateau":"plain"];
-  if(pad)ctx.drawImage(pad,item.x-1.25,item.y-.97,1.5,1.4);
+  const island=isBase && cell==="w";
+  const forest=isBase && cell==="f";
+  const pad=pads[island?"island":expected==="r"?"rock":expected==="s"?"shore":expected==="h"?"plateau":"plain"];
+  if (!pad) return;
+  const width=forest?2.28:island?1.85:1.67;
+  const height=forest?1.92:island?1.68:1.55;
+  ctx.drawImage(pad,item.x-.5-width/2,item.y-.30-height/2,width,height);
 }
 
 function paintTerrain(ctx,{planet,width,height,scale,offset,chunks=[],landmarks=[],pads={},occupied=[],grid,quality}){
@@ -187,4 +196,4 @@ function paintTerrain(ctx,{planet,width,height,scale,offset,chunks=[],landmarks=
   ctx.restore();
 }
 
-module.exports = { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, clampCameraOffset, visibleTerrainChunks, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain };
+module.exports = { planets, alienTier, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, clampCameraOffset, visibleTerrainChunks, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain };

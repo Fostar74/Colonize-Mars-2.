@@ -39,9 +39,10 @@ import FormationBoard from "../shared/FormationBoard";
 import formations from "../shared/formations";
 import alienBases from "../shared/alienBases";
 import spaceStations from "../shared/spaceStations";
+import {earthLandmarks} from "../shared/earthLandmarks";
 import EarthLandmarkEffects from "../components/EarthLandmarkEffects";
 import useEarthTerrain,{earthMapArt} from "../shared/useEarthTerrain";
-const { planets, EARTH_TILE_SIZE, unproject, markerPoint, cameraOffset, clampCameraOffset, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain } = planetMap;
+const { planets, alienTier, EARTH_TILE_SIZE, unproject, markerPoint, cameraOffset, clampCameraOffset, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain } = planetMap;
 const {units, defaultFormation, normalizeFormation}=formations;
 const allianceMineArtDirectory=(process.env.PUBLIC_URL||"").replace(/\/$/,"")+"/alliance-mines/";
 const allianceMineArtKey=mine=>mine.resource+"-"+(mine.status==="construction"?"construction":"completed");
@@ -284,7 +285,17 @@ function Map() {
   const [allianceMineArt,setAllianceMineArt]=useState({});
   const allianceMineArtRequests=useRef({});
   const allianceMineArtKeys=[...new Set(allianceMines.map(allianceMineArtKey))].sort().join(",");
-  const [alienIcon, setAlienIcon] = useState(null);
+  const [alienIcons, setAlienIcons] = useState({});
+  useEffect(()=>{
+    let active=true;
+    const images=["outpost","bastion","citadel","ship"].map(key=>{
+      const image=new Image();
+      image.onload=()=>{if(active)setAlienIcons(previous=>({...previous,[key]:image}));};
+      image.src=key==="ship"?alienBaseImg:earthMapArt+"alien-"+key+".webp";
+      return image;
+    });
+    return ()=>{active=false;images.forEach(image=>{image.onload=null;});};
+  },[]);
   const [empireIcons,setEmpireIcons]=useState({});
   useEffect(()=>{
     let active=true;
@@ -330,13 +341,11 @@ function Map() {
     const iron = new Image();
     const solar = new Image();
     const water = new Image();
-    const alien = new Image();
 
     gold.src = earthMapArt+"station-gold.webp";
     iron.src = earthMapArt+"station-iron.webp";
     solar.src = earthMapArt+"station-solar.webp";
     water.src = earthMapArt+"station-water.webp";
-    alien.src = alienBaseImg;
 
     const onLoad = () => {
       setMineIcons({
@@ -346,10 +355,9 @@ function Map() {
         water: water,
       });
 
-      setAlienIcon(alien);
     };
 
-    [gold, iron, solar, water, alien].forEach((img) => { img.onload = onLoad; });
+    [gold, iron, solar, water].forEach((img) => { img.onload = onLoad; });
   }, []);
 
   useEffect(()=>{
@@ -484,7 +492,7 @@ function Map() {
         color = item.locked ? "#bacbd7" : "#7cffd2";
         title = item.allianceName || t("Alliance Base", "Съюзническа база") + " " + item.id;
       } else {
-        icon = alienIcon;
+        icon = type==="alien"?(alienIcons[alienTier(item.level)] || alienIcons.ship):alienIcons.ship;
         color = type === "mothership" ? "#ff9b89" : "#eccdff";
         title = type === "mothership" ? t("Alien Command Ship", "Командният кораб на извънземните") : "Lv" + item.level;
       }
@@ -1184,6 +1192,16 @@ function Map() {
           <p>{t("Build the Space Base to unlock Mars.","Построй Космическата база, за да отключиш Марс.")}</p>
         </div>
       </section>}
+      {!marsOpen && <nav aria-label={t("Earth landmarks","Забележителности на Земята")}
+        style={{position:"absolute",right:12,top:52,zIndex:11,
+          display:"flex",flexWrap:"wrap",justifyContent:"flex-end",maxWidth:"calc(100% - 24px)",gap:4}}>
+        {earthLandmarks.map(({key,cell:[x,y],name:[en,bg]})=><button key={key} type="button"
+          onClick={()=>centerMapOn(x,y)} style={{background:"#142b39",color:"#e9f6ff",border:"1px solid #64a9c9",
+            borderRadius:6,padding:"6px 8px",minHeight:33,fontSize:12,cursor:"pointer"}}>
+          {t(en,bg)} · {x}:{y}
+        </button>)}
+      </nav>}
+
       {!marsOpen && <svg aria-label={t("Earth minimap","Миникарта на Земята")} role="img" viewBox={`0 0 ${mapSize} ${mapSize}`}
         style={{position:"absolute",right:46,bottom:edgeHudInset+56,width:"min(29vw,148px)",zIndex:11,cursor:"crosshair",background:"#101e2cdd",border:"1px solid #85c9dd",borderRadius:6}}
         onClick={event => {
@@ -1194,6 +1212,8 @@ function Map() {
           centerMapOn(tile(target.x), tile(target.y));
         }}>
         <image href={earthMapArt+"overview.webp"} width={mapSize} height={mapSize}/>
+        {earthLandmarks.map(({key,cell:[x,y]})=><circle key={key} cx={x-.5} cy={y-.5} r="2"
+          fill={key==="crater"?"#ff934c":"#84eaff"} stroke="#152332" strokeWidth=".9"/>)}
         {baseDot && <circle cx={baseDot.x} cy={baseDot.y} r="2.5" fill="#8cffcf"/>}
         <rect data-map-viewport x={mapFocus.x} y={mapFocus.y} width={viewport.width / EARTH_TILE_SIZE}
           height={viewport.height / EARTH_TILE_SIZE} fill="#b8efff44" stroke="#c6f5ff" strokeWidth=".8"/>

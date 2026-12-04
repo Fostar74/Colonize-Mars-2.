@@ -4,8 +4,8 @@ import {visibleTerrainChunks} from "./planetMap";
 
 // Each decoded terrain tile is about 18 MiB. Retain a small number beyond the viewport.
 const retainedChunks=6;
-const terrainVersion="?v=drone-focus";
-const padNames=["plain","rock","shore","plateau"];
+const terrainVersion="?v=earth-267";
+const padNames=["plain","rock","shore","plateau","island"];
 export const earthMapArt=(process.env.PUBLIC_URL||"")+"/earth-map/";
 
 export default function useEarthTerrain(viewport,scale,offset) {
