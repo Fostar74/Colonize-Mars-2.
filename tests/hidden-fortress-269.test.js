@@ -8,7 +8,8 @@ const {spawnSync}=require("node:child_process");
 const SQLite = require("better-sqlite3");
 const tactics = require("../shared/fortressTactics");
 const { categories } = require("../src/shared/unitEconomy");
-const { obstacles,temporaryArmy,periodAt } = require("../src/shared/hiddenFortress");
+const {profileFor,armyPopulation}=require("../src/shared/unitProfiles");
+const { obstacles,temporaryArmy,draftGroupFor,periodAt } = require("../src/shared/hiddenFortress");
 
 const directory=mkdtempSync(join(tmpdir(),"fortress-269-"));
 process.env.DATABASE_PATH=join(directory,"game.sqlite");
@@ -17,7 +18,7 @@ const Game=require("../database/database");
 const monday=Date.UTC(2026,11,7,0,5);
 
 const chosen=["Explorer Trooper","Pulse Sniper","Mech Walker","Gene Warrior"];
-const armyFor=units=>Object.fromEntries(units.map(unit=>[unit,100]));
+const armyFor=units=>Object.fromEntries(units.map(unit=>[unit,Math.floor(100/profileFor(unit).population)]));
 const upgradesFor=army=>Object.fromEntries(Object.keys(army).map(unit=>[unit,{attack:10,defense:10}]));
 function input(status) {
   return {requestId:randomUUID(),week:status.week,day:status.day,obstacle:status.nextObstacle.number,
@@ -41,6 +42,14 @@ test("Draft offers remain secret and fixed across restarts until a valid committ
     const first=status();
     assert.equal(first.attemptsRemaining,5);
     assert.equal(first.troopTypes.length,17);
+    for(const unit of first.troopTypes){
+      const population=profileFor(unit).population;
+      assert.ok(population<=100,unit);
+      assert.deepEqual(draftGroupFor(unit),{population,count:Math.floor(100/population)});
+    }
+    assert.deepEqual(armyFor(["Hover Drone Rider","Missile Carrier","Particle Blaster","Orbital Strike Beacon"]),{
+      "Hover Drone Rider":16,"Missile Carrier":16,"Particle Blaster":12,"Orbital Strike Beacon":10
+    });
     assert.equal(first.offers.length,2);
     assert.notEqual(first.offers[0].commanderId,first.offers[1].commanderId);
     assert.ok(first.offers.every(offer=>Object.keys(offer).sort().join(",")==="commanderId,id"));
@@ -60,10 +69,11 @@ test("Draft offers remain secret and fixed across restarts until a valid committ
     assert.deepEqual(started.battle.sides[0].map(group=>group.unit).sort(),[...chosen].sort());
     assert.deepEqual(started.battle.sides[1].map(group=>group.unit).sort(),[...secret[0].units].sort());
     for(const side of started.battle.sides)for(const group of side){
-      assert.equal(group.count,100);
+      assert.equal(group.count,armyFor([group.unit])[group.unit]);
       assert.equal(group.hp,group.maxHp);
-      assert.equal(group.hp,Math.ceil(require("../src/shared/unitProfiles").unitCombatStats(group.unit,{attack:10,defense:10}).health*100));
+      assert.equal(group.hp,Math.ceil(require("../src/shared/unitProfiles").unitCombatStats(group.unit,{attack:10,defense:10}).health*group.count));
     }
+    assert.ok(started.battle.sides.every(side=>armyPopulation(Object.fromEntries(side.map(group=>[group.unit,group.count])))<=400));
     assert.equal(status().attemptsRemaining,4);
     assert.deepEqual(status().offers,[]);
     assert.deepEqual(game.fortressAttempt(player,request,monday),started);
@@ -79,7 +89,10 @@ test("Draft offers remain secret and fixed across restarts until a valid committ
       assert.equal(report.result.rulesVersion,3);
       assert.equal(Object.keys(report.army).length,4);
       assert.equal(Object.keys(report.obstacle.army).length,4);
-      assert.ok(Object.values({...report.army,...report.obstacle.army}).every(count=>count===100));
+      for(const roster of [report.army,report.obstacle.army]){
+        assert.deepEqual(roster,armyFor(Object.keys(roster)));
+        assert.ok(armyPopulation(roster)<=400);
+      }
       assert.ok(Object.values(report.snapshot.bonuses.unitUpgrades).every(level=>level.attack===10&&level.defense===10));
       assert.notEqual(report.obstacle.opponentId,row.commander_id);
       assert.deepEqual(report.snapshot.equipped,{});
@@ -113,25 +126,31 @@ test("Draft uses canonical target damage, equal HP, and one full heal",()=>{
   const army=armyFor(units),unitUpgrades=upgradesFor(army);
   const create=()=>tactics.createBattle({army,unitUpgrades},{unitUpgrades},1,{draftArmy:army});
   for(const target of units){
-    const battle=create(), attacker=battle.sides[0][0];
+    const battle=create(), attacker=battle.sides[0].find(group=>group.unit==="Mech Walker");
     const rival=battle.sides[1].find(group=>group.unit===target);
     const category=rival.category;
     assert.equal(rival.hp,battle.sides[0].find(group=>group.unit===target).hp);
+    const startingCount=attacker.count;
     const [hit]=tactics.strike(battle,attacker.unit,target);
     const stats=unitCombatStats(attacker.unit,{attack:10,defense:10});
-    assert.equal(hit.damage,Math.round(Math.min(rival.original*rival.hp,100*stats.attack[category])));
+    assert.equal(hit.damage,Math.round(Math.min(rival.original*rival.hp,startingCount*stats.attack[category])));
   }
   const battle=create();
-  const group=battle.sides[0][0];
-  group.count=18;
+  const group=battle.sides[0].find(unit=>unit.unit==="Mech Walker");
+  group.count=3;
   assert.ok(tactics.publicBattle(1,battle,1).fullHealTargets.includes(group.unit));
   group.spent=true;
   const heal=tactics.regenerate(battle,group.unit)[0];
-  assert.equal(heal.count,100);
-  assert.equal(heal.revived,82);
+  assert.equal(heal.count,20);
+  assert.equal(heal.revived,17);
+  assert.equal(heal.hp,Math.ceil(20*group.hp));
   assert.equal(group.spent,true);
   group.count=10;
   assert.equal(tactics.regenerate(battle,group.unit),null);
+  const oldArmy={...army,"Mech Walker":100};
+  const oldState=JSON.parse(JSON.stringify(tactics.createBattle({army,unitUpgrades},{unitUpgrades},1,{draftArmy:oldArmy})));
+  oldState.sides[0].find(group=>group.unit==="Mech Walker").count=9;
+  assert.equal(tactics.regenerate(oldState,"Mech Walker")[0].count,100);
   const thresholdStrike=fraction=>{
     const state=create();
     const enemy=state.sides[1][0],attacker=state.sides[0][1];

@@ -3,7 +3,15 @@ const requiredLevel = 10;
 const dayMs = 86400000;
 const weekMs = dayMs * 7;
 const { categories } = require("./unitEconomy");
+const { profileFor } = require("./unitProfiles");
 const units = Object.values(categories).flat();
+const draftGroupBudget = 100;
+
+function draftGroupFor(unit) {
+  const population = profileFor(unit)?.population;
+  if (!Number.isSafeInteger(population) || population < 1) return null;
+  return { population, count: Math.floor(draftGroupBudget / population) };
+}
 const temporaryArmy = Object.freeze(Object.fromEntries(units.map(unit => [unit, 100])));
 const rewardForRank = rank => [150, 130, 120][rank - 1] ?? 50;
 
@@ -27,4 +35,4 @@ function periodAt(now) {
   return { day, week, nextDay: day + dayMs, nextWeek: week + weekMs };
 }
 
-module.exports = { maxAttempts, requiredLevel, dayMs, weekMs, temporaryArmy, obstacles, rewardForRank, periodAt };
+module.exports = { maxAttempts, requiredLevel, dayMs, weekMs, temporaryArmy, draftGroupFor, obstacles, rewardForRank, periodAt };

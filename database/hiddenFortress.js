@@ -1,7 +1,7 @@
 const { createHash, randomInt, randomUUID } = require("node:crypto");
 const tactics = require("../shared/fortressTactics");
 const { unitCombatStats } = require("../src/shared/unitProfiles");
-const { temporaryArmy, obstacles, requiredLevel, maxAttempts, rewardForRank, periodAt, dayMs } = require("../src/shared/hiddenFortress");
+const { temporaryArmy, draftGroupFor, obstacles, requiredLevel, maxAttempts, rewardForRank, periodAt, dayMs } = require("../src/shared/hiddenFortress");
 
 const ranking = `WITH results AS (
   SELECT entrant, player_id, commander_id, MAX(obstacle * victory) AS cleared,
@@ -109,9 +109,9 @@ function finish(db,id,battle,now) {
   return report;
 }
 
-const troopTypes=Object.keys(temporaryArmy);
+const troopTypes=Object.keys(temporaryArmy).filter(unit=>draftGroupFor(unit)?.count>0);
 const isRoster=units=>Array.isArray(units)&&units.length===4&&new Set(units).size===4&&units.every(unit=>troopTypes.includes(unit));
-const armyFor=units=>Object.fromEntries(troopTypes.filter(unit=>units.includes(unit)).map(unit=>[unit,100]));
+const armyFor=units=>Object.fromEntries(troopTypes.filter(unit=>units.includes(unit)).map(unit=>[unit,draftGroupFor(unit).count]));
 const fixedUpgrades=army=>Object.fromEntries(Object.keys(army).map(unit=>[unit,{attack:10,defense:10}]));
 
 function draw(pool,count) {
@@ -144,7 +144,7 @@ function reserve(db,entrant,requestId,period,now,knightLevel,expected) {
   const offers=offersFor(db,entrant,period.day,usedToday+1);
   const units=expected?expected.units:draw(troopTypes,4);
   const selected=expected?offers.find(offer=>offer.id===expected.opponentId):draw(offers,1)[0];
-  if(!isRoster(units)||!selected)return {error:"draft"};
+  if(!isRoster(units)||!selected||!isRoster(selected.units))return {error:"draft"};
   const army=armyFor(units);
   const garrison=armyFor(selected.units);
   const obstacle={number:stage.number,boss:stage.boss,opponentId:selected.commanderId,army:garrison,unitUpgrades:fixedUpgrades(garrison)};
