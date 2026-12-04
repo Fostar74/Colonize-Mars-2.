@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, clampCameraOffset, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry } = require("../src/shared/planetMap");
-const offset = { x: -5350, y: -5500 };
+const { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, clampCameraOffset, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, visibleTerrainChunks } = require("../src/shared/planetMap");
+const offset = { x: -4815, y: -4950 };
 const near = (actual, expected) => {
   assert.ok(Math.abs(actual.x - expected.x) < 1e-9);
   assert.ok(Math.abs(actual.y - expected.y) < 1e-9);
@@ -11,8 +11,8 @@ const overlaps = (a, b) => Math.abs(a.x - b.x) < (a.width + b.width) / 2 &&
 
 test("square tiles preserve logical coordinates and a shared route anchor", () => {
   assert.equal(planets.earth.size, 100);
-  assert.equal(planets.mars.size, 200);
-  assert.equal(EARTH_TILE_SIZE, 120);
+  assert.equal(planets.mars.size, 100);
+  assert.equal(EARTH_TILE_SIZE, 108);
   const scale = EARTH_TILE_SIZE;
   near(unproject(project(99.5, .5, scale, offset), scale, offset), { x: 99.5, y: .5 });
   const origin = project(0, 0, scale, offset);
@@ -82,4 +82,14 @@ test("the decorative march curve keeps its original endpoints", () => {
   near(routeGeometry(from, to, 0).point, from);
   near(routeGeometry(from, to, 1).point, to);
   assert.notEqual(routeGeometry(from, to, .5).point.y, (from.y + to.y) / 2);
+});
+
+test("the terrain renderer only selects camera-visible chunks within the square map",()=>{
+  assert.deepEqual(visibleTerrainChunks({width:390,height:844},108,{x:0,y:0}).map(chunk=>chunk.key),["0-0"]);
+  assert.deepEqual(visibleTerrainChunks({width:1280,height:800},108,{x:-9500,y:-10000}).map(chunk=>chunk.key),["8-9","9-9"]);
+  const art={width:100,height:75};
+  const at={x:50,y:50};
+  const original=spriteBounds(arrangeMarkers([["castle",[at]]],120,{x:0,y:0})[0],art);
+  const resized=spriteBounds(arrangeMarkers([["castle",[at]]],108,{x:0,y:0})[0],art);
+  near(resized,{width:original.width*.9,height:original.height*.9,x:original.x*.9,y:original.y*.9});
 });

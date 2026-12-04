@@ -15,7 +15,8 @@ const {hour, constructionTarget, constructionApUnit, firstTime, gatheringStart, 
 const marketProducts = require("../src/shared/allianceMarket");
 const {boostedDuration} = require("./marketBoosts");
 const {labyrinthMonster,createBattle,updateFormerBoss,strike,strikeAutomatically} = require("./labyrinthCombat");
-const {replenishMissingMines} = require("./externalMines");
+const {replenishMissingMines,releaseMine,refillIdleMines} = require("./externalMines");
+const {terrainAt,suitableBase} = require("../src/shared/earthGeography");
 const {placedMapObjects}=require("./mapObjects");
 const {calculateCargoCapacity,calculateLoot,resourceNames,unprotectedResources} = require("./pvpLoot");
 const {xpForKills,awardHuman} = require("./combatXp");
@@ -409,7 +410,6 @@ function initializeDatabase() {
     db.exec("CREATE INDEX IF NOT EXISTS resource_gathering_reports_user ON resource_gathering_reports(user_id,id)");
     if (!db.prepare("PRAGMA table_info(resource_mines)").all().some(column => column.name === "gathering_units")) db.exec("ALTER TABLE resource_mines ADD COLUMN gathering_units TEXT NOT NULL DEFAULT '{}' ");
     db.exec("CREATE INDEX IF NOT EXISTS resource_mines_claimed ON resource_mines(claimed_by,arrives_at)");
-    replenishMissingMines(db);
     db.exec("CREATE TABLE IF NOT EXISTS player_tokens (user_id INTEGER PRIMARY KEY REFERENCES users(id), balance INTEGER NOT NULL DEFAULT 0, last_free_spin INTEGER NOT NULL DEFAULT 0)");
     db.exec("CREATE TABLE IF NOT EXISTS wheel_spins (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), spun_at INTEGER NOT NULL, reward_id INTEGER NOT NULL, free INTEGER NOT NULL)");
     db.exec("CREATE TABLE IF NOT EXISTS ranking_points (user_id INTEGER PRIMARY KEY REFERENCES users(id), construction_points INTEGER NOT NULL DEFAULT 0)");
@@ -547,6 +547,7 @@ class DatabaseManager {
     earthChapter.migrate(db);
     playerAvatars.migrate(db);
     orangeEmpireMines.migrate(db);
+    db.transaction(()=>{refillIdleMines(db);replenishMissingMines(db);}).immediate();
     this.sideQuests = new SideQuests(db,this);
     if(process.env.RENDER==="true"&&Date.now()>=novaInvasionTestStart&&Date.now()<novaInvasionTestEnd){
       const alliance=db.prepare("SELECT id,name FROM alliances WHERE name='NOVA LEGION' COLLATE NOCASE").get();
@@ -633,22 +634,25 @@ class DatabaseManager {
   }
 
   chooseSpawn(objects=placedMapObjects(db)) {
-    // Randomized peripheral spawn: bases start in the outer 15 tiles of
-    // the 100x100 map, leaving the central region for exploration.
-    // Shuffle all eligible coordinates so a fresh database never
-    // deterministically assigns the same first position.
-    const crypto = require("crypto");
-    const blocked=blockedMapTiles(objects);
-    for(const {x,y} of [...alienBases,...spaceStations])blocked.add(tileKey(x,y));
-    const candidates = [];
-    for (let x = 1; x <= 100; x++) {
-      for (let y = 1; y <= 100; y++) {
-        if (x > 15 && x < 86 && y > 15 && y < 86) continue;
-        if (!blocked.has(tileKey(x,y))) candidates.push({ x, y });
+    const blocked=blockedMapTiles([...objects,...alienBases,...spaceStations]);
+    const bases=db.prepare("SELECT x,y FROM base_positions").all();
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='orange_empire_commanders'").get()){
+      bases.push(...db.prepare("SELECT x,y FROM orange_empire_commanders").all());
+    }
+    const clearance=new Set(bases.flatMap(({x,y})=>Array.from({length:25},(_,index)=>
+      tileKey(x+index%5-2,y+Math.floor(index/5)-2))));
+    const plains=[], otherLand=[];
+    for(let x=1;x<=100;x++){
+      for(let y=1;y<=100;y++){
+        if(x>15&&x<86&&y>15&&y<86)continue;
+        const key=tileKey(x,y);
+        if(blocked.has(key)||clearance.has(key)||!suitableBase(x,y))continue;
+        (terrainAt(x,y)==="p"?plains:otherLand).push({x,y});
       }
     }
-    if (!candidates.length) throw new Error("No available peripheral spawn position");
-    return candidates[crypto.randomInt(candidates.length)];
+    const candidates=plains.length?plains:otherLand;
+    if(!candidates.length)throw new Error("No suitable peripheral base position is available.");
+    return candidates[require("crypto").randomInt(candidates.length)];
   }
 
   // Allocates a unique base tile within a transaction; existing saved bases are respected.
@@ -4906,7 +4910,6 @@ Rewards are distributed per participating player, not once per alliance. / На�
     return db.transaction(()=>{
       const active=db.prepare("SELECT * FROM resource_mines WHERE claimed_by IS NOT NULL ORDER BY id").all();
       let settled=0;
-      const retired=[];
       for(const mine of active){
         if(!mine.gathering_started_at || !mine.gathering_rate) continue;
         const units=JSON.parse(mine.gathering_units||"{}");
@@ -4925,27 +4928,17 @@ Rewards are distributed per participating player, not once per alliance. / На�
           .run(JSON.stringify(current.resources),mine.claimed_by);
         db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),mine.claimed_by);
         this.recordGatheringReturn(mine.claimed_by,mine,key,collectedLimit,mine.gathering_units||"{}",finishAt,depleted?"depleted":"cargo_full");
-        if(!depleted){
-          db.prepare("UPDATE resource_mines SET amount=?,claimed_by=NULL,launched_at=NULL,arrives_at=NULL,origin_x=NULL,origin_y=NULL,gathering_started_at=NULL,gathering_rate=NULL,gathering_units='{}' WHERE id=?")
-            .run(Math.max(0,Number(mine.amount)-collectedLimit),mine.id);
-          settled++;
-          continue;
+        if(depleted){
+          this.sideQuests.record(mine.claimed_by,"mine",null,1,finishAt);
+          releaseMine(db,mine.id);
+        }else{
+          releaseMine(db,mine.id,Math.max(0,Number(mine.amount)-collectedLimit));
         }
-        // The collector and remaining stock still identify this depletion.
-        if(collectedLimit>0)this.sideQuests.record(mine.claimed_by,"mine",null,1,finishAt);
-        retired.push(mine);
-        db.prepare("DELETE FROM resource_mines WHERE id=? AND claimed_by=?").run(mine.id,mine.claimed_by);
         settled++;
       }
-      // Repair empty, unclaimed rows left by legacy withdrawals without paying twice.
-      const empty=db.prepare("SELECT id,x,y FROM resource_mines WHERE claimed_by IS NULL AND amount<=0").all();
-      for(const mine of empty){
-        retired.push(mine);
-        db.prepare("DELETE FROM resource_mines WHERE id=? AND claimed_by IS NULL").run(mine.id);
-        settled++;
-      }
-      orangeEmpireMines.settle(db,now,retired);
-      replenishMissingMines(db,retired);
+      orangeEmpireMines.settle(db,now);
+      refillIdleMines(db);
+      replenishMissingMines(db);
       return settled;
     }).immediate();
   }

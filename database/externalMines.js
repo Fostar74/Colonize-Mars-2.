@@ -1,46 +1,56 @@
 const alienBases = require("../src/shared/alienBases");
 const stations = require("../src/shared/spaceStations");
-
 const {placedMapObjects} = require("./mapObjects");
 const {tileKey, blockedMapTiles, reserveTileAndNeighbors} = require("../src/shared/mapSpacing");
+const {size,centralReserved,terrainAt,resourceTerrain} = require("../src/shared/earthGeography");
 
 const types = ["gold", "iron", "water", "solar"];
 const stock = 5000;
 const minesPerResource = 20;
 
 function blockedMineTiles(db) {
-  const blocked = blockedMapTiles(placedMapObjects(db));
-  for (const {x,y} of [...alienBases,...stations]) blocked.add(tileKey(x,y));
-  return blocked;
+  return blockedMapTiles([...placedMapObjects(db),...alienBases,...stations]);
 }
 
-function createMine(db, resource, blocked=blockedMineTiles(db)) {
+function createMine(db, resource, blocked) {
   const available=[];
-  for (let x=1; x<=100; x++) {
-    for (let y=1; y<=100; y++) {
-      if (Math.hypot(x-50,y-50)>15 && !blocked.has(tileKey(x,y))) available.push({x,y});
+  const salt=types.indexOf(resource)+1;
+  for (let x=1; x<=size; x++) {
+    for (let y=1; y<=size; y++) {
+      if (!centralReserved(x,y) && !blocked.has(tileKey(x,y)) && terrainAt(x,y)===resourceTerrain[resource]) {
+        available.push({x,y,order:(Math.imul(x+salt*131,73856093)^Math.imul(y+salt*71,19349663))>>>0});
+      }
     }
   }
-  if (!available.length) throw new Error("No free map tile is available for a resource mine.");
-  const {x,y}=available[Math.floor(Math.random()*available.length)];
-  reserveTileAndNeighbors(blocked,x,y);
-  db.prepare("INSERT INTO resource_mines(resource,x,y,amount) VALUES (?,?,?,?)").run(resource,x,y,stock);
+  available.sort((a,b)=>a.order-b.order);
+  const spot=available[0];
+  if(!spot)throw new Error("No suitable map tile is available for "+resource+".");
+  reserveTileAndNeighbors(blocked,spot.x,spot.y);
+  db.prepare("INSERT INTO resource_mines(resource,x,y,amount) VALUES (?,?,?,?)").run(resource,spot.x,spot.y,stock);
 }
 
-function replenishMissingMines(db, retired=[]) {
+function replenishMissingMines(db) {
   db.transaction(()=>{
-    // Match the visible map boundary. Keep legacy deposits inside it available
-    // to existing marches, without counting them against the visible quota.
+    // Existing sites remain reserved, including empty sites and active leases.
     const counts=new Map(db.prepare(`SELECT resource,COUNT(*) AS count FROM resource_mines
-      WHERE amount>0 AND (x-50)*(x-50)+(y-50)*(y-50)>225 GROUP BY resource`)
+      WHERE (x-50)*(x-50)+(y-50)*(y-50)>225 GROUP BY resource`)
       .all().map(({resource,count})=>[resource,count]));
     if(types.every(resource=>(counts.get(resource)||0)>=minesPerResource))return;
     const blocked=blockedMineTiles(db);
-    for(const {x,y} of retired)reserveTileAndNeighbors(blocked,x,y);
-    for (const resource of types) {
-      for (let i=(counts.get(resource)||0);i<minesPerResource;i++) createMine(db,resource,blocked);
+    for(const resource of types){
+      for(let i=counts.get(resource)||0;i<minesPerResource;i++)createMine(db,resource,blocked);
     }
   }).immediate();
 }
 
-module.exports={replenishMissingMines,blockedMineTiles};
+function releaseMine(db,id,remaining=stock) {
+  db.prepare(`UPDATE resource_mines SET amount=?,claimed_by=NULL,launched_at=NULL,arrives_at=NULL,
+    origin_x=NULL,origin_y=NULL,gathering_started_at=NULL,gathering_rate=NULL,gathering_units='{}' WHERE id=?`).run(remaining,id);
+}
+
+function refillIdleMines(db) {
+  db.prepare(`UPDATE resource_mines SET amount=? WHERE amount<=0 AND claimed_by IS NULL
+    AND NOT EXISTS (SELECT 1 FROM orange_empire_mine_marches WHERE external_id=resource_mines.id)`).run(stock);
+}
+
+module.exports={replenishMissingMines,blockedMineTiles,releaseMine,refillIdleMines};
