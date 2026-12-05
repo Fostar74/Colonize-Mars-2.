@@ -31,6 +31,10 @@ const cameraOffset = (world, viewport, scale, size) => clampCameraOffset({
   x: viewport.width / 2 - world.x * scale,
   y: viewport.height / 2 - world.y * scale,
 }, viewport, scale, size);
+function zoomViewport(size, zoom, worldSize) {
+  const screen = {width:Math.min(size.width,worldSize*zoom),height:Math.min(size.height,worldSize*zoom)};
+  return {screen,viewport:{width:screen.width/zoom,height:screen.height/zoom}};
+}
 const visible = (point, width, height, margin = 0) =>
   point.x >= -margin && point.y >= -margin && point.x <= width + margin && point.y <= height + margin;
 
@@ -196,4 +200,4 @@ function paintTerrain(ctx,{planet,width,height,scale,offset,chunks=[],landmarks=
   ctx.restore();
 }
 
-module.exports = { planets, alienTier, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, clampCameraOffset, visibleTerrainChunks, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain };
+module.exports = { zoomViewport, planets, alienTier, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, clampCameraOffset, visibleTerrainChunks, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain };

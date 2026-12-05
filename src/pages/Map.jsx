@@ -43,7 +43,7 @@ import spaceStations from "../shared/spaceStations";
 import {earthLandmarks} from "../shared/earthLandmarks";
 import EarthLandmarkEffects from "../components/EarthLandmarkEffects";
 import useEarthTerrain,{earthMapArt} from "../shared/useEarthTerrain";
-const { planets, alienTier, EARTH_TILE_SIZE, unproject, markerPoint, cameraOffset, clampCameraOffset, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain } = planetMap;
+const { planets, alienTier, EARTH_TILE_SIZE, unproject, markerPoint, cameraOffset, clampCameraOffset, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain, zoomViewport } = planetMap;
 const {units, defaultFormation, normalizeFormation}=formations;
 const allianceMineArtDirectory=(process.env.PUBLIC_URL||"").replace(/\/$/,"")+"/alliance-mines/";
 const allianceMineArtKey=mine=>mine.resource+"-"+(mine.status==="construction"?"construction":"completed");
@@ -183,10 +183,11 @@ function Map() {
   const [mapError, setMapError] = useState("");
   const [selectedAlien, setSelectedAlien] = useState(null);
   const [viewCenter, setViewCenter] = useState({x:50,y:50});
-  const [viewport, setViewport] = useState({width:1200,height:800});
+  const [windowSize, setWindowSize] = useState({width:window.innerWidth,height:window.innerHeight});
+  const [zoom,setZoom]=useState(1);
+  const {screen,viewport}=zoomViewport(windowSize,zoom,EARTH_TILE_SIZE*mapSize);
   useEffect(()=>{
-    const worldSize = EARTH_TILE_SIZE * planets.earth.size;
-    const resize=()=>setViewport({width:Math.min(worldSize, window.innerWidth),height:Math.min(worldSize, window.innerHeight)});
+    const resize=()=>setWindowSize({width:window.innerWidth,height:window.innerHeight});
     resize();window.addEventListener("resize",resize);return()=>window.removeEventListener("resize",resize);
   },[]);
   useEffect(() => {
@@ -453,6 +454,11 @@ function Map() {
 
   const mothershipEvent = campaign.mothershipEvent;
   const offset = cameraOffset({ x: viewCenter.x - .5, y: viewCenter.y - .5 }, viewport, EARTH_TILE_SIZE, mapSize);
+  const toggleZoom=()=>{
+    const center=unproject({x:viewport.width/2,y:viewport.height/2},EARTH_TILE_SIZE,offset);
+    setViewCenter({x:center.x+.5,y:center.y+.5});
+    setZoom(zoom===1?.5:1);
+  };
   const {chunks,pads,landmarks}=useEarthTerrain(viewport,EARTH_TILE_SIZE,offset);
   const resourceSiteName=resource=>({
     gold:t("Gold Mine","Златна мина"),iron:t("Iron Mine","Желязна мина"),
@@ -506,8 +512,8 @@ function Map() {
     const { width, height } = viewport;
     const ctx = canvasRef.current.getContext("2d");
     const labels = labelRef.current.getContext("2d");
-    ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-    labels.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    ctx.setTransform(pixelRatio*zoom, 0, 0, pixelRatio*zoom, 0, 0);
+    labels.setTransform(pixelRatio*zoom, 0, 0, pixelRatio*zoom, 0, 0);
     labels.clearRect(0, 0, width, height);
     paintTerrain(ctx, { planet: planets.earth, width, height,
       scale: EARTH_TILE_SIZE, offset, chunks,pads,landmarks,occupied:markers,grid,quality });
@@ -579,7 +585,7 @@ function Map() {
       labels.strokeText(marker.title, position.x, position.y, textWidth);
       labels.fillText(marker.title, position.x, position.y, textWidth);
     }
-  }, [markers, grid, quality, offset, chunks,pads,landmarks,viewport, pixelRatio]);
+  }, [markers, grid, quality, offset, chunks,pads,landmarks,viewport, pixelRatio, zoom]);
 
   const centerMapOn = (x, y) => setViewCenter({x,y});
   const goToMyBase = () => {
@@ -607,7 +613,7 @@ function Map() {
     drag.y = event.clientY;
     setViewCenter(previous => {
       const current = cameraOffset({ x: previous.x - .5, y: previous.y - .5 }, viewport, EARTH_TILE_SIZE, mapSize);
-      const bounded = clampCameraOffset({ x: current.x + dx, y: current.y + dy }, viewport, EARTH_TILE_SIZE, mapSize);
+      const bounded = clampCameraOffset({ x: current.x + dx/zoom, y: current.y + dy/zoom }, viewport, EARTH_TILE_SIZE, mapSize);
       if (bounded.x === current.x && bounded.y === current.y) return previous;
       const center = unproject({ x: viewport.width / 2, y: viewport.height / 2 }, EARTH_TILE_SIZE, bounded);
       return { x: center.x + .5, y: center.y + .5 };
@@ -1094,7 +1100,7 @@ function Map() {
           })}
         </section>);
   const screenPoint = point => markerPoint(point, EARTH_TILE_SIZE, offset);
-  const edgeHudInset = Math.min(EARTH_TILE_SIZE + 8, viewport.height * .22);
+  const edgeHudInset = Math.min(EARTH_TILE_SIZE + 8, screen.height * .22);
   const mapOffset = { x: 0, y: 0 };
   const baseDot = ownBase && markerPoint(ownBase, 1, mapOffset);
   const mapFocus = unproject({ x: 0, y: 0 }, EARTH_TILE_SIZE, offset);
@@ -1110,8 +1116,8 @@ function Map() {
   return (
     <div
       style={{
-        height: viewport.height,
-        maxWidth: viewport.width,
+        height: screen.height,
+        maxWidth: screen.width,
         backgroundColor: "#2d2d2d",
         overflow: "hidden",
         position: "relative",
@@ -1119,8 +1125,8 @@ function Map() {
     >
       <canvas
         ref={canvasRef}
-        width={Math.round(viewport.width * pixelRatio)}
-        height={Math.round(viewport.height * pixelRatio)}
+        width={Math.round(screen.width * pixelRatio)}
+        height={Math.round(screen.height * pixelRatio)}
         style={{
           display: "block",
           cursor: dragRef.current ? "grabbing" : "grab",
@@ -1137,8 +1143,10 @@ function Map() {
         title={hoveredTitle}
       />
 
-      <EarthLandmarkEffects landmarks={landmarks} offset={offset} scale={EARTH_TILE_SIZE}
-        markers={markers} enabled={!marsOpen && quality!=="Low"}/>
+      <div aria-hidden="true" style={{position:"absolute",inset:0,transform:`scale(${zoom})`,transformOrigin:"top left",pointerEvents:"none"}}>
+        <EarthLandmarkEffects landmarks={landmarks} offset={offset} scale={EARTH_TILE_SIZE}
+          markers={markers} enabled={!marsOpen && quality!=="Low"}/>
+      </div>
 
       {!!routes.length && <svg width="100%" height="100%" viewBox={`0 0 ${viewport.width} ${viewport.height}`}
         preserveAspectRatio="none" style={{position:"absolute",inset:0,pointerEvents:"none"}}>
@@ -1174,10 +1182,15 @@ function Map() {
           </g>;
         })}
       </svg>}
-      <canvas ref={labelRef} width={Math.round(viewport.width * pixelRatio)} height={Math.round(viewport.height * pixelRatio)} aria-hidden="true"
+      <canvas ref={labelRef} width={Math.round(screen.width * pixelRatio)} height={Math.round(screen.height * pixelRatio)} aria-hidden="true"
         style={{position:"absolute",inset:0,width:"100%",height:"100%",pointerEvents:"none"}} />
 
       <div style={{position:"absolute",right:12,top:12,zIndex:11,display:"flex",gap:5}}>
+        {!marsOpen&&<button type="button" aria-label={t("Map zoom 100% / 50%","Мащаб на картата 100% / 50%")}
+          aria-pressed={zoom===.5} onClick={toggleZoom} style={{border:"1px solid #90dcff",borderRadius:6,
+            background:"#164c63",color:"#fff",padding:"8px 10px",fontSize:13,cursor:"pointer",whiteSpace:"nowrap"}}>
+          <span style={{fontWeight:zoom===1?800:400,opacity:zoom===1?1:.7}}>100%</span> / <span style={{fontWeight:zoom===.5?800:400,opacity:zoom===.5?1:.7}}>50%</span>
+        </button>}
         {[
           {mars:false,label:t("EARTH","ЗЕМЯ")+" · 100×100"},
           {mars:true,label:t("MARS","МАРС")+" · "+t("Locked","Заключен")},

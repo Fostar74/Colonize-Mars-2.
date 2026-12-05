@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, clampCameraOffset, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, visibleTerrainChunks } = require("../src/shared/planetMap");
+const { zoomViewport, planets, EARTH_TILE_SIZE, project, unproject, markerPoint, cameraOffset, clampCameraOffset, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, visibleTerrainChunks } = require("../src/shared/planetMap");
 const offset = { x: -4815 * .9, y: -4950 * .9 };
 const near = (actual, expected) => {
   assert.ok(Math.abs(actual.x - expected.x) < 1e-9);
@@ -45,6 +45,21 @@ test("camera clamps all four corners, touch overscroll, and resize at fixed scal
     }
   }
   near(clampCameraOffset({ x: -40, y: 30 }, { width: span, height: span }, scale, size), { x: 0, y: 0 });
+});
+
+test("half zoom preserves center, doubles visible range and clamps the edge",()=>{
+  const size={width:390,height:844},worldSize=100*EARTH_TILE_SIZE;
+  const center={x:35,y:62};
+  const full=zoomViewport(size,1,worldSize);
+  const half=zoomViewport(size,.5,worldSize);
+  assert.deepEqual(half.screen,full.screen);
+  assert.equal(half.viewport.width,full.viewport.width*2);
+  for(const {viewport} of [full,half]){
+    const offset=cameraOffset(center,viewport,EARTH_TILE_SIZE,100);
+    near(unproject({x:viewport.width/2,y:viewport.height/2},EARTH_TILE_SIZE,offset),center);
+    near(cameraOffset({x:100,y:0},viewport,EARTH_TILE_SIZE,100),{x:viewport.width-worldSize,y:0});
+  }
+  assert.equal(zoomViewport({width:worldSize,height:800},.5,worldSize).viewport.width,worldSize);
 });
 
 test("full-height sprites fill the ground slot and select the visible painted roof", () => {
