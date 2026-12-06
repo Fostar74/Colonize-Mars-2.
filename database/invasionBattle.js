@@ -1,4 +1,5 @@
 const defense=require("./allianceDefense");
+const {legacyCombatProfileVersion}=require("../src/shared/unitProfiles");
 const {fight,playerTypes}=require("../shared/combatEngine");
 const {defaultFormation}=require("../src/shared/formations");
 
@@ -18,6 +19,7 @@ function resolve(db,game,event,attack,participant,random) {
   const aliens=Object.fromEntries(Object.entries(game.getLegacyAlienArmy(level))
     .map(([unit,count])=>[unit,Math.ceil(count*1.5)]));
   const result=fight(aliens,home,null,owner.bonuses,{
+    combatProfileVersion:attack.combat_profile_version??legacyCombatProfileVersion,
     playerDefense:true,attackerIsAlien:true,trackEffectiveDamage:true,trackGridContribution:true,trace:true,random,
     defenseGridLevel:current?.structures["Defense Grid"],
     defenderFormation:owner.formation,defenderContingents:support,
@@ -72,7 +74,7 @@ function resolve(db,game,event,attack,participant,random) {
   }:null;
   const battle={
     level,wave:participant.waves+1,at,defeats,victory,base:{name:owners.get(attack.user_id).name,x:current?.castle.x,y:current?.castle.y},
-    rounds:result.rounds,report:result.report,traceVersion:result.traceVersion,survivors:result.survivors,
+    combatProfileVersion:result.combatProfileVersion,rounds:result.rounds,report:result.report,traceVersion:result.traceVersion,survivors:result.survivors,
     knights:{attacker:false,defender:owners.get(attack.user_id).knight},
     owners:[...owners.values()],attackingArmy:aliens,defenseGrid,enemyUnits,alienCasualties,alliancePoints,troopsWounded,troopsLost:troopsWounded,
     remaining:total(result.defenderSurvivors)+Object.values(result.contingentSurvivors).reduce((sum,army)=>sum+total(army),0),

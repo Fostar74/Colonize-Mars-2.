@@ -104,6 +104,7 @@ export default function FortressBattlefield({battle,unitArt,terrainArt,t,label,l
               <img className="fortress-troop" src={unitArt(group.unit)} width="68" height="68" alt=""/>
               <span>{label(group.unit)}</span>
               <strong>{group.count.toLocaleString(locale)} {t("troops","войници")}</strong>
+              <small>{(group.count*group.population).toLocaleString(locale)} {t("population","популация")}</small>
               <meter min="0" max={group.maxHp} value={group.hp} aria-label={t("Group life","Живот на групата")}/>
               <small>{group.hp.toLocaleString(locale)}/{group.maxHp.toLocaleString(locale)} {t("HP","живот")}</small>
               <small>{!group.count?t("Eliminated","Унищожена"):group.spent?t("Acted","Атакувала"):draft&&!side&&!healing&&!selectable?t("No target","Няма цел"):t("Ready","Готова")}</small>

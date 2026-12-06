@@ -1,6 +1,6 @@
 import React,{useState} from "react";
 import {useLanguage} from "../language";
-import {profileFor} from "./unitProfiles";
+import {armyPopulation,legacyCombatProfileVersion,profileFor} from "./unitProfiles";
 import {alienUnitLabel} from "./alienDisplay";
 import {ReportUnitImage,DefenseNetwork} from "./CombatReportArtwork";
 import PlayerAvatar from "./PlayerAvatar";
@@ -19,8 +19,6 @@ const aggregate=groups=>groups?.reduce((army,group)=>{
   army[group.unit]=(army[group.unit]||0)+group.count;
   return army;
 },{});
-const population=army=>army&&Object.keys(army).every(unit=>profileFor(unit))
-  ? Object.entries(army).reduce((sum,[unit,count])=>sum+count*profileFor(unit).population,0):null;
 
 export function ReportTime({at}) {
   const {t}=useLanguage();
@@ -54,6 +52,8 @@ export default function VisualCombatReport({battle,forward,children}) {
   const [open,setOpen]=useState(false);
   const [full,setFull]=useState(false);
   const result=battle.result||{};
+  const profileVersion=result.combatProfileVersion??legacyCombatProfileVersion;
+  const population=army=>army&&Object.keys(army).every(profileFor)?armyPopulation(army,profileVersion):null;
   const replay=result.replay||result;
   const rounds=replay.report||[];
   const first=rounds[0];

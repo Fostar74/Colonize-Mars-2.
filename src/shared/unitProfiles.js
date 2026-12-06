@@ -57,10 +57,10 @@ const pulseSniper = {
 };
 const rangedProfiles=[railgunner,pulseSniper,droneOperator];
 
-const eliteBaseAttack = 100;
-const eliteBaseHealth = 500;
-const eliteAttackStep = eliteBaseAttack / 10;
-const eliteHealthStep = eliteBaseHealth / 10;
+const combatProfileVersion = 2;
+const legacyCombatProfileVersion = 1;
+const eliteAttackStep = 10;
+const eliteHealthStep = 50;
 const eliteAttackUpgrades = Array.from({length:10}, (_, index) => ({
   values: Array(5).fill(eliteAttackStep * (index + 1))
 }));
@@ -68,16 +68,14 @@ const eliteHealthUpgrades = Array.from({length:10}, (_, index) => ({
   value: eliteHealthStep * (index + 1)
 }));
 const eliteUnitProfiles = [
-  {name:"AI General",cargo:50},
-  {name:"Gene Warrior",cargo:30}
+  {name:"AI General",cargo:50,attack:{infantry:350,mobile:400,ranged:450,artillery:500},health:500},
+  {name:"Gene Warrior",cargo:30,attack:{infantry:400,mobile:200,ranged:600,artillery:800},health:800}
 ].map(unit => ({
   ...unit,
   category:"infantry",
-  attack:{infantry:eliteBaseAttack,mobile:eliteBaseAttack,ranged:eliteBaseAttack,artillery:eliteBaseAttack},
-  wallAttack:eliteBaseAttack,
-  health:eliteBaseHealth,
+  wallAttack:0,
   range:2,
-  population:1,
+  population:10,
   requirement:{building:"Order",level:unit.name==="Gene Warrior"?3:1},
   price:{Gold:5000,Iron:5000,Water:5000,Solar:5000},
   upgradeBonusesAreCumulative:true,
@@ -91,8 +89,12 @@ function unitUpgradeMaxLevel(unit, stat) {
  if(!profile?.upgradeBonusesAreCumulative)return 10;
  return (stat==="attack"?profile.attackUpgrades:profile.healthUpgrades).length+1;
 }
-function armyPopulation(army) {
- return Object.entries(army).reduce((total,[unit,count])=>total+count*(profileFor(unit)?.population??1),0);
+function armyPopulation(army, version=combatProfileVersion) {
+ return Object.entries(army).reduce((total,[unit,count])=>{
+  const profile=profileFor(unit);
+  const weight=version===legacyCombatProfileVersion&&eliteUnitProfiles.includes(profile)?1:profile?.population??1;
+  return total+count*weight;
+ },0);
 }
 function explorerUpgrade(unit,stat,currentLevel,discount=0,speed=0){
  const profile=profileFor(unit);if(!profile)return null;
@@ -103,9 +105,15 @@ function explorerUpgrade(unit,stat,currentLevel,discount=0,speed=0){
  if(profile.upgradeBonusesAreCumulative)details.bonus=stat==="attack"?row.values:row.value;
  return details;
 }
-function unitCombatStats(unit,levels={}){
+function unitCombatStats(unit,levels={},version=combatProfileVersion){
  const profile=profileFor(unit)||explorerTrooper,attack={...profile.attack};let health=profile.health,wallAttack=Number(profile.wallAttack)||0;
  if(profile.upgradeBonusesAreCumulative){
+  const legacy=version===legacyCombatProfileVersion&&eliteUnitProfiles.includes(profile);
+  if(legacy){
+   Object.assign(attack,{infantry:100,mobile:100,ranged:100,artillery:100});
+   health=500;
+   wallAttack=100;
+  }
   const attackLevel=Math.min(profile.attackUpgrades.length,(Number(levels.attack)||1)-1);
   const defenseLevel=Math.min(profile.healthUpgrades.length,(Number(levels.defense)||1)-1);
   const values=profile.attackUpgrades[attackLevel-1]?.values??[0,0,0,0,0];
@@ -115,7 +123,7 @@ function unitCombatStats(unit,levels={}){
   wallAttack+=values[3];
   attack.artillery+=values[4];
   health+=profile.healthUpgrades[defenseLevel-1]?.value??0;
-  return {...profile,attack,wallAttack,health};
+  return {...profile,attack,wallAttack,health,population:legacy?1:profile.population};
  }
  for(let i=0;i<Math.max(0,Math.min(profile.attackUpgrades.length,(Number(levels.attack)||1)-1));i++){
   const v=profile.attackUpgrades[i].values;attack.infantry+=v[0];attack.mobile+=v[1];attack.ranged+=v[2];wallAttack+=v[3]||0;attack.artillery+=v[4];
@@ -124,4 +132,4 @@ function unitCombatStats(unit,levels={}){
  return {...profile,attack,wallAttack,health};
 }
 function explorerCombatStats(levels={}){return unitCombatStats("Explorer Trooper",levels);}
-module.exports={explorerTrooper,nanoShieldman,exoSoldier,plasmaBladesman,railgunner,pulseSniper,droneOperator,rangedProfiles,profileFor,explorerUpgrade,explorerCombatStats,unitCombatStats,resources,unitUpgradeMaxLevel,armyPopulation};
+module.exports={explorerTrooper,nanoShieldman,exoSoldier,plasmaBladesman,railgunner,pulseSniper,droneOperator,rangedProfiles,profileFor,explorerUpgrade,explorerCombatStats,unitCombatStats,resources,unitUpgradeMaxLevel,armyPopulation,eliteUnitProfiles,combatProfileVersion,legacyCombatProfileVersion};

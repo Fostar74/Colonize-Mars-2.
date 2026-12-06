@@ -2,6 +2,7 @@ const { applyCombatProfile, troopAttack, evadePercent, playerTypes, maxRevivePer
 const { applyDesertion } = require("./neuralCommand");
 const {forgeSlotPercent}=require("../src/shared/cyberKnightEquipment");
 const { categories, specialUnitCombatBonuses } = require("../src/shared/unitEconomy");
+const { combatProfileVersion,legacyCombatProfileVersion }=require("../src/shared/unitProfiles");
 const { temporaryArmy } = require("../src/shared/hiddenFortress");
 
 const alive = group => group.count > 0;
@@ -35,6 +36,7 @@ function beginRound(state) {
 }
 
 function createBattle(obstacle,bonuses,seed,{equipped={},legacy=false,draftArmy}={}) {
+  const profileVersion=draftArmy?combatProfileVersion:legacyCombatProfileVersion;
   const bySide=[bonuses,{...obstacle.combatModifiers,unitUpgrades:obstacle.unitUpgrades}];
   const sides=bySide.map((owner,side)=>{
     const army=!side&&draftArmy?draftArmy:obstacle.army;
@@ -44,9 +46,9 @@ function createBattle(obstacle,bonuses,seed,{equipped={},legacy=false,draftArmy}
       applyCombatProfile({
         ...playerTypes[unit],unit,count:legacy&&!side?temporaryArmy[unit]:count,
         original:legacy&&!side?temporaryArmy[unit]:count,row:1,wounds:0,reviveCarry:0,
-      },owner.unitUpgrades?.[unit],owner,bySide[1-side].enemyDebuffs,undefined,special));
+      },owner.unitUpgrades?.[unit],owner,bySide[1-side].enemyDebuffs,undefined,special,profileVersion));
   });
-  const state={sides,bonuses:bySide,seed,round:0,version:0,report:[],outcome:null};
+  const state={combatProfileVersion:profileVersion,sides,bonuses:bySide,seed,round:0,version:0,report:[],outcome:null};
   if(draftArmy){
     state.rulesVersion=3;
     state.healsUsed=[false,false];
@@ -255,7 +257,7 @@ function publicBattle(id,state,obstacle) {
       .filter(group=>alive(group)&&health(group)<group.original*group.hp).map(group=>group.unit):[],
     eligible:state.outcome||state.phase==="regeneration"?[]:choices(state,0),
     sides:state.sides.map(groups=>groups.map(group=>({
-      unit:group.unit,count:group.count,hp:Math.ceil(health(group)),
+      unit:group.unit,count:group.count,population:group.population??1,hp:Math.ceil(health(group)),
       maxHp:Math.ceil(group.original*group.hp),spent:group.spent,
     }))),
   };

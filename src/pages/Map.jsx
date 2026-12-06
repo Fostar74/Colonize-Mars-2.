@@ -845,7 +845,7 @@ function Map() {
       }else if(isMothershipAttack){
         mothershipClockOffset.current=data.launchedAt-Date.now();
         setClock(Date.now());
-        setCampaign(old=>({...old,mothershipEvent:{...old.mothershipEvent,attacksRemaining:data.attacksRemaining,myAttacks:(old.mothershipEvent?.myAttacks||0)+1,attacks:[...(old.mothershipEvent?.attacks||[]),{id:data.attackId,user_id:sessionStorage.getItem("userId"),username:sessionStorage.getItem("username"),origin_x:data.origin.x,origin_y:data.origin.y,launched_at:data.launchedAt,arrives_at:data.arrivesAt,resolved_at:null,damage:0,xp:0,army:selected,formation}]}}));
+        setCampaign(old=>({...old,mothershipEvent:{...old.mothershipEvent,attacksRemaining:data.attacksRemaining,myAttacks:(old.mothershipEvent?.myAttacks||0)+1,attacks:[...(old.mothershipEvent?.attacks||[]),{id:data.attackId,user_id:sessionStorage.getItem("userId"),username:sessionStorage.getItem("username"),origin_x:data.origin.x,origin_y:data.origin.y,launched_at:data.launchedAt,arrives_at:data.arrivesAt,resolved_at:null,damage:0,xp:0,army:selected,formation,combatProfileVersion:data.combatProfileVersion}]}}));
         setMarchSuccess(t("Cyber Knight is heading to the Alien Command Ship. Your full army returns after the battle in 30 seconds and can be sent again.","Cyber Knight лети към командния кораб на извънземните. Цялата ти армия ще се върне след битката след 30 секунди и ще можеш да я изпратиш отново."));
       }else if(isAlienAttack){
         const [latestCampaign,latestProgress]=await Promise.all([
@@ -860,7 +860,7 @@ function Map() {
       }else{
         setCampaign(old=>({...old,playerMissions:[{
           id:data.missionId,attacker_name:marchDraft.origin.username,defender_name:marchDraft.target.username,
-          arrives_at:data.arrivesAt,launched_at:data.launchedAt,target:data.target,origin:data.origin,units:selected,formation,incoming:false
+          arrives_at:data.arrivesAt,launched_at:data.launchedAt,target:data.target,origin:data.origin,units:selected,formation,incoming:false,combatProfileVersion:data.combatProfileVersion
         },...(old.playerMissions||[]).filter(m=>m.id!==data.missionId)]}));
         setMarchSuccess("Attack sent successfully. Track the march and its return in CAMPAIGNS.");
       }
@@ -1024,7 +1024,7 @@ function Map() {
     gatheringRemaining:clock>=mine.arrives_at&&mine.mode!=="construction"&&Number.isFinite(Number(mine.gatheringFinishesAt))
       &&Number(mine.gatheringFinishesAt)>0?Math.max(0,Number(mine.gatheringFinishesAt)-clock):null,
     army:JSON.parse((type==="mine"?mine.gathering_units:mine.units)||"{}"),
-    cargo:{[mine.resource]:mine.gathered},work:mine.work,
+    cargo:{[mine.resource]:mine.gathered},work:mine.work,population:mine.population,combatProfileVersion:mine.combat_profile_version,
     recall:mine,
   });
   const activeCampaigns=[
@@ -1033,28 +1033,28 @@ function Map() {
       origin:{username:m.sender,x:m.originX,y:m.originY},destination:{username:m.recipient,x:m.targetX,y:m.targetY},
       status:m.recall_at?"returning":clock<m.arrives_at?"supporting":"stationed",
       remaining:m.recall_at?m.recall_at-clock:clock<m.arrives_at?m.arrives_at-clock:null,
-      army:m.units,formation:m.formationSnapshot?.groups??null,
+      army:m.units,combatProfileVersion:m.combat_profile_version,formation:m.formationSnapshot?.groups??null,
       formationName:m.formationSnapshot?.name,recall:m.canRecall,
     })),
     ...playerMarches.filter(m=>!m.returned_at&&!m.incoming).map(m=>({
       key:"player-"+m.id,type:"player",id:m.id,
       origin:{...m.origin,username:m.attacker_name},destination:{...m.target,username:m.defender_name},
       status:m.result?"returning":"travelling",remaining:(m.result?m.returns_at:m.arrives_at)-clock,
-      army:m.result?.survivors||m.units||{},cargo:m.result?.loot,
+      army:m.result?.survivors||m.units||{},combatProfileVersion:m.combatProfileVersion,cargo:m.result?.loot,
       formation:m.formation??null,recall:!m.incoming&&!m.result&&m.arrives_at>clock,
     })),
     ...alienMarches.filter(m=>!m.returned_at).map(m=>({
       key:"alien-"+m.id,type:"alien",origin:{...m.origin,username:ownUsername},
       destination:{...m.target,username:t("Alien Base","Извънземна база")+" "+m.level},
       status:m.result?"returning":"travelling",remaining:(m.result?m.returns_at:m.arrives_at)-clock,
-      army:m.result?.survivors||m.units||{},formation:m.formation??null,
+      army:m.result?.survivors||m.units||{},combatProfileVersion:m.combatProfileVersion,formation:m.formation??null,
     })),
     ...myGatheringMines.map(m=>buildGathering(m,"mine")),
     ...(allianceMarch?[buildGathering(allianceMarch,"allianceMine")]:[]),
     ...(mothership?.attacks||[]).filter(m=>Number(m.user_id)===viewerId&&m.resolved_at==null).map(m=>({
       key:"ship-"+m.id,type:"ship",origin:{username:ownUsername,x:m.origin_x,y:m.origin_y},
       destination:{...mothership.coordinates,username:localLabel("Alien Command Ship")},
-      status:"travelling",remaining:m.arrives_at-mothershipClock,army:m.army||{},formation:m.formation??null,
+      status:"travelling",remaining:m.arrives_at-mothershipClock,army:m.army||{},combatProfileVersion:m.combatProfileVersion,formation:m.formation??null,
     })),
     ...[...(campaign.scoutMissions||[]),...(campaign.playerScoutMissions||[])].filter(m=>!m.returned_at).map((m,index)=>({
       key:"scout-"+m.id+"-"+index,type:"scout",origin:{...m.origin,username:ownUsername},destination:m.target,
@@ -1418,7 +1418,7 @@ function Map() {
               </>;
             })()}
           </section>}          {selectedTarget?.type==="mothership"&&campaign.mothershipEvent&&<section style={{padding:12,margin:"10px 0",background:"#3b2632",border:"1px solid #cc684f",borderRadius:8}}>
-            <strong>{t("The global event lasts 24 hours. Every player gets 10 attacks with up to 50,000 troops led by Cyber Knight. The full army returns immediately after each battle and can be reused. Each march arrives in 30 seconds. Each 1,000 damage counts as one alien population killed and grants 1 XP. The Alien Command Ship cannot be destroyed.","Глобалното събитие трае 24 часа. Всеки играч има 10 атаки с до 50 000 войници, водени от Cyber Knight. Цялата армия се връща веднага след всяка битка и може да бъде използвана отново. Походът пристига за 30 секунди. На всеки 1 000 щети се отчита една убита извънземна популация и се дава 1 опит. Командният кораб на извънземните не може да бъде унищожен.")}</strong>
+            <strong>{t("The global event lasts 24 hours. Every player gets 10 attacks with up to 50,000 population led by Cyber Knight. The full army returns immediately after each battle and can be reused. Each march arrives in 30 seconds. Each 1,000 damage counts as one alien population killed and grants 1 XP. The Alien Command Ship cannot be destroyed.","Глобалното събитие трае 24 часа. Всеки играч има 10 атаки с до 50 000 популация, водена от Cyber Knight. Цялата армия се връща веднага след всяка битка и може да бъде използвана отново. Походът пристига за 30 секунди. На всеки 1 000 щети се отчита една убита извънземна популация и се дава 1 опит. Командният кораб на извънземните не може да бъде унищожен.")}</strong>
             <p>{t("Top 10: 20 extra Cyber Knight missions and equipment with 3 bonuses; rank 1 gets 3 items, rank 2 gets 2.","Първите 10: 20 допълнителни мисии на Cyber Knight и екипировка с 3 бонуса; първият получава 3 предмета, вторият 2.")}</p>
             <div style={{marginTop:8}}>{t("Your attacks left:","Оставащи твои атаки:")} {campaign.mothershipEvent.attacksRemaining} · {t("Cyber Knight prestige:","Престиж на Cyber Knight:")} {campaign.mothershipEvent.prestige} · {t("Ship integrity:","Здравина на кораба:")} {Number(campaign.mothershipEvent.hp).toLocaleString(locale)}</div>
             <h3>{t("Global damage rankings","Глобално класиране по щети")}</h3>

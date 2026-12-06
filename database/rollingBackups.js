@@ -5,7 +5,7 @@ const os = require("node:os");
 const SQLite = require("better-sqlite3");
 
 const dailyInterval = 86400000;
-const limit = 64 * 1024 * 1024;
+const limit = 96 * 1024 * 1024;
 const prefix = "rolling-v1";
 const magic = Buffer.from("CMR1");
 const hash = data => crypto.createHash("sha256").update(data).digest("hex");
@@ -17,7 +17,8 @@ function encrypt(bytes,passphrase) {
   const key=crypto.scryptSync(passphrase,salt,32);
   const cipher=crypto.createCipheriv("aes-256-gcm",key,iv);
   cipher.setAAD(magic);
-  const encrypted=Buffer.concat([cipher.update(bytes),cipher.final()]);
+  const encrypted=cipher.update(bytes);
+  cipher.final();
   return Buffer.concat([magic,salt,iv,cipher.getAuthTag(),encrypted]);
 }
 
@@ -27,7 +28,9 @@ function decrypt(bytes,passphrase) {
   const decipher=crypto.createDecipheriv("aes-256-gcm",key,bytes.subarray(20,32));
   decipher.setAAD(magic);
   decipher.setAuthTag(bytes.subarray(32,48));
-  return Buffer.concat([decipher.update(bytes.subarray(48)),decipher.final()]);
+  const decrypted=decipher.update(bytes.subarray(48));
+  decipher.final(); // Authenticate before returning any plaintext.
+  return decrypted;
 }
 
 function integrity(filename) {
@@ -73,14 +76,16 @@ async function runRollingBackup({source,storage,passphrase,slot,now=Date.now()})
     const size=(await fs.stat(snapshot)).size;
     if(size<1||size>limit)throw new Error("Backup size exceeds the verified storage bound");
     integrity(snapshot);
-    const plain=await fs.readFile(snapshot);
-    const ciphertext=encrypt(plain,passphrase);
+    let plain=await fs.readFile(snapshot);
+    let ciphertext=encrypt(plain,passphrase);
     const index=current?1-current.index:0;
     const key=objectKey(slot,index);
     const pointer={version:1,slot,index,createdAt:now,ciphertextHash:hash(ciphertext),sqliteHash:hash(plain)};
 
     // Write only the inactive object in this slot. The published copy remains untouched.
+    plain=null;
     await storage.put(key,ciphertext);
+    ciphertext=null;
     const fetched=await storage.get(key);
     if(!fetched||hash(fetched.bytes)!==pointer.ciphertextHash)throw new Error("Ciphertext verification failed");
     const recovered=decrypt(fetched.bytes,passphrase);

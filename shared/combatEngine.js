@@ -3,7 +3,7 @@
 const {applyDesertion}=require("./neuralCommand");
 const {trackVolleys,creditedKills}=require("./combatCasualties");
 const {categories,specialUnitCombatBonuses,defenseGridLevels}=require("../src/shared/unitEconomy");
-const {profileFor,unitCombatStats}=require("../src/shared/unitProfiles");
+const {profileFor,unitCombatStats,combatProfileVersion}=require("../src/shared/unitProfiles");
 const {units:alienBaseUnits,overlord}=require("../src/shared/alienBaseCombatConfig");
 const playerTypes=Object.fromEntries(Object.entries(categories).flatMap(([category,names])=>names.map((name,index)=>[name,{category:category==="Ground"||category==="Elite"?"infantry":category==="Ranged"?"ranged":category==="Mobile"?"mobile":"artillery",hp:category==="Ground"?90+index*30:category==="Ranged"?65+index*10:category==="Mobile"?180+index*80:category==="Elite"?350+index*100:120+index*50,attack:category==="Ground"?20+index*7:category==="Ranged"?35+index*12:category==="Mobile"?50+index*18:category==="Elite"?90+index*25:55+index*20,range:category==="Ground"?1:category==="Elite"?2:category==="Mobile"?1:category==="Ranged"?4:5}])));
 for(const name of Object.keys(playerTypes)){
@@ -54,8 +54,8 @@ function createGroups(army,types,formation){
   }
   return groups;
 }
-function applyCombatProfile(group,upgrades,ownerBonuses,enemyDebuffs,research,special) {
-  if(profileFor(group.unit)){const stats=unitCombatStats(group.unit,upgrades||{});group.hp=stats.health;group.attackVs=stats.attack;group.wallAttack=stats.wallAttack;}
+function applyCombatProfile(group,upgrades,ownerBonuses,enemyDebuffs,research,special,profileVersion) {
+  if(profileFor(group.unit)){const stats=unitCombatStats(group.unit,upgrades||{},profileVersion);group.population=stats.population;group.hp=stats.health;group.attackVs=stats.attack;group.wallAttack=stats.wallAttack;}
   const categoryBonus=group.category==="ranged"?ownerBonuses.rangedAttack:group.category==="infantry"?ownerBonuses.infantryAttack:group.category==="mobile"?ownerBonuses.mobileAttack:group.category==="artillery"?ownerBonuses.artilleryAttack:0;
   const unitEffect=ownerBonuses.unitEffects?.[group.unit]||{},enemyDebuff=enemyDebuffs?.[group.unit]||{};
   // Helmet/weapon and armor/shield are FLAT per-soldier modifiers, not percentages.
@@ -84,6 +84,7 @@ function evadePercent(bonuses,random) {
 }
 
 function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
+  const profileVersion=options.combatProfileVersion??combatProfileVersion;
   const random=options.random || Math.random;
   const defenderIsPlayer=options.playerDefense===true;
   const alienBaseDefense=options.alienBaseDefense===true;
@@ -136,7 +137,7 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
     const enemyBonuses=side===playerSide?((attackerIsAlien?options.attackerBonuses:options.defenderBonuses)||{}):bonuses;
     const upgrades=group.contingent?ownerBonuses.unitUpgrades?.[group.unit]:side===playerSide?bonuses.unitUpgrades?.[group.unit]:alienBaseDefense?ownerBonuses.unitUpgrades?.[group.unit]:(options.defenderUnitUpgrades||options.defenderBonuses?.unitUpgrades||bonuses.unitUpgrades)?.[group.unit];
     applyCombatProfile(group,upgrades,ownerBonuses,side===0&&combinedDebuffs?combinedDebuffs:enemyBonuses.enemyDebuffs,
-      ownerBonuses.unitResearch?.[group.unit]||options.defenderUnitResearch?.[group.unit],group.contingent?.special??specialBonuses[side]);
+      ownerBonuses.unitResearch?.[group.unit]||options.defenderUnitResearch?.[group.unit],group.contingent?.special??specialBonuses[side],profileVersion);
   }
   const traceGroup = (group,index) => ({
     id:index,unit:group.unit,row:group.row,column:group.column??null,
@@ -301,6 +302,7 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
     [id,countArmy(army,sides[1].filter(group=>group.contingent?.id===id),returned)]));
   const gridCredit=options.trackGridContribution?{}:undefined;
   return {
+    combatProfileVersion:profileVersion,
     victory:alive(sides[0])&&!alive(sides[1])&&gridHealth<=0,rounds,report,
     survivors:countArmy(attackerArmy,sides[0],returned),
     activeSurvivors:countArmy(attackerArmy,sides[0],group=>group.count),

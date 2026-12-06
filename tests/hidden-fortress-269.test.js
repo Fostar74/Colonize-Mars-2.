@@ -173,7 +173,7 @@ test("Draft uses canonical target damage, equal HP, and one full heal",()=>{
     {unitUpgrades:upgradesFor(elite)},1,{draftArmy:elite});
   const [withGeneral,withoutGeneral]=mirror.sides.map(side=>side.find(group=>group.unit==="Explorer Trooper"));
   assert.equal(withGeneral.hp,withoutGeneral.hp);
-  assert.equal(withGeneral.attackVs.infantry,withoutGeneral.attackVs.infantry*1.05);
+  assert.equal(withGeneral.attackVs.infantry,withoutGeneral.attackVs.infantry * (1 + Math.min(50,elite["AI General"])/1000));
   assert.equal(tactics.publicBattle(1,mirror,1).eligible.some(choice=>choice.targets.includes("Demolition Bot")),true);
 });
 
@@ -190,9 +190,8 @@ test("Fortress attacks use the PvP infantry damage value against both elite unit
     assert.equal(elite.category,playerTypes[unit].category);
     assert.notEqual(attacker.attackVs.infantry,attacker.attackVs.mobile);
     const expected=Math.round(attacker.count*troopAttack(attacker,playerTypes[unit]));
-    assert.ok(expected<elite.count*elite.hp);
     const [hit]=tactics.strike(battle,attacker.unit,unit);
-    assert.equal(hit.damage,expected);
+    assert.equal(hit.damage,Math.min(expected,Math.ceil(elite.original*elite.hp)));
   }
 });
 

@@ -1,5 +1,5 @@
 const allianceDefense = require("./allianceDefense");
-const {armyPopulation} = require("../src/shared/unitProfiles");
+const {armyPopulation,combatProfileVersion,legacyCombatProfileVersion} = require("../src/shared/unitProfiles");
 const {marchLimit} = require("../src/shared/formations");
 const {playerTypes} = require("../shared/combatEngine");
 const {xpForKills,awardHuman} = require("./combatXp");
@@ -26,7 +26,10 @@ function inbound(db,userId,now) {
       (SELECT 1 FROM alliance_members ally JOIN alliance_members me ON me.alliance_id=ally.alliance_id
        WHERE me.user_id=@viewer AND ally.user_id=m.defender_id))
     ORDER BY m.arrives_at,m.id`).all({viewer:userId,now})
-    .map(({dispatched_army,...row})=>({...row,population:armyPopulation(JSON.parse(dispatched_army).units||{})}));
+    .map(({dispatched_army,...row})=>{
+      const snapshot=JSON.parse(dispatched_army);
+      return {...row,population:armyPopulation(snapshot.units||{},snapshot.combatProfileVersion??legacyCombatProfileVersion)};
+    });
 }
 
 function send(db,game,owner,missionId,army,now,formationSlot,includeCyberKnight=false) {
@@ -47,8 +50,8 @@ function send(db,game,owner,missionId,army,now,formationSlot,includeCyberKnight=
     if(snapshot?.error)return snapshot;
     for(const [unit,count] of Object.entries(army)) current.army[unit]-=count;
     db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),owner);
-    const insert=db.prepare(`INSERT INTO player_battle_support(mission_id,owner_id,army,launched_at,arrives_at,travel_ms,formation_snapshot,knight_level)
-      VALUES (?,?,?,?,?,?,?,?)`).run(missionId,owner,JSON.stringify(army),now,now+travel,travel,snapshot?JSON.stringify(snapshot):null,includeCyberKnight?game.knightLevelForReport(owner):0);
+    const insert=db.prepare(`INSERT INTO player_battle_support(mission_id,owner_id,army,launched_at,arrives_at,travel_ms,formation_snapshot,knight_level,combat_profile_version)
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(missionId,owner,JSON.stringify(army),now,now+travel,travel,snapshot?JSON.stringify(snapshot):null,includeCyberKnight?game.knightLevelForReport(owner):0,combatProfileVersion);
     return {missionId:Number(insert.lastInsertRowid),arrivesAt:now+travel};
   }).immediate();
 }

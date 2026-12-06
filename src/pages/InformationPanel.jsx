@@ -1,10 +1,11 @@
 import GameFAQ from "../shared/GameFAQ";
 import OrangeEmpireRules from "../shared/OrangeEmpireRules";
+import UnitArtwork from "../shared/UnitArtwork";
 import React,{useRef,useState} from "react";
 import {useLanguage} from "../language";
 import {buildingNames,buildingGuide} from "../shared/buildingGuide";
-import {baseProductionPerHour,unitUpgradeLabReduction,buildingMaxLevel,buildingRequirements,defenseGridLevels} from "../shared/unitEconomy";
-import {explorerTrooper,nanoShieldman,exoSoldier,plasmaBladesman,railgunner,pulseSniper,droneOperator} from "../shared/unitProfiles";
+import {baseProductionPerHour,unitUpgradeLabReduction,buildingMaxLevel,buildingRequirements,defenseGridLevels,unitTrainingDuration,upgradePrice,upgradeDuration} from "../shared/unitEconomy";
+import {explorerTrooper,nanoShieldman,exoSoldier,plasmaBladesman,railgunner,pulseSniper,droneOperator,eliteUnitProfiles,unitCombatStats,unitUpgradeMaxLevel} from "../shared/unitProfiles";
 import {roverScout,hoverbikeRider,mechWalker,hoverDroneRider} from "../shared/mobileUnitProfiles";
 import {demolitionBot,missileCarrier,particleBlaster,orbitalStrikeBeacon} from "../shared/heavyUnitProfiles";
 
@@ -138,6 +139,36 @@ export default function InformationPanel({onClose}){
    ))}
   </>
  );
+ const eliteUnit=unit=>{
+  const trainingCost=Object.entries(unit.price).map(([resource,value])=>label(resource)+" "+value.toLocaleString(locale)).join(" · ");
+  const headings=[t("Level","Ниво"),atk[0],atk[1],atk[2],t("Defense Grid","Отбранителна мрежа"),atk[4],t("Health","Живот")];
+  return <article key={unit.name} style={{marginBottom:24}}>
+   <h3><UnitArtwork unit={unit.name} size={80}/> {label(unit.name)}</h3>
+   <p>{t("Population","Популация")}: {unit.population} · {t("Range","Обхват")}: {unit.range} · {t("Cargo","Товар")}: {unit.cargo}</p>
+   <p>{label(unit.requirement.building)} · {t("Level","Ниво")} {unit.requirement.level} · {t("Training time","Време за обучение")}: {time(unitTrainingDuration(unit))}</p>
+   <p>{t("Training cost","Цена за обучение")}: {trainingCost}</p>
+   <div style={{overflowX:"auto"}}>
+    <table style={{width:"100%",borderCollapse:"collapse",background:"#172432"}}>
+     <caption>{t("Combat stats by upgrade level","Бойни показатели по ниво на подобрение")}</caption>
+     <thead><tr>{[...headings,t("Cost per upgrade","Цена за едно подобрение"),t("Time per upgrade","Време за едно подобрение")].map(heading=>
+      <th key={heading} scope="col" style={{padding:7,border:"1px solid #54758a"}}>{heading}</th>
+     )}</tr></thead>
+     <tbody>{Array.from({length:unitUpgradeMaxLevel(unit.name,"attack")},(_,index)=>{
+      const level=index+1;
+      const {attack,wallAttack,health}=unitCombatStats(unit.name,{attack:level,defense:level});
+      const price=index?Object.entries(upgradePrice(index)).map(([resource,value])=>label(resource)+" "+value.toLocaleString(locale)).join(" · "):"—";
+      const duration=index?time(Math.ceil(upgradeDuration(index)/1000)):"—";
+      return <tr key={level}>
+       <th scope="row" style={{padding:7,border:"1px solid #54758a"}}>{index||t("Base","Базови")}</th>
+       {[attack.infantry,attack.mobile,attack.ranged,wallAttack,attack.artillery,health,price,duration].map((value,column)=>
+        <td key={column} style={{padding:7,border:"1px solid #54758a",whiteSpace:"nowrap"}}>{value}</td>
+       )}
+      </tr>;
+     })}</tbody>
+    </table>
+   </div>
+  </article>;
+ };
  const wallUpgradeColumn={index:3,label:t("Attack against the Defense Grid","Атака срещу Отбранителната мрежа")};
  const demolitionBotDetails=heavyUnitDetails(demolitionBot,["Available to all factions. Attacks only the Defense Grid. It is the fastest Heavy System and has the most health. Recommended position: first row.","Достъпен за всички нации. Атакува само Отбранителната мрежа. Това е най-бързата тежка система и има най-много живот. Препоръчителна позиция: първи ред."],[wallUpgradeColumn]);
  const allAttackUpgradeColumns=[
@@ -321,7 +352,7 @@ export default function InformationPanel({onClose}){
     "Достъпен за всички нации. Най-силен е срещу мобилни единици и тежки системи. Поставяйте го зад предния ред."
    ],allAttackUpgradeColumns))}
   </>}
-  {category&&page!=="ground"&&category.id!=="ranged"&&category.id!=="mobile"&&category.id!=="heavy"&&<><h2>{t(category.en,category.bg)}</h2><p style={{padding:14,background:"#172432",border:"1px solid #54758a",borderRadius:10}}>{t("Detailed unit statistics and upgrade tables for this category will be added later.","Подробните характеристики и таблиците за подобренията на тази категория ще бъдат добавени по-късно.")}</p>{categoryProtocols[category.id]&&<p>{t(categoryProtocols[category.id][0],categoryProtocols[category.id][1])}</p>}</>}
+  {category?.id==="elite"&&<><h2>{t(category.en,category.bg)}</h2>{eliteUnitProfiles.map(eliteUnit)}</>}
   {section?.id==="skills"&&(nanoArmorSystems?<>
    <h2>{t("Nano Armor Systems","Системи за наноброня")}</h2>
    <p>{t("Longer-lasting units have a better chance to hold the battlefield and help secure victory. Nano Armor Systems strengthens the durability of your entire force.", "Колкото по-дълго единиците ви издържат на бойното поле, толкова по-голям е шансът да победите. Системите за наноброня повишават издръжливостта на цялата ви армия.")}</p>

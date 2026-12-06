@@ -41,8 +41,8 @@ function snapshot(db,game,userId,type,id,language,structured=false){
       if(row){result=row.result;army=result.attackingArmy;row.defender=result.base?.name;}
       break;
     case "mothership":
-      row=query("SELECT id,resolved_at,damage,xp,army,formation,knight_snapshot FROM mothership_attacks WHERE id=? AND user_id=? AND resolved_at IS NOT NULL",userId);
-      if(row){army=parse(row.army);formation=parse(row.formation);result={damage:row.damage,xpEarned:row.xp,knights:{attacker:parse(row.knight_snapshot)}};}
+      row=query("SELECT id,resolved_at,damage,xp,army,formation,knight_snapshot,combat_profile_version FROM mothership_attacks WHERE id=? AND user_id=? AND resolved_at IS NOT NULL",userId);
+      if(row){army=parse(row.army);formation=parse(row.formation);result={combatProfileVersion:row.combat_profile_version,damage:row.damage,xpEarned:row.xp,knights:{attacker:parse(row.knight_snapshot)}};}
       break;
     case "scout":
       row=query("SELECT id,quantity,arrives_at,target,report FROM player_scout_missions WHERE id=? AND user_id=? AND report IS NOT NULL",userId);

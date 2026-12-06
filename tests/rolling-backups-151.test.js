@@ -93,3 +93,27 @@ test("enabled startup with missing backup credentials stops before opening the g
     await fs.rm(directory,{recursive:true,force:true});
   }
 });
+
+test("a database above the former 64 MiB limit can be backed up and restored",async()=>{
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),"cm-large-backup-"));
+  const source=path.join(directory,"source.sqlite");
+  const destination=path.join(directory,"restored.sqlite");
+  const passphrase="fixture-only-randomish-passphrase-0123456789";
+  const storage=fakeStorage();
+  const slot="predeploy";
+  try{
+    const live=new SQLite(source);
+    try{
+      live.exec("CREATE TABLE records(payload BLOB); INSERT INTO records VALUES (zeroblob(68157440))");
+    }finally{live.close();}
+    assert.ok((await fs.stat(source)).size>64*1024*1024);
+    await runRollingBackup({source,storage,passphrase,slot});
+    await restoreRollingBackup({storage,passphrase,slot,destination});
+    const restored=new SQLite(destination,{readonly:true,fileMustExist:true});
+    try{
+      assert.equal(restored.prepare("SELECT length(payload) FROM records").pluck().get(),68157440);
+    }finally{restored.close();}
+  }finally{
+    await fs.rm(directory,{recursive:true,force:true});
+  }
+});

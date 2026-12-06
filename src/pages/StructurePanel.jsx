@@ -337,7 +337,7 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
               <p style={{margin:"6px 0",fontWeight:700,color:"#aee8ff"}}>👥 {t("Population per unit:","Популация за 1 войник:")} {Number(profileFor(unit)?.population??1)}</p>
               {qty>0&&<p style={{margin:"4px 0",color:"#c8d8e5"}}>{t("Population for selected quantity:","Популация за избраното количество:")} {(qty*Number(profileFor(unit)?.population??1)).toLocaleString(locale)}</p>}
               {eliteStats && <>
-                <p>{t("Attack against all targets","Атака срещу всички цели")}: {eliteStats.attack.infantry} · {t("Health","Живот")}: {eliteStats.health}</p>
+                <p>{t("Attack against ground troops","Атака срещу сухопътни войски")}: {eliteStats.attack.infantry} · {t("Health","Живот")}: {eliteStats.health}</p>
                 <p>{t("Recommended formation position: row 4, out of wall range. You can choose any row.","Препоръчителна позиция във формацията: 4-ти ред, извън обсега на стената. Можеш да избереш всеки ред.")}</p>
               </>}
               {unlocked && <p style={{color:"#79dfad",fontWeight:"bold"}}>{t("Unlocked · Ready to train","Отключена · готова за обучение")}</p>}
@@ -416,17 +416,18 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
           <caption>{t("AI General and Gene Warrior upgrades","Подобрения на Генерал с ИИ и Генетичен воин")}</caption>
           <thead><tr>
             <th scope="col">{t("Level","Ниво")}</th>
-            <th scope="col">{t("Attack against all targets","Атака срещу всички цели")}</th>
-            <th scope="col">{t("Health","Живот")}</th>
+            <th scope="col">{localLabel("AI General")} · {t("Ground attack / health","Атака срещу сухопътни / живот")}</th>
+            <th scope="col">{localLabel("Gene Warrior")} · {t("Ground attack / health","Атака срещу сухопътни / живот")}</th>
           </tr></thead>
           <tbody>
             {Array.from({length:unitUpgradeMaxLevel("AI General","attack")}, (_, index) => {
               const level = index + 1;
-              const stats = unitCombatStats("AI General", {attack:level,defense:level});
+              const general = unitCombatStats("AI General", {attack:level,defense:level});
+              const warrior = unitCombatStats("Gene Warrior", {attack:level,defense:level});
               return <tr key={level}>
                 <th scope="row">{index === 0 ? t("Base","Базови") : index}</th>
-                <td>{stats.attack.infantry}</td>
-                <td>{stats.health}</td>
+                <td>{general.attack.infantry} / {general.health}</td>
+                <td>{warrior.attack.infantry} / {warrior.health}</td>
               </tr>;
             })}
           </tbody>
