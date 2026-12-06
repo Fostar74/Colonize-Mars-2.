@@ -42,8 +42,8 @@ The scheduler attempts a daily refresh after 24 hours. It checks every
 file to bound retries across restarts. Startup and daily work do not overlap.
 An enabled worker logs failures, and the existing Gmail sender attempts
 one failure or stale-backup notification per 24 hours. A failed send is
-also logged. Candidate files are capped at 64 MiB each, so the two rolling
-slots use at most about 256 MiB plus their pointers. The script uses the
+also logged. Candidate files are capped at 96 MiB each, so the two rolling
+slots use at most about 384 MiB plus their pointers. The script uses the
 existing account and bucket. Review overall R2 usage if those resources are
 also used by other workloads.
 
