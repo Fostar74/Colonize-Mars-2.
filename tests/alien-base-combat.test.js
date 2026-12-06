@@ -4,7 +4,7 @@ const {mkdtempSync,rmSync} = require("node:fs");
 const {tmpdir} = require("node:os");
 const {join} = require("node:path");
 const {levels,unitNames,generateDefense,defenseFormation} = require("../database/alienBaseCombat");
-const {profileFor,unitCombatStats,unitUpgradeMaxLevel} = require("../src/shared/unitProfiles");
+const {armyPopulation,profileFor,unitCombatStats,unitUpgradeMaxLevel,legacyCombatProfileVersion} = require("../src/shared/unitProfiles");
 const {equipmentCombatBonuses,valueForEffect} = require("../src/shared/cyberKnightEquipment");
 const {fight,alienTypes} = require("../shared/combatEngine");
 
@@ -180,4 +180,26 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     game.close();
     rmSync(work,{recursive:true,force:true});
   }
+});
+
+test("elite population and actual combat use the same versioned profiles",()=>{
+  const {fight}=require("../shared/combatEngine");
+  const {proportionalArmy}=require("../src/shared/campaignArmy");
+  const army={"AI General":100,"Gene Warrior":100};
+  assert.equal(armyPopulation(army),2000);
+  assert.equal(armyPopulation(army,legacyCombatProfileVersion),200);
+  assert.deepEqual(proportionalArmy({"Gene Warrior":5001},100,{max:50000,basis:"population"}),{"Gene Warrior":5000});
+  const general=unitCombatStats("AI General");
+  const warrior=unitCombatStats("Gene Warrior");
+  assert.deepEqual([general.attack,general.wallAttack,general.health,general.range],
+    [{infantry:350,mobile:400,ranged:450,artillery:500},0,500,2]);
+  assert.deepEqual([warrior.attack,warrior.wallAttack,warrior.health,warrior.range],
+    [{infantry:400,mobile:200,ranged:600,artillery:800},0,800,2]);
+  const upgraded=unitCombatStats("Gene Warrior",{attack:11,defense:11});
+  assert.deepEqual([upgraded.attack.infantry,upgraded.wallAttack,upgraded.health],[500,100,1300]);
+  const hit=version=>fight({"Gene Warrior":1},{"AI General":10},null,{},{
+    playerDefense:true,combatProfileVersion:version,random:()=>0
+  }).report[0].events.find(event=>event.unit==="Gene Warrior").damage;
+  assert.equal(hit(undefined),400);
+  assert.equal(hit(legacyCombatProfileVersion),100);
 });

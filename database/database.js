@@ -30,7 +30,7 @@ const orangeEmpire = require("./orangeEmpire");
 const orangeEmpireCombat = require("./orangeEmpireCombat");
 const orangeEmpireMines = require("./orangeEmpireMines");
 const {tileKey,touchesTile,blockedMapTiles}=require("../src/shared/mapSpacing");
-const {unitUpgradeMaxLevel,armyPopulation,unitCombatStats} = require("../src/shared/unitProfiles");
+const {unitUpgradeMaxLevel,armyPopulation,unitCombatStats,combatProfileVersion,legacyCombatProfileVersion} = require("../src/shared/unitProfiles");
 const research = require("../src/shared/allianceResearch");
 const craftingCosts = require("../src/shared/craftingCosts");
 const alienBases = require("../src/shared/alienBases");
@@ -354,6 +354,7 @@ function initializeDatabase() {
     db.exec("CREATE TABLE IF NOT EXISTS mothership_events (id INTEGER PRIMARY KEY AUTOINCREMENT, week_start INTEGER NOT NULL UNIQUE, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL, hp_remaining INTEGER NOT NULL, rewards_distributed INTEGER NOT NULL DEFAULT 0)");
     db.exec("CREATE TABLE IF NOT EXISTS mothership_attacks (id INTEGER PRIMARY KEY AUTOINCREMENT, event_id INTEGER NOT NULL REFERENCES mothership_events(id), user_id INTEGER NOT NULL REFERENCES users(id), army TEXT NOT NULL, formation TEXT NOT NULL, origin_x INTEGER NOT NULL, origin_y INTEGER NOT NULL, knight_level INTEGER NOT NULL DEFAULT 1, launched_at INTEGER NOT NULL, arrives_at INTEGER NOT NULL, resolved_at INTEGER, damage INTEGER NOT NULL DEFAULT 0, xp INTEGER NOT NULL DEFAULT 0)");
     if(!db.prepare("PRAGMA table_info(mothership_attacks)").all().some(c=>c.name==="knight_level"))db.exec("ALTER TABLE mothership_attacks ADD COLUMN knight_level INTEGER NOT NULL DEFAULT 1");
+    if(!db.prepare("PRAGMA table_info(mothership_attacks)").all().some(c=>c.name==="combat_profile_version"))db.exec("ALTER TABLE mothership_attacks ADD COLUMN combat_profile_version INTEGER");
     if(!db.prepare("PRAGMA table_info(mothership_attacks)").all().some(c=>c.name==="knight_snapshot"))db.exec("ALTER TABLE mothership_attacks ADD COLUMN knight_snapshot TEXT");
     db.exec("CREATE INDEX IF NOT EXISTS mothership_attacks_event ON mothership_attacks(event_id,id)");
     db.exec("CREATE TABLE IF NOT EXISTS mothership_hospital (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), event_id INTEGER NOT NULL REFERENCES mothership_events(id), wounded TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', healing_cost TEXT NOT NULL, created_at INTEGER NOT NULL, heals_at INTEGER)");
@@ -386,6 +387,7 @@ function initializeDatabase() {
       run_id INTEGER NOT NULL, user_id INTEGER NOT NULL, unit TEXT NOT NULL, quantity INTEGER NOT NULL,
       PRIMARY KEY(run_id,user_id,unit)
     );`);
+    if(!db.prepare("PRAGMA table_info(saturday_invasion_attacks)").all().some(c=>c.name==="combat_profile_version"))db.exec("ALTER TABLE saturday_invasion_attacks ADD COLUMN combat_profile_version INTEGER");
     db.exec("CREATE INDEX IF NOT EXISTS saturday_invasion_attacks_due ON saturday_invasion_attacks(resolved_at,arrives_at)");
     db.exec("CREATE INDEX IF NOT EXISTS saturday_invasion_attacks_run ON saturday_invasion_attacks(run_id,user_id,resolved_at)");
     db.exec("CREATE INDEX IF NOT EXISTS saturday_invasion_members_due ON saturday_invasion_members(run_id,eliminated,next_attack_at)");
@@ -443,6 +445,7 @@ function initializeDatabase() {
     db.exec("CREATE TABLE IF NOT EXISTS resource_mines (id INTEGER PRIMARY KEY AUTOINCREMENT, resource TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, amount INTEGER NOT NULL DEFAULT 5000, claimed_by INTEGER REFERENCES users(id), launched_at INTEGER, arrives_at INTEGER, origin_x INTEGER, origin_y INTEGER, gathering_started_at INTEGER, gathering_rate REAL)");
     db.exec("CREATE TABLE IF NOT EXISTS resource_gathering_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), mine_id INTEGER NOT NULL, resource TEXT NOT NULL, amount INTEGER NOT NULL, units TEXT NOT NULL DEFAULT '{}', returned_at INTEGER NOT NULL, reason TEXT NOT NULL, x INTEGER, y INTEGER)");
     db.exec("CREATE INDEX IF NOT EXISTS resource_gathering_reports_user ON resource_gathering_reports(user_id,id)");
+    if (!db.prepare("PRAGMA table_info(resource_mines)").all().some(column => column.name === "combat_profile_version")) db.exec("ALTER TABLE resource_mines ADD COLUMN combat_profile_version INTEGER");
     if (!db.prepare("PRAGMA table_info(resource_mines)").all().some(column => column.name === "gathering_units")) db.exec("ALTER TABLE resource_mines ADD COLUMN gathering_units TEXT NOT NULL DEFAULT '{}' ");
     db.exec("CREATE INDEX IF NOT EXISTS resource_mines_claimed ON resource_mines(claimed_by,arrives_at)");
     db.exec("CREATE TABLE IF NOT EXISTS player_tokens (user_id INTEGER PRIMARY KEY REFERENCES users(id), balance INTEGER NOT NULL DEFAULT 0, last_free_spin INTEGER NOT NULL DEFAULT 0)");
@@ -509,8 +512,10 @@ function initializeDatabase() {
       writeTradeNotification(trade.id,trade.sender_id,trade.recipient_id,trade.sender_name,JSON.parse(trade.resources),trade.traded_at);
     }
     playerBattleSupport.migrate(db);
+    if(!db.prepare("PRAGMA table_info(player_battle_support)").all().some(column=>column.name==="combat_profile_version"))db.exec("ALTER TABLE player_battle_support ADD COLUMN combat_profile_version INTEGER");
     db.exec("CREATE TABLE IF NOT EXISTS alliance_reinforcements (id INTEGER PRIMARY KEY AUTOINCREMENT, alliance_id INTEGER NOT NULL REFERENCES alliances(id), sender_id INTEGER NOT NULL REFERENCES users(id), recipient_id INTEGER NOT NULL REFERENCES users(id), units TEXT NOT NULL, launched_at INTEGER NOT NULL, arrives_at INTEGER NOT NULL, recall_at INTEGER, returned_at INTEGER)");
     const reinforcementColumns=new Set(db.prepare("PRAGMA table_info(alliance_reinforcements)").all().map(column=>column.name));
+    if(!reinforcementColumns.has("combat_profile_version"))db.exec("ALTER TABLE alliance_reinforcements ADD COLUMN combat_profile_version INTEGER");
     if(!reinforcementColumns.has("stationed"))db.exec("ALTER TABLE alliance_reinforcements ADD COLUMN stationed INTEGER NOT NULL DEFAULT 0");
     if(!reinforcementColumns.has("recall_started_at"))db.exec("ALTER TABLE alliance_reinforcements ADD COLUMN recall_started_at INTEGER");
     if(!reinforcementColumns.has("delivered_at"))db.exec("ALTER TABLE alliance_reinforcements ADD COLUMN delivered_at INTEGER");
@@ -569,6 +574,7 @@ class DatabaseManager {
     this.initializeQueries();
     migrateSideQuests(db);
     orangeEmpire.migrate(db);
+    if(!db.prepare("PRAGMA table_info(orange_empire_support)").all().some(column=>column.name==="combat_profile_version"))db.exec("ALTER TABLE orange_empire_support ADD COLUMN combat_profile_version INTEGER");
     fortress.migrate(db);
     for(const table of ["alliance_reinforcements","player_battle_support","orange_empire_support"]){
       const columns=db.prepare(`PRAGMA table_info(${table})`).all();
@@ -1616,7 +1622,7 @@ class DatabaseManager {
     if(!row?.result)return null;
     const result=JSON.parse(row.result);
     return {
-      knights:result.knights??null,traceVersion:result.traceVersion,report:result.traceVersion?result.report:[],
+      combatProfileVersion:result.combatProfileVersion,knights:result.knights??null,traceVersion:result.traceVersion,report:result.traceVersion?result.report:[],
       participants:result.participants,combatXp:result.combatXp,xpEarned:result.xpEarned,
       victory:result.victory,loot:result.loot,alienDefense:result.alienDefense,defendingArmies:result.defendingArmies,
       ...(result.alienDefense?{survivors:result.survivors,defenderSurvivors:result.defenderSurvivors}:{})
@@ -1840,7 +1846,7 @@ class DatabaseManager {
 
   campaignReinforcements(userId) {
     const stationed=db.prepare(`SELECT r.id,r.sender_id,r.recipient_id,r.units,r.launched_at,r.arrives_at,r.recall_at,
-      r.recall_started_at,r.formation_snapshot,s.username AS sender,t.username AS recipient,
+      r.recall_started_at,r.formation_snapshot,r.combat_profile_version,s.username AS sender,t.username AS recipient,
       sb.x AS originX,sb.y AS originY,tb.x AS targetX,tb.y AS targetY
       FROM alliance_reinforcements r JOIN users s ON s.id=r.sender_id JOIN users t ON t.id=r.recipient_id
       JOIN base_positions sb ON sb.user_id=r.sender_id JOIN base_positions tb ON tb.user_id=r.recipient_id
@@ -1849,7 +1855,7 @@ class DatabaseManager {
       ORDER BY r.id DESC`).all({userId});
     const targeted=db.prepare(`SELECT 'pvp' AS variant,r.id,r.owner_id AS sender_id,m.defender_id AS recipient_id,
       r.army AS units,r.launched_at,r.arrives_at,r.returns_at AS recall_at,COALESCE(r.recall_started_at,m.arrives_at) AS recall_started_at,
-      r.formation_snapshot,s.username AS sender,t.username AS recipient,
+      r.formation_snapshot,r.combat_profile_version,s.username AS sender,t.username AS recipient,
       sb.x AS originX,sb.y AS originY,tb.x AS targetX,tb.y AS targetY
       FROM player_battle_support r JOIN player_missions m ON m.id=r.mission_id
       JOIN users s ON s.id=r.owner_id JOIN users t ON t.id=m.defender_id
@@ -1857,7 +1863,7 @@ class DatabaseManager {
       WHERE r.returned_at IS NULL AND (r.owner_id=@userId OR m.defender_id=@userId)
       UNION ALL
       SELECT 'orange',r.id,r.sender_id,m.player_id,r.army,r.arrives_at-r.travel_ms,r.arrives_at,r.returns_at,COALESCE(r.recall_started_at,m.arrives_at),
-      r.formation_snapshot,s.username,t.username,sb.x,sb.y,tb.x,tb.y
+      r.formation_snapshot,r.combat_profile_version,s.username,t.username,sb.x,sb.y,tb.x,tb.y
       FROM orange_empire_support r JOIN orange_empire_attacks m ON m.id=r.attack_id
       JOIN users s ON s.id=r.sender_id JOIN users t ON t.id=m.player_id
       JOIN base_positions sb ON sb.user_id=r.sender_id JOIN base_positions tb ON tb.user_id=m.player_id
@@ -1893,8 +1899,8 @@ class DatabaseManager {
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(progress.army),userId);
       const now=Date.now();
       const travelMs=this.invasionSupportArrival(recipientId,now)?30000:armyTravelDuration(60000,units,this.protocolBonus(userId,"Rapid Deployment"));
-      const result=db.prepare(`INSERT INTO alliance_reinforcements(alliance_id,sender_id,recipient_id,units,launched_at,arrives_at,formation_snapshot,knight_level)
-        VALUES (?,?,?,?,?,?,?,?)`).run(members[0].alliance_id,userId,recipientId,JSON.stringify(units),now,now+travelMs,snapshot?JSON.stringify(snapshot):null,includeCyberKnight?this.knightLevelForReport(userId):0);
+      const result=db.prepare(`INSERT INTO alliance_reinforcements(alliance_id,sender_id,recipient_id,units,launched_at,arrives_at,formation_snapshot,knight_level,combat_profile_version)
+        VALUES (?,?,?,?,?,?,?,?,?)`).run(members[0].alliance_id,userId,recipientId,JSON.stringify(units),now,now+travelMs,snapshot?JSON.stringify(snapshot):null,includeCyberKnight?this.knightLevelForReport(userId):0,combatProfileVersion);
       this.sideQuests.record(userId,"path","defender");
       return {missionId:Number(result.lastInsertRowid),arrivesAt:now+travelMs};
     }).immediate();
@@ -2413,7 +2419,7 @@ class DatabaseManager {
       {unitUpgrades:state.upgrades});
   }
 
-  fightAlienBaseFor(level,army,formation,equipped,knightLevel,protocolsFor,{allHealth=0,...military}={}) {
+  fightAlienBaseFor(level,army,formation,equipped,knightLevel,protocolsFor,{allHealth=0,profileVersion=combatProfileVersion,...military}={}) {
     const defense=this.getAlienDefense(level);
     const gear=equipmentCombatBonuses(equipped);
     const alien=this.alienDefenseDetails(level,defense.knight,gear);
@@ -2424,7 +2430,7 @@ class DatabaseManager {
       ...military,...protocols,protocolTrace:protocols,allHealth:protocols.allHealth+allHealth,
       unitEffects:gear.unitEffects,enemyDebuffs:gear.enemyDebuffs,
     },{
-      trace:true,trackCasualties:true,alienBaseDefense:true,defenderFormation:alienBaseCombat.defenseFormation(defense.army),
+      combatProfileVersion:profileVersion,trace:true,trackCasualties:true,alienBaseDefense:true,defenderFormation:alienBaseCombat.defenseFormation(defense.army),
       defenderBonuses:{
         ...defenderProtocols,protocolTrace:defenderProtocols,unitUpgrades:alien.unitUpgrades,
         unitEffects:alien.gear.unitEffects,enemyDebuffs:alien.gear.enemyDebuffs,
@@ -2632,11 +2638,11 @@ class DatabaseManager {
       const travelMs=Math.max(30000,distance*30000);
       const origin={username:this.findUserById(userId)?.username||current.castle.username,x:current.castle.x,y:current.castle.y};
       const destination={username:target.username,x:target.x,y:target.y};
-      const armyData={units:selected,formation:battleFormation,origin,target:destination,includeCyberKnight:includeCyberKnight===true,cyberKnightLevel:includeCyberKnight?Number(db.prepare("SELECT knight_level FROM alien_rewards WHERE user_id=?").get(userId)?.knight_level||1):null};
+      const armyData={combatProfileVersion,units:selected,formation:battleFormation,origin,target:destination,includeCyberKnight:includeCyberKnight===true,cyberKnightLevel:includeCyberKnight?Number(db.prepare("SELECT knight_level FROM alien_rewards WHERE user_id=?").get(userId)?.knight_level||1):null};
       const mission=db.prepare("INSERT INTO player_missions(attacker_id,defender_id,army,launched_at,arrives_at) VALUES (?,?,?,?,?)")
         .run(userId,target.id,JSON.stringify(armyData),now,now+travelMs);
       this.sideQuests.record(userId,"path","conqueror");
-      return {missionId:Number(mission.lastInsertRowid),launchedAt:now,arrivesAt:now+travelMs,origin,target:destination,units:selected,formation:battleFormation};
+      return {combatProfileVersion,missionId:Number(mission.lastInsertRowid),launchedAt:now,arrivesAt:now+travelMs,origin,target:destination,units:selected,formation:battleFormation};
     })();
   }
 
@@ -2766,6 +2772,7 @@ class DatabaseManager {
       const attackerCombat={...attackerProtocols,protocolTrace:attackerProtocols,unitUpgrades:data.unitUpgrades||attacker.unitUpgrades||{},unitResearch:attackerAlliance.units||{},allAttack:Number(attackerAlliance.attack)||0,allHealth:Number(attackerAlliance.health)||0,unitEffects:attackerGear.unitEffects,enemyDebuffs:attackerGear.enemyDebuffs};
       const defenderCombat={...defenderProtocols,protocolTrace:defenderProtocols,unitResearch:defenderAlliance.units||{},allAttack:Number(defenderAlliance.attack)||0,allHealth:Number(defenderAlliance.health)||0,unitEffects:defenderGear.unitEffects,enemyDebuffs:defenderGear.enemyDebuffs};
       const result=fight(data.units||{},validDefenders,data.formation,attackerCombat,{
+        combatProfileVersion:data.combatProfileVersion??legacyCombatProfileVersion,
         defenderContingents:support.length?support:undefined,
         playerDefense:true,trackCasualties:true,recordEffectiveDamage:true,trace:true,hospitalSides:[0,1],
         defenseGridLevel:defender.structures["Defense Grid"],
@@ -3260,7 +3267,7 @@ class DatabaseManager {
         const upgrades=current.unitUpgrades?.[group.unit]||{};
         const usesProfileUpgrades=type.upgradeBonusesAreCumulative===true;
         const upgradeBonus=usesProfileUpgrades?0:Math.max(0,Number(upgrades.attack||1)-1)*10+Math.max(0,Number(upgrades.defense||1)-1)*3;
-        const attackVs=usesProfileUpgrades?unitCombatStats(group.unit,upgrades).attack:type.attackVs;
+        const attackVs=usesProfileUpgrades?unitCombatStats(group.unit,upgrades,attack.combat_profile_version??legacyCombatProfileVersion).attack:type.attackVs;
         const categoryBonus=protocols[type.category]||0;
         const attackBonus=upgradeBonus+categoryBonus+(Number(alliance.attack)||0)+buffAttack+gearAttack+specialAttackBonus+Number(attack.knight_level||1)*2;
         // The Mother Ship has no target category. Average the unit's matchup values.
@@ -3420,7 +3427,7 @@ class DatabaseManager {
           const level=participant.waves+1,bases=alienBases.filter(base=>base.level===level);
           const source=bases.length?bases[(Number(participant.user_id)+participant.waves-1)%bases.length]:{x:50,y:50};
           const launchedAt=now,arrivesAt=now+120000;
-          db.prepare("INSERT INTO saturday_invasion_attacks(run_id,user_id,level,origin_x,origin_y,launched_at,arrives_at) VALUES (?,?,?,?,?,?,?)").run(event.id,participant.user_id,level,source.x,source.y,launchedAt,arrivesAt);
+          db.prepare("INSERT INTO saturday_invasion_attacks(run_id,user_id,level,origin_x,origin_y,launched_at,arrives_at,combat_profile_version) VALUES (?,?,?,?,?,?,?,?)").run(event.id,participant.user_id,level,source.x,source.y,launchedAt,arrivesAt,combatProfileVersion);
           db.prepare("UPDATE saturday_invasion_members SET next_attack_at=? WHERE run_id=? AND user_id=?").run(launchedAt+60000,event.id,participant.user_id);
         }
         const remaining=db.prepare("SELECT COUNT(*) AS n FROM saturday_invasion_members WHERE run_id=? AND eliminated=0 AND support_only=0 AND waves<20").get(event.id).n;
@@ -3630,10 +3637,10 @@ Rewards are distributed per participating player, not once per alliance. / На�
     this.settleMothershipRewards(event.id);
     const attacks=db.prepare("SELECT a.id,a.user_id,u.username,a.origin_x,a.origin_y,a.launched_at,a.arrives_at,a.resolved_at,a.damage,a.xp FROM mothership_attacks a JOIN player_history_names u ON u.id=a.user_id WHERE a.event_id=? ORDER BY a.id").all(event.id);
     const rankings=db.prepare("SELECT a.user_id,u.username,SUM(a.damage) AS damage,COUNT(*) AS attacks FROM mothership_attacks a JOIN player_history_names u ON u.id=a.user_id WHERE a.event_id=? GROUP BY a.user_id ORDER BY damage DESC,MIN(a.launched_at),a.user_id LIMIT 10").all(event.id);
-    const myLaunches=db.prepare("SELECT id,army,formation FROM mothership_attacks WHERE user_id=? AND event_id=? AND resolved_at IS NULL").all(userId,event.id);
+    const myLaunches=db.prepare("SELECT id,army,formation,combat_profile_version FROM mothership_attacks WHERE user_id=? AND event_id=? AND resolved_at IS NULL").all(userId,event.id);
     for(const launch of myLaunches){
       const attack=attacks.find(row=>row.id===launch.id);
-      if(attack)Object.assign(attack,{army:JSON.parse(launch.army),formation:JSON.parse(launch.formation)});
+      if(attack)Object.assign(attack,{army:JSON.parse(launch.army),formation:JSON.parse(launch.formation),combatProfileVersion:launch.combat_profile_version});
     }
     const mine=db.prepare("SELECT COUNT(*) AS count FROM mothership_attacks WHERE event_id=? AND user_id=?").get(event.id,userId).count;
     const prestige=db.prepare("SELECT prestige FROM alien_rewards WHERE user_id=?").get(userId)?.prestige||0;
@@ -3673,9 +3680,9 @@ Rewards are distributed per participating player, not once per alliance. / На�
       for(const [unit,count] of Object.entries(selected))current.army[unit]-=count;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
       const travelMs=armyTravelDuration(30000,selected),origin={x:current.castle.x,y:current.castle.y},arrivesAt=now+travelMs;
-      const attack=db.prepare("INSERT INTO mothership_attacks(event_id,user_id,army,formation,origin_x,origin_y,knight_level,launched_at,arrives_at) VALUES (?,?,?,?,?,?,?,?,?)")
-        .run(event.id,userId,JSON.stringify(selected),JSON.stringify(battleFormation),origin.x,origin.y,Number(db.prepare("SELECT knight_level FROM alien_rewards WHERE user_id=?").get(userId)?.knight_level||1),now,arrivesAt);
-      return {attackId:Number(attack.lastInsertRowid),launchedAt:now,arrivesAt,origin,target:{x:50,y:50},attacksRemaining:9-used,army:selected,formation:battleFormation};
+      const attack=db.prepare("INSERT INTO mothership_attacks(event_id,user_id,army,formation,origin_x,origin_y,knight_level,launched_at,arrives_at,combat_profile_version) VALUES (?,?,?,?,?,?,?,?,?,?)")
+        .run(event.id,userId,JSON.stringify(selected),JSON.stringify(battleFormation),origin.x,origin.y,Number(db.prepare("SELECT knight_level FROM alien_rewards WHERE user_id=?").get(userId)?.knight_level||1),now,arrivesAt,combatProfileVersion);
+      return {combatProfileVersion,attackId:Number(attack.lastInsertRowid),launchedAt:now,arrivesAt,origin,target:{x:50,y:50},attacksRemaining:9-used,army:selected,formation:battleFormation};
     })();
   }
 
@@ -3979,7 +3986,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
           }
         }else delete missionResult.equipmentReward;
       }
-      return {...m, units:march.units, formation:march.formation, cyberKnightLevel:march.cyberKnightLevel, origin:march.origin, target:march.target, result:missionResult};
+      return {...m, combatProfileVersion:march.combatProfileVersion, units:march.units, formation:march.formation, cyberKnightLevel:march.cyberKnightLevel, origin:march.origin, target:march.target, result:missionResult};
     });
     const knight=db.prepare("SELECT victories,knight_level,prestige,bonus_missions FROM alien_rewards WHERE user_id=?").get(userId)||{victories:0,knight_level:1,prestige:0,bonus_missions:0};
     const knightBusy=this.knightMissionBusy(userId);
@@ -4170,8 +4177,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
             if(count>0){selected[unit]=count;total+=count;}
           }
           if(!total)return {error:"Select at least one unit."};
-          if(mode==="custom"&&armyPopulation(selected)>marchLimit)return {error:"A simulation can include at most 50,000 population."};
-          if(total>marchLimit)return {error:"A simulation can include at most 50,000 troops."};
+          if(armyPopulation(selected)>marchLimit)return {error:"A simulation can include at most 50,000 population."};
           if(!Array.isArray(formation)||!formation.length||formation.length>100)return {error:"Choose a formation."};
           const tally={};
           for(const group of formation){
@@ -4251,7 +4257,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       };
       const origin={x:current.castle.x,y:current.castle.y};
       const allianceId=db.prepare("SELECT alliance_id FROM alliance_members WHERE user_id=?").get(userId)?.alliance_id||null;
-      const mission=db.prepare("INSERT INTO alien_missions(user_id,level,army,launched_at,arrives_at) VALUES (?,?,?,?,?)").run(userId,level,JSON.stringify({units:selected,formation:battleFormation,cyberKnightLevel:campaign.knightLevel,allianceCombat,unitUpgrades:current.unitUpgrades,allianceId,origin,target}),now,arrivesAt);
+      const mission=db.prepare("INSERT INTO alien_missions(user_id,level,army,launched_at,arrives_at) VALUES (?,?,?,?,?)").run(userId,level,JSON.stringify({combatProfileVersion,units:selected,formation:battleFormation,cyberKnightLevel:campaign.knightLevel,allianceCombat,unitUpgrades:current.unitUpgrades,allianceId,origin,target}),now,arrivesAt);
       if(campaign.used>=alienMissionRules.dailyLimit&&Number(campaign.bonusMissions||0)>0)db.prepare("UPDATE alien_rewards SET bonus_missions=MAX(0,bonus_missions-1) WHERE user_id=?").run(userId);
       return {missionId:Number(mission.lastInsertRowid),level,launchedAt:now,arrivesAt,origin,target,remaining:campaign.remaining-1};
     })();
@@ -4274,6 +4280,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
           allAttack:armyData.allianceCombat?.attack || 0,
           unitResearch:armyData.allianceCombat?.units,
           unitUpgrades:armyData.unitUpgrades,
+          profileVersion:armyData.combatProfileVersion??legacyCombatProfileVersion,
         });
         if(armyData.cyberKnightLevel){
           result.cyberKnightLevel=armyData.cyberKnightLevel;
@@ -4945,7 +4952,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     this.settleResourceMines();
     const now=Date.now();
     const mines=db.prepare(`SELECT m.id,m.resource,m.x,m.y,m.amount,m.claimed_by,m.launched_at,m.arrives_at,
-      m.origin_x,m.origin_y,m.gathering_started_at,m.gathering_rate,m.gathering_units,
+      m.origin_x,m.origin_y,m.gathering_started_at,m.gathering_rate,m.gathering_units,m.combat_profile_version,
       nm.id IS NOT NULL AS npc_claimed,u.username AS owner
       FROM resource_mines m LEFT JOIN users u ON u.id=m.claimed_by
       LEFT JOIN orange_empire_mine_marches nm ON nm.external_id=m.id ORDER BY m.id`).all().map(mine=>{
@@ -4991,8 +4998,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const rate=1000*(1+this.protocolBonus(userId,"Mining Operations")/100);
       for(const [unit,count] of Object.entries(selected))current.army[unit]-=count;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
-      const result=db.prepare("UPDATE resource_mines SET claimed_by=?,launched_at=?,arrives_at=?,origin_x=?,origin_y=?,gathering_started_at=?,gathering_rate=?,gathering_units=? WHERE id=? AND claimed_by IS NULL AND NOT EXISTS (SELECT 1 FROM orange_empire_mine_marches WHERE external_id=resource_mines.id)")
-        .run(userId,now,arrivesAt,base.x,base.y,arrivesAt,rate,JSON.stringify(selected),mine.id);
+      const result=db.prepare("UPDATE resource_mines SET claimed_by=?,launched_at=?,arrives_at=?,origin_x=?,origin_y=?,gathering_started_at=?,gathering_rate=?,gathering_units=?,combat_profile_version=? WHERE id=? AND claimed_by IS NULL AND NOT EXISTS (SELECT 1 FROM orange_empire_mine_marches WHERE external_id=resource_mines.id)")
+        .run(userId,now,arrivesAt,base.x,base.y,arrivesAt,rate,JSON.stringify(selected),combatProfileVersion,mine.id);
       if(!result.changes)throw new Error("This mine is already being gathered.");
       const launchedMine=db.prepare("SELECT * FROM resource_mines WHERE id=?").get(mine.id);
       return {success:true,mine:launchedMine,launchedAt:now,arrivesAt,rate,units:selected,activeMineCount:activeCount+1,gatheringCapacity:capacity};

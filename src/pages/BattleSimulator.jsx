@@ -62,8 +62,7 @@ export default function BattleSimulator(){
   const names=campaign?.formations?.attackNames||campaign?.formations?.names||{};
   const preset=normalizeFormation(saved[formationSlot]||defaultFormation());
   const rows=custom&&customRows?customRows:preset;
-  const selectionSize=custom?armyPopulation:army=>Object.values(army).reduce((sum,count)=>sum+count,0);
-  const total=selectionSize(selected);
+  const total=armyPopulation(selected);
   const garrison=campaign?.garrisons?.[level]||{};
   const defense=campaign?.alienDefenses?.[level];
   const previewBoard=[4,3,2,1].map(row=>({
@@ -75,12 +74,12 @@ export default function BattleSimulator(){
   }));
 
   const setQuantity=(unit,value)=>{
-    const cost=custom?unitPopulation(unit):1;
+    const cost=unitPopulation(unit);
     const max=custom?marchLimit:Number(army[unit]||0);
     const count=Number(value);
     if(!Number.isSafeInteger(count)||count<0)return;
     setSelected(previous=>{
-      const currentTotal=selectionSize(previous);
+      const currentTotal=armyPopulation(previous);
       const allowed=Math.max(0,Math.floor((marchLimit-currentTotal)/cost)+(previous[unit]||0));
       return {...previous,[unit]:Math.min(max,allowed,count)};
     });
@@ -88,7 +87,11 @@ export default function BattleSimulator(){
   const selectUpToLimit=()=>{
     let remaining=marchLimit;
     const next={};
-    for(const unit of units){next[unit]=Math.min(remaining,Number(army[unit]||0));remaining-=next[unit];}
+    for(const unit of units){
+      const cost=unitPopulation(unit);
+      next[unit]=Math.min(Math.floor(remaining/cost),Number(army[unit]||0));
+      remaining-=next[unit]*cost;
+    }
     setSelected(next);
   };
   const runSimulation=async()=>{
@@ -140,7 +143,7 @@ export default function BattleSimulator(){
           <BattleKnights knights={{defender:defense.knight}} alienUnitNames={defense.unitNames} />
         </details>}
       </section>
-      <p>{custom?t("Selected population:","Избрана популация:"):t("Selected troops:","Избрани войници:")} {total.toLocaleString(locale)} / {marchLimit.toLocaleString(locale)}</p>
+      <p>{t("Selected population:","Избрана популация:")} {total.toLocaleString(locale)} / {marchLimit.toLocaleString(locale)}</p>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(185px,100%),1fr))",gap:8}}>
         {units.filter(unit=>custom||Number(army[unit]||0)>0).map(unit=><label key={unit} style={{display:"grid",gap:5,padding:9,background:"#20384d",border:"1px solid #46637a",borderRadius:6}}>
           <UnitArtwork unit={unit} size={52} />
@@ -152,7 +155,7 @@ export default function BattleSimulator(){
         </label>)}
       </div>
       <div style={{display:"flex",gap:8,flexWrap:"wrap",margin:"12px 0"}}>
-        {!custom&&<button type="button" disabled={busy} onClick={selectUpToLimit}>{t("Select up to 50,000","Избери до 50 000")}</button>}
+        {!custom&&<button type="button" disabled={busy} onClick={selectUpToLimit}>{t("Select up to 50,000 population","Избери до 50 000 популация")}</button>}
         <button type="button" disabled={busy} onClick={()=>setSelected({})}>{t("Clear","Изчисти")}</button>
       </div>
       {custom&&<details>

@@ -2,7 +2,7 @@ import React from "react";
 import {useLanguage} from "../language";
 import {CampaignUnits,CampaignFormation} from "./CampaignArmy.jsx";
 import {campaignCargo} from "./campaignArmy";
-import {armyPopulation} from "./unitProfiles";
+import {armyPopulation,legacyCombatProfileVersion} from "./unitProfiles";
 
 export default function CampaignList({entries,slots,recalling,onRecall,formatDuration}) {
   const {t,locale,label}=useLanguage();
@@ -40,7 +40,7 @@ export default function CampaignList({entries,slots,recalling,onRecall,formatDur
         <dl>
           <dt>{t("Sender","Подател")}</dt><dd>{location(entry.origin)}</dd>
           <dt>{t("Destination","Дестинация")}</dt><dd>{location(entry.destination)}</dd>
-          <dt>{t("Army population","Популация на армията")}</dt><dd>{amount(armyPopulation(entry.army))}</dd>
+          <dt>{t("Army population","Популация на армията")}</dt><dd>{amount(entry.population??armyPopulation(entry.army,entry.combatProfileVersion??legacyCombatProfileVersion))}</dd>
           <dt>{t("Maximum cargo capacity","Максимална товароносимост")}</dt><dd>{amount(campaignCargo(entry.army))}</dd>
           <dt>{t("Carried resources","Пренасяни ресурси")}</dt><dd>{Object.entries(entry.cargo||{}).filter(([,count])=>count>0).map(([resource,count])=>`${amount(count)} ${label(resource)}`).join(" · ")||t("None","Няма")}</dd>
         </dl>

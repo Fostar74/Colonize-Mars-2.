@@ -6,7 +6,7 @@ const {calculateCargoCapacity,calculateLoot} = require("./pvpLoot");
 const {xpForKills,awardHuman} = require("./combatXp");
 const {commanderXpThresholds, maxPlayerLevel} = require("../src/shared/playerTargeting");
 const {defaultFormation} = require("../src/shared/formations");
-const {armyPopulation} = require("../src/shared/unitProfiles");
+const {armyPopulation,combatProfileVersion,legacyCombatProfileVersion} = require("../src/shared/unitProfiles");
 const {equipmentCombatBonuses,rarityForEquipmentLevel,normalizeEquipmentItem,rollEquipmentBonuses} = require("../src/shared/cyberKnightEquipment");
 const stations = require("../src/shared/spaceStations");
 const {fight, playerTypes} = require("../shared/combatEngine");
@@ -38,7 +38,7 @@ function awardVictory(db,game,attack,result,defender,contingents) {
     ...contingents.filter(force=>Object.values(force.army).some(count=>count>0)).map(force=>({force,key:"support:"+force.id}))];
   for(const {force,key} of forces){
     const player=players.get(force.ownerId)||{userId:force.ownerId,creditedPopulation:0,damage:0,xp:0};
-    player.creditedPopulation+=armyPopulation(result.creditedKills[key]||{});
+    player.creditedPopulation+=armyPopulation(result.creditedKills[key]||{},result.combatProfileVersion??legacyCombatProfileVersion);
     player.damage+=result.effectiveDamage[key]||0;
     player.xp+=result.combatXp[key]||0;
     players.set(force.ownerId,player);
@@ -146,7 +146,7 @@ function schedule(db, game, now) {
     const target = stationTarget ? stations.find(s => s.id === stationTarget.station_id) : player;
     const distance = Math.max(1, Math.abs(commander.x - target.x), Math.abs(commander.y - target.y));
     const plan = db.prepare("SELECT plan FROM orange_empire_practice WHERE commander_id=?").get(commander.id)?.plan || "balanced";
-    const combat = {emperorFallback,upgrades:state.upgrades, knight:state.knight, protocols:state.protocols, plan, formation:tactics.formation(army,plan)};
+    const combat = {combatProfileVersion,emperorFallback,upgrades:state.upgrades, knight:state.knight, protocols:state.protocols, plan, formation:tactics.formation(army,plan)};
     db.prepare(`INSERT INTO orange_empire_attacks
       (commander_id,player_id,week_start,slot,station_id,station_alliance_id,origin_x,origin_y,x,y,launched_at,arrives_at,army,combat)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(commander.id,player.id,weekStart,slot,
@@ -182,8 +182,8 @@ function sendSupport(db, game, userId, attackId, units, now, formationSlot, incl
     if(snapshot?.error)return snapshot;
     for (const [unit,count] of Object.entries(units)) current.army[unit] -= count;
     writeArmy(db,userId,current.army);
-    const {lastInsertRowid} = db.prepare(`INSERT INTO orange_empire_support(attack_id,sender_id,army,arrives_at,travel_ms,formation_snapshot,knight_level)
-      VALUES (?,?,?,?,?,?,?)`).run(attackId,userId,JSON.stringify(units),now+travel,travel,snapshot?JSON.stringify(snapshot):null,includeCyberKnight?game.knightLevelForReport(userId):0);
+    const {lastInsertRowid} = db.prepare(`INSERT INTO orange_empire_support(attack_id,sender_id,army,arrives_at,travel_ms,formation_snapshot,knight_level,combat_profile_version)
+      VALUES (?,?,?,?,?,?,?,?)`).run(attackId,userId,JSON.stringify(units),now+travel,travel,snapshot?JSON.stringify(snapshot):null,includeCyberKnight?game.knightLevelForReport(userId):0,combatProfileVersion);
     return {missionId:Number(lastInsertRowid), arrivesAt:now+travel};
   }).immediate();
 }
@@ -239,6 +239,7 @@ function settleAttack(db, game, attack, now) {
       infantryAttack:value("Infantry Command"), infantryHealth:value("Infantry Command"), mobileAttack:value("Mobile Warfare"),
       artilleryAttack:value("Heavy Artillery"), dodge:value("Evasion Protocol"), revive:value("Combat Recovery")
     },{
+      combatProfileVersion:snapshot.combatProfileVersion??legacyCombatProfileVersion,
       playerDefense:true, trackCasualties:true, recordEffectiveDamage:true, trace:true,
       defenseGridLevel:attack.station_id?0:current.structures["Defense Grid"], hospitalSides:[1], defenderFormation:defender.formation, defenderBonuses:defender.bonuses,
       defenderContingents:[...stationed,...contingents], random:()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296;}
@@ -351,21 +352,22 @@ function settle(db, game, now) {
 
 function mapAttacks(db, userId) {
   if (!combatEnabled()) return [];
-  return db.prepare(`SELECT a.army AS dispatched_army,a.id,a.commander_id,a.player_id,a.station_id,a.origin_x,a.origin_y,a.x,a.y,a.launched_at,a.arrives_at,u.username,
+  return db.prepare(`SELECT a.army AS dispatched_army,a.combat AS combat_snapshot,a.id,a.commander_id,a.player_id,a.station_id,a.origin_x,a.origin_y,a.x,a.y,a.launched_at,a.arrives_at,u.username,
       (SELECT COUNT(*) FROM orange_empire_support s WHERE s.attack_id=a.id AND s.returns_at IS NULL) AS support_count,
       EXISTS(SELECT 1 FROM orange_empire_support s WHERE s.attack_id=a.id AND s.sender_id=?) AS joined
     FROM orange_empire_attacks a JOIN users u ON u.id=a.player_id
     WHERE a.result IS NULL AND (a.player_id=? OR a.player_id IN (
       SELECT ally.user_id FROM alliance_members me JOIN alliance_members ally ON ally.alliance_id=me.alliance_id WHERE me.user_id=?))
     ORDER BY a.arrives_at,a.id`).all(userId,userId,userId)
-    .map(({dispatched_army,...row})=>({...row,population:armyPopulation(JSON.parse(dispatched_army||"{}"))}));
+    .map(({dispatched_army,combat_snapshot,...row})=>({...row,
+      population:armyPopulation(JSON.parse(dispatched_army||"{}"),JSON.parse(combat_snapshot||"{}").combatProfileVersion??legacyCombatProfileVersion)}));
 }
 
 function reports(db,userId,limit=20,includeReplay=false) {
   return db.prepare(`SELECT a.id,a.commander_id,a.player_id,a.station_id,a.arrives_at,
       a.x,a.y,a.origin_x,a.origin_y,a.army AS dispatched_army,json_extract(a.result,'$.cancelled') AS cancelled, json_extract(a.result,'$.victory') AS victory,
       json_extract(a.result,'$.loot') AS loot,json_extract(a.result,'$.totalLoot') AS totalLoot,
-      json_extract(a.result,'$.cargoCapacity') AS cargoCapacity, json_extract(a.result,'$.report') AS report, json_extract(a.result,'$.knights') AS knights, json_extract(a.result,'$.traceVersion') AS traceVersion,
+      json_extract(a.result,'$.combatProfileVersion') AS combatProfileVersion, json_extract(a.result,'$.cargoCapacity') AS cargoCapacity, json_extract(a.result,'$.report') AS report, json_extract(a.result,'$.knights') AS knights, json_extract(a.result,'$.traceVersion') AS traceVersion,
       json_extract(a.result,'$.participants') AS participants,json_extract(a.result,'$.combatXp') AS combatXp,
       json_extract(a.result,'$.defenseRewards') AS defenseRewards,
       json_extract(a.result,'$.survivors') AS survivors,json_extract(a.result,'$.defenderSurvivors') AS defenderSurvivors,
@@ -377,10 +379,10 @@ function reports(db,userId,limit=20,includeReplay=false) {
         SELECT 1 FROM json_each(a.result,'$.contingentSurvivors') WHERE CAST(key AS INTEGER)=?
       )))
     ORDER BY a.arrives_at DESC,a.id DESC LIMIT ?`).all(userId,userId,userId,userId,limit)
-    .map(({cancelled,victory,loot,totalLoot,cargoCapacity,report,knights,traceVersion,participants,combatXp,defenseRewards,survivors,defenderSurvivors,defendingArmies,dispatched_army,...row})=>{
+    .map(({cancelled,victory,loot,totalLoot,cargoCapacity,report,knights,traceVersion,combatProfileVersion,participants,combatXp,defenseRewards,survivors,defenderSurvivors,defendingArmies,dispatched_army,...row})=>{
       const rounds=JSON.parse(report||"[]");
       return {...row,units:JSON.parse(dispatched_army||"{}"),result:{
-        cancelled:!!cancelled,victory:!!victory,...(loot?{loot:JSON.parse(loot),totalLoot,cargoCapacity}:{}),
+        combatProfileVersion,cancelled:!!cancelled,victory:!!victory,...(loot?{loot:JSON.parse(loot),totalLoot,cargoCapacity}:{}),
         report:rounds.map(round=>({
           round:round.round,events:(round.events||[]).filter(event=>event.deserted>0)
         })).filter(round=>round.events.length),
