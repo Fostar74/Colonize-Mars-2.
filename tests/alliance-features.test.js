@@ -175,8 +175,27 @@ test("alliance mine, protocol reset, and protected resources use persistent tran
     assert.deepEqual(report.resources,{Gold:0,Iron:Math.floor((now-lastSeen)/10000),Water:0,Solar:0});
     assert.equal(game.lastPlayerActivity(enemy.userId),lastSeen);
 
-    assert.equal(game.donateAlliance(member.userId,"Iron").error,undefined);
-    assert.deepEqual(game.syncGame(member.userId).resources.Iron,9900);
+    assert.equal(game.donateAlliance(member.userId,"Iron",999).error,"Choose a donation amount of 100 or 1,000.");
+    assert.equal(game.donateAlliance(enemy.userId,"Iron",1000).error,"Join an alliance first.");
+    const smallDonation=game.donateAlliance(member.userId,"Iron");
+    assert.equal(smallDonation.pointsEarned,100);
+    const large=game.donateAlliance(member.userId,"Iron",1000);
+    assert.equal(large.pointsEarned,1000);
+    assert.equal(large.economy.points-smallDonation.economy.points,1000);
+    assert.equal(large.economy.treasury.Iron-smallDonation.economy.treasury.Iron,1000);
+    assert.equal(large.economy.donationsRemaining,18);
+    assert.equal(game.syncGame(member.userId).resources.Iron,8900);
+    const wallet=()=>sql.prepare("SELECT * FROM alliance_wallets WHERE user_id=?").get(member.userId);
+    const beforeDonation=wallet();
+    const setIron=iron=>sql.prepare("UPDATE game_progress SET resources=? WHERE user_id=?")
+      .run(JSON.stringify({...game.syncGame(member.userId).resources,Iron:iron}),member.userId);
+    setIron(0);
+    assert.match(game.donateAlliance(member.userId,"Iron",1000).error,/Not enough/);
+    assert.deepEqual(wallet(),beforeDonation);
+    setIron(20000);
+    for(let count=0;count<18;count++)assert.equal(game.donateAlliance(member.userId,"Iron",1000).pointsEarned,1000);
+    assert.match(game.donateAlliance(member.userId,"Iron",100).error,/limit reached/);
+    assert.equal(wallet().donations_today,20);
     await t.test("5,000 population earns 50 AP per hour in the shared wallet across 720 polls", () => {
       const mine = game.getAllianceMine(member.userId).active;
       sql.prepare("UPDATE alliance_wallets SET points=49900,construction_ap_remainder=0 WHERE user_id=?").run(member.userId);

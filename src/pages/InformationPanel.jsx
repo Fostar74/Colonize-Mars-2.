@@ -94,7 +94,7 @@ export default function InformationPanel({onClose}){
  };
  const unit=(u,bg,desc)=>{
   return <article key={u.name} style={{padding:14,border:"1px solid #54758a",borderRadius:10,marginBottom:14}}>
-   <h2>{t(u.name,bg)}</h2><p>{t("Infantry · 1 population · Training Center level "+u.requirement.level,"Пехота · 1 население · Учебен център ниво "+u.requirement.level)} · {t("Speed","Скорост")}: {u.speed} · {t("Cargo","Товар")}: {u.cargo}</p>
+   <h2><UnitArtwork unit={u.name} size={80}/> {t(u.name,bg)}</h2><p>{t("Infantry · 1 population · Training Center level "+u.requirement.level,"Пехота · 1 население · Учебен център ниво "+u.requirement.level)} · {t("Speed","Скорост")}: {u.speed} · {t("Cargo","Товар")}: {u.cargo}</p>
    <p>{t(desc[0],desc[1])}</p><p>{affectedProtocols(u)}</p>
    {combatStatsTable(u)}
    <p>{t("Training cost:","Цена за обучение:")} {res.map(k=>label(k)+": "+u.price[k]).join(" · ")} · {t("Time:","Време:")} {time(u.trainingSeconds)}</p>
@@ -105,7 +105,7 @@ export default function InformationPanel({onClose}){
   const cost=r=>res.map((k,i)=>label(k)+": "+r.cost[i].toLocaleString(locale)).join(" · ");
   const factory=u.requirement.building==="Drone Factory"?t("Drone Factory","Фабрика за дронове"):u.requirement.building;
   return <article key={u.name} style={{padding:14,border:"1px solid #54758a",borderRadius:10,marginBottom:14}}>
-   <h2>{t(u.name,bg)}</h2>
+   <h2><UnitArtwork unit={u.name} size={80}/> {t(u.name,bg)}</h2>
    <p>{t("Ranged · 1 population · "+factory+" level "+u.requirement.level,"Стрелкова единица · 1 население · "+factory+" ниво "+u.requirement.level)} · {t("Speed","Скорост")}: {u.speed} · {t("Cargo","Товар")}: {u.cargo}</p>
    <p>{t(desc[0],desc[1])}</p>
    <p>{affectedProtocols(u)}</p>
@@ -185,14 +185,14 @@ export default function InformationPanel({onClose}){
   {index:0,label:t("Attack against troops","Атака срещу войски")},wallUpgradeColumn
  ]);
  const heavyUnit=(unit,bg,details)=><article key={unit.name} style={{padding:14,border:"1px solid #54758a",borderRadius:10,marginBottom:14}}>
-   <h3>{t(unit.name,bg)}</h3>
+   <h3><UnitArtwork unit={unit.name} size={80}/> {t(unit.name,bg)}</h3>
    {combatStatsTable(unit)}
    {details}
   </article>;
  const mobileUnit=(u,bg,desc)=>{
   const building=t("Battle Simulator","Боен симулатор");
   return <article key={u.name} style={{padding:14,border:"1px solid #54758a",borderRadius:10,marginBottom:14}}>
-   <h2>{t(u.name,bg)}</h2>
+   <h2><UnitArtwork unit={u.name} size={80}/> {t(u.name,bg)}</h2>
    <p>{t("Mobile unit · "+u.population+" population · "+building+" level "+u.requirement.level,"Мобилна единица · "+u.population+" население · "+building+" ниво "+u.requirement.level)} · {t("Speed","Скорост")}: {u.speed} · {t("Cargo","Товар")}: {u.cargo}</p>
    <p>{t(desc[0],desc[1])}</p><p>{affectedProtocols(u)}</p>
    {combatStatsTable(u)}

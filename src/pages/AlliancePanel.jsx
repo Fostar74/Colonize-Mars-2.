@@ -60,6 +60,7 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
    if(minutes>=60)return relative.format(-Math.floor(minutes/60),"hour");
    return relative.format(-minutes,"minute");
  };
+ const [donationAmount,setDonationAmount]=useState(100);
  const [reinforceRecipient,setReinforceRecipient]=useState(supportTarget?.id || "");
  const [loadError,setLoadError]=useState(""),[state,setState]=useState(null),[name,setName]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[description,setDescription]=useState("");
  const [exchangeFrom,setExchangeFrom]=useState("Gold"),[exchangeTo,setExchangeTo]=useState("Iron"),[exchangeAmount,setExchangeAmount]=useState("100");
@@ -155,6 +156,7 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
         {m.activity?.lastLoginAt!=null&&<small style={{display:"block"}}>{t("Last login","Последен вход")} · {utc(m.activity.lastLoginAt)}</small>}
       </td>}
       <td data-column={t("Actions","Действия")} style={{padding:8}}>
+       {String(m.id)!==String(getUserId())&&<button type="button" onClick={()=>navigate("/map?reinforce="+encodeURIComponent(m.id))}>{t("Support","Подкрепи")}</button>}
        {state.alliance.role==="Leader"&&m.role!=="Leader"&&<><select aria-label={t("Role for ","Роля на ")+m.username} value={m.role} onChange={e=>action("role",{targetId:m.id,role:e.target.value})} disabled={busy}>
         {["Member","Co-Leader","Treasurer","Diplomat","General","Strategist"].map(role=><option key={role} value={role}>{localLabel(role)}</option>)}
        </select> <button disabled={busy} onClick={()=>{if(window.confirm(t("Transfer leadership to ","Предай лидерството на ")+m.username+"?"))action("transfer",{targetId:m.id});}}>{t("Transfer Leader","Предай лидерството")}</button> </>}
@@ -222,8 +224,10 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
       <button type="button" disabled={busy||!Number.isSafeInteger(Number(crystalAmount))||Number(crystalAmount)<1} onClick={donateCrystals}>{t("Donate to Alliance","Дари на алианса")}</button>
     </div>
     <p>{t("Alliance Points:","Алианс точки:")} <strong>{Number(state.economy?.points||0).toLocaleString(locale,{maximumFractionDigits:2})}</strong> {t("· Donations left today (resets at 00:00 UTC):","· Оставащи дарения днес (нулиране в 00:00 UTC):")} {state.economy?.donationsRemaining??20}/20</p>
-    <h4>{t("Donate 100 resources (+10 Alliance Points)","Дари 100 ресурса (+10 Алианс точки)")}</h4>
-    <div className="alliance-resource-actions">{resources.map(resource=><button key={resource} disabled={busy||!state.economy?.donationsRemaining} style={{margin:4}} onClick={()=>action("donate",{resource})}><MarketArt name={"resource-"+resource.toLowerCase()}/>{t("Donate 100","Дари 100")} {localLabel(resource)}</button>)}</div>
+    <label>{t("Donation amount","Сума за дарение")} <select value={donationAmount} disabled={busy} onChange={event=>setDonationAmount(Number(event.target.value))}>
+      {[100,1000].map(amount=><option key={amount} value={amount}>{amount.toLocaleString(locale)}</option>)}
+    </select></label> · +{donationAmount.toLocaleString(locale)} {t("Alliance Points","Алианс точки")}
+    <div className="alliance-resource-actions">{resources.map(resource=><button key={resource} disabled={busy||!state.economy?.donationsRemaining} style={{margin:4}} onClick={()=>action("donate",{resource,amount:donationAmount})}><MarketArt name={"resource-"+resource.toLowerCase()}/>{t("Donate","Дари")} {localLabel(resource)}</button>)}</div>
     <h4>{t("Alliance Treasury","Хазна на алианса")}</h4>
     <p>{Object.entries(state.economy?.treasury||{}).map(([k,n])=>localLabel(k)+": "+Number(n).toLocaleString(locale)).join(" · ")}</p>
     <h4>{t("Resource Smelting & Exchange","Претопяване и обмен на ресурси")}</h4>

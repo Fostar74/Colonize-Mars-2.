@@ -246,9 +246,9 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
   const pageCount=Math.max(1,Math.min(20,Math.ceil(orderedReports.length/5)));
   const currentPage=Math.min(page,pageCount);
   const visibleReports=orderedReports.slice((currentPage-1)*5,currentPage*5);
-  return <div className="combat-inbox-overlay" style={overlay} onClick={onClose}><section role="dialog" aria-modal="true" aria-label={t("Reports","Доклади")} style={panel} onClick={e=>e.stopPropagation()}>
+  return <div className="combat-inbox-overlay" style={overlay} onClick={onClose}><section role="dialog" aria-modal="true" aria-label={t("Reports","Доклади")} className="combat-inbox-panel" style={panel} onClick={e=>e.stopPropagation()}>
     <header style={header}><span title={t("Latest 100 reports across all categories","Последните 100 доклада от всички категории")}>{t("REPORTS","ДОКЛАДИ")}</span><button aria-label={t("Close reports","Затвори докладите")} onClick={onClose} style={close}>×</button></header>
-    <div className="combat-inbox-scroll" style={{padding:"clamp(8px,2vw,20px)",overflowY:"auto",maxHeight:"calc(90vh - 70px)"}}>
+    <div className="combat-inbox-scroll" style={{padding:"clamp(8px,2vw,20px)"}}>
       {error&&<p role="alert">{localLabel(error)}</p>}{!data&&!error&&<p>{t("Loading reports…","Зареждане на докладите…")}</p>}
       {data&&<div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:16}}>
         <button type="button" onClick={()=>selectTab("military")} style={{...tabButton,background:activeTab==="military"?"#24629b":"#293443"}}>{t("Military","Военни")}{badge(countFor("player","alien","mothership","orange"))}</button>
@@ -295,12 +295,13 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
         <p>{localizedMessageBody(report.body,"trade",language,localLabel)}</p>
         {shareControls("trade",report.id)}
       </article>))}
-      {data&&activeTab!=="invasion"&&pageCount>1&&<nav aria-label={t("Report pages","Страници с доклади")} className="combat-inbox-pages"><button type="button" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>{t("Previous","Предишна")}</button>{Array.from({length:pageCount},(_,i)=><button key={i+1} type="button" aria-current={currentPage===i+1?"page":undefined} onClick={()=>setPage(i+1)}>{i+1}</button>)}<button type="button" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}>{t("Next","Следваща")}</button></nav>}
-    </div></section></div>;
+    </div>
+      {data&&activeTab!=="invasion"&&pageCount>1&&<nav aria-label={t("Report pages","Страници с доклади")} className="combat-inbox-pages"><button type="button" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>{t("Previous","Предишна")}</button><div className="combat-inbox-page-numbers">{Array.from({length:pageCount},(_,i)=><button key={i+1} type="button" aria-current={currentPage===i+1?"page":undefined} onClick={()=>setPage(i+1)}>{i+1}</button>)}</div><button type="button" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}>{t("Next","Следваща")}</button></nav>}
+    </section></div>;
 }
 const tabButton={border:"1px solid #64839a",borderRadius:6,color:"white",padding:"9px 14px",cursor:"pointer",fontWeight:"bold"};
 const overlay={position:"fixed",inset:0,zIndex:10000,background:"rgba(0,0,0,.8)",display:"grid",gridTemplateColumns:"minmax(0,1fr)",placeItems:"center",padding:12};
-const panel={width:"min(100%,1050px)",boxSizing:"border-box",maxHeight:"90vh",background:"#c5d9e8",border:"3px solid #6a94ad",color:"#122c42",overflow:"hidden",boxShadow:"0 10px 40px #000"};
+const panel={width:"min(100%,1050px)",boxSizing:"border-box",background:"#c5d9e8",border:"3px solid #6a94ad",color:"#122c42",overflow:"hidden",boxShadow:"0 10px 40px #000"};
 const header={position:"sticky",top:0,display:"flex",alignItems:"center",justifyContent:"space-between",background:"#234057",color:"#f4fbff",padding:"14px 20px",fontSize:22};
 const close={background:"red",color:"white",border:0,fontSize:28,fontWeight:"bold",width:44,height:44,cursor:"pointer"};
 const card={border:"1px solid #64839a",borderRadius:10,background:"#182c3e",color:"#eef5ff",padding:"12px 16px",marginBottom:12,lineHeight:1.7};

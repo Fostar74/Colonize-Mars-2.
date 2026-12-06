@@ -1505,7 +1505,7 @@ function Map() {
                   type==="Relocation"?field:false);
                 return <button key={type} disabled={!allowed} onClick={()=>chooseAction(type)}
                   style={{padding:"12px 18px",background:allowed?(type==="Attack"?"#9e4437":"#205c78"):"#253441",color:allowed?"white":"#788796",border:"1px solid #50718b",borderRadius:7,cursor:allowed?"pointer":"not-allowed"}}>
-                  {type==="Attack"?"⚔ ":type==="Espionage"?"◈ ":type==="Support"?"🛡 ":""}{type==="Support"?t("Reinforce","Подкрепи"):type==="Trade"?t("Send resources","Изпрати ресурси"):localLabel(type)}
+                  {type==="Attack"?"⚔ ":type==="Espionage"?"◈ ":type==="Support"?"🛡 ":""}{type==="Support"?t("Support","Подкрепи"):type==="Trade"?t("Send resources","Изпрати ресурси"):localLabel(type)}
                 </button>;
               })}
             </div>

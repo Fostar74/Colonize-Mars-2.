@@ -5,7 +5,7 @@ const {createBattle,labyrinthMonster,strike,strikeAutomatically,updateFormerBoss
 const knight={maxHp:33247,attack:1000,healing:0,enemyAttackReduction:0,enemyHpReduction:0,enemyHealingReduction:0};
 
 test("all supported snapshots survive the historical cutoffs with positive HP",()=>{
-  for(const combatVersion of [undefined,1,2,3]){
+  for(const combatVersion of [undefined,1,2,3,4]){
     const monster={...labyrinthMonster(50),damage:1,hp:500000,heal:0};
     const battle={...createBattle(monster,knight,0),combatVersion};
     for(let round=1;round<=151;round++){
@@ -20,7 +20,7 @@ test("a 5-10 snapshot with MazeRunner’s reported bonus survives round 20 and c
   const monster={...labyrinthMonster(50),hp:50000,damage:5121,heal:3,boss:true,name:"Alien Overlord"};
   const equipped={...knight,healing:50,enemyAttackReduction:50};
   assert.equal(counterattackPower(monster,equipped),5121);
-  const battle=updateFormerBoss({...createBattle(monster,equipped,0),round:19,knightHp:10000,monsterHp:20000});
+  const battle=updateFormerBoss({...createBattle(monster,equipped,0),combatVersion:3,round:19,knightHp:10000,monsterHp:20000});
   assert.equal(battle.monster.boss,false);
   assert.equal(battle.knightHp,10000);
   assert.ok(battle.monsterHp>0);
@@ -50,10 +50,10 @@ test("ordinary HP damage alone determines victory or defeat",()=>{
   assert.equal(finishing.monsterHp,0);
 });
 
-test("floor 30 retains its existing monster stats and rewards",()=>{
+test("legacy floor 30 stats and current rewards retain their existing values",()=>{
   const names=["Spore Mutant","Xeno Stalker","Plasma Beast","Cave Reaper","Void Sentinel","Alien Warden","Abyss Predator","Crystal Devourer","Nightmare Guardian","Alien Overlord"];
   for(let chamber=1;chamber<=10;chamber++){
-    const monster=labyrinthMonster(290+chamber);
+    const monster=labyrinthMonster(290+chamber,3);
     const hp=291000+(chamber-1)*500+(chamber===10?4500:0);
     assert.equal(monster.boss,chamber===10);
     assert.equal(monster.name,names[chamber-1]);
@@ -61,6 +61,7 @@ test("floor 30 retains its existing monster stats and rewards",()=>{
     assert.equal(monster.damage,Math.round(Math.round((65+17*chamber)*8*Math.pow(1.22,28))*1.2));
     assert.equal(monster.heal,15);
     assert.equal(monster.rewardHp,Math.floor(hp/100));
+    assert.equal(labyrinthMonster(290+chamber).rewardHp,monster.rewardHp);
   }
 });
 
