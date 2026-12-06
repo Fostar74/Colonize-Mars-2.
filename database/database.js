@@ -14,7 +14,7 @@ const migrateAllianceMines = require("./allianceMineSchema");
 const {hour, constructionTarget, constructionApUnit, firstTime, gatheringStart, cargoFullAt, settleWork} = require("./allianceMineWork");
 const marketProducts = require("../src/shared/allianceMarket");
 const {boostedDuration} = require("./marketBoosts");
-const {labyrinthMonster,knightAttackPower,createBattle,updateFormerBoss,strike,strikeAutomatically} = require("./labyrinthCombat");
+const {labyrinthMonster,createBattle,strike,strikeAutomatically} = require("./labyrinthCombat");
 const {replenishMissingMines,releaseMine,refillIdleMines} = require("./externalMines");
 const {terrainAt,suitableBase} = require("../src/shared/earthGeography");
 const {placedMapObjects}=require("./mapObjects");
@@ -3786,7 +3786,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const power=name=>forgeSlotPercent(equipped,name);
     const armor=power("ARMOR"),helmet=power("HELMET"),boots=power("BOOTS"),weapon=power("WEAPON"),shield=power("SHIELD"),gloves=power("GLOVES");
     const bonus=Math.max(0,Number(row?.combat_hp_bonus)||0);
-    return {level,bonusHp:bonus,maxHp:Math.round((10000+bonus)*(1+armor/100)),attack:knightAttackPower(level,helmet),healing:boots,enemyAttackReduction:weapon,enemyHpReduction:shield,enemyHealingReduction:gloves,gear:{armor,helmet,boots,weapon,shield,gloves}};
+    return {level,bonusHp:bonus,maxHp:Math.round((10000+bonus)*(1+armor/100)),attack:Math.round(1000*(1+helmet/100)),healing:boots,enemyAttackReduction:weapon,enemyHpReduction:shield,enemyHealingReduction:gloves,gear:{armor,helmet,boots,weapon,shield,gloves}};
   }
 
   getPersonalLabyrinthCrystals(userId) {
@@ -3837,7 +3837,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       if(!status.unlocked)return {error:"Labyrinth is locked."};
       const today=new Date().toISOString().slice(0,10);
       const row=db.prepare("SELECT * FROM labyrinth_players WHERE user_id=?").get(userId);
-      let active;try{active=updateFormerBoss(JSON.parse(row.combat_active||"null"));}catch(e){active=null;}
+      let active;try{active=JSON.parse(row.combat_active||"null");}catch(e){active=null;}
       if(action==="status")return {battle:active,status};
       const expected=options.expectedBattle;
       if(action==="strike"&&expected!==undefined&&(!active||!expected||

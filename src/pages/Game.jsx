@@ -365,13 +365,6 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
   const displayedMonster=labyrinthBattle?.monster||labyrinth?.monster;
   const lastLabyrinthAction=labyrinthBattle?.log?.findLast(entry=>entry.actor==="knight");
   const lastLabyrinthCounter=labyrinthBattle?.log?.findLast(entry=>entry.actor==="monster");
- const number=value=>Number(value).toLocaleString(locale);
- const counterSummary=entry=><>
-   {t("Gross damage","Щета преди лечение")} {number(entry.grossDamage??entry.damage)}
-   {" · "}{t("Knight HP recovered","Възстановен живот на рицаря")} +{number(entry.knightRegen??0)}
-   {" · "}{t("Net HP lost","Нетна загуба на живот")} {number(entry.netHpLost??Math.max(0,entry.damage-(entry.knightRegen??0)))}
-   {" · "}{t("Monster HP recovered","Възстановен живот на чудовището")} +{number(entry.regen??0)}
- </>;
   const labyrinthPortrait=(()=>{
     const room=labyrinthBattle?.room||labyrinth?.room||1;
     const stage=Math.ceil(room/10);
@@ -564,9 +557,7 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
             </div>
             <div style={{textAlign:"center"}}>
               <strong>{label(displayedMonster?.name)}</strong>
-              {displayedMonster&&<div>
-                {t("Base attack","Базова атака")} {number(displayedMonster.damage)} · {t("Effective counterattack","Ефективна контраатака")} {number(Math.max(1,Math.round(displayedMonster.damage*2*(1-((labyrinthBattle?.knight??labyrinth.knight)?.enemyAttackReduction||0)/100))))}
-              </div>}
+              {displayedMonster&&<div>{t("Base attack","Базова атака")} · {Number(displayedMonster.damage).toLocaleString(locale)}</div>}
               <div style={{background:"#261322",border:"1px solid #e45c78",borderRadius:8,overflow:"hidden",margin:"8px auto",maxWidth:320,height:20}}><div style={{width:Math.max(0,100*(labyrinthBattle?.monsterHp??labyrinth.monster?.hp??1)/(labyrinthBattle?.monsterMaxHp||labyrinth.monster?.hp||1))+"%",height:"100%",background:"linear-gradient(90deg,#b3203e,#ff6c61)",transition:"width .5s"}}/></div>
               <div>{Number(labyrinthBattle?.monsterHp??labyrinth.monster?.hp??0).toLocaleString(locale)} / {Number(labyrinthBattle?.monsterMaxHp||labyrinth.monster?.hp||0).toLocaleString(locale)} {t("HP","живот")}</div>
               <img src={labyrinthPortrait} onError={event=>{const img=event.currentTarget;if(!img.dataset.labyrinthFallback){img.dataset.labyrinthFallback="1";img.src="/labyrinth-monsters/floor-01.webp";}else{img.onerror=null;img.src=labyrinthMonsterArt;}}} alt={label(labyrinth.monster?.name)||t("Alien monster","Извънземно чудовище")} style={{width:"min(100%,290px)",height:280,objectFit:"contain",filter:"drop-shadow(0 0 25px #fa4769)",animation:labyrinthImpact?"labyrinthMonsterHit .65s ease-out":"none"}} key={"monster"+labyrinth.stage+"-"+labyrinth.chamber+"-"+labyrinthImpact}/>
@@ -577,7 +568,12 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
             {lastLabyrinthAction&&<>{t("Last action","Последно действие")} · {lastLabyrinthAction.action==="regen"
               ? t("Regeneration","Регенерация")+" +"+Number(lastLabyrinthAction.heal).toLocaleString(locale)
               : (lastLabyrinthAction.action==="critical"?t("Critical Hit","Критичен удар"):t("Damage dealt","Нанесена щета"))+" "+Number(lastLabyrinthAction.damage).toLocaleString(locale)}<br/></>}
-            {t("Last counterattack","Последна контраатака")} · {counterSummary(lastLabyrinthCounter)}
+            {t("Last counterattack","Последна контраатака")} · {t("Damage dealt","Нанесена щета")} {Number(lastLabyrinthCounter.damage).toLocaleString(locale)}
+            {lastLabyrinthCounter.knightRegen>0&&<>
+              {" · "}{t("Knight HP recovered","Възстановен живот на рицаря")} +{Number(lastLabyrinthCounter.knightRegen).toLocaleString(locale)}
+              {" · "}{t("Net HP lost","Нетна загуба на живот")} {Math.max(0,lastLabyrinthCounter.damage-lastLabyrinthCounter.knightRegen).toLocaleString(locale)}
+            </>}
+            {lastLabyrinthCounter.regen>0&&<> · {t("Monster HP recovered","Възстановен живот на чудовището")} +{Number(lastLabyrinthCounter.regen).toLocaleString(locale)}</>}
           </p>}
         </div>
 
@@ -608,7 +604,7 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
         <p>💚 {labyrinth.dailyRewardClaimed?t("Today's green crystal collected.","Днешният зелен кристал е получен."):t("Your first battle today awards a green crystal.","Първата битка за деня носи зелен кристал.")}</p>
         {labyrinthBatchProgress!==null&&<p role="status">{t("Attacks completed","Изпълнени атаки")} · {labyrinthBatchProgress}/10</p>}
         {labyrinthNotice&&<p role="status" style={{fontWeight:700,color:"#f2d58f"}}>{label(labyrinthNotice)}</p>}
-        {(labyrinth.combatLog||[]).length>0&&<details><summary>{t("Last battle · turn-by-turn report","Последна битка · доклад по рундове")}</summary><div style={{maxHeight:260,overflowY:"auto"}}>{labyrinth.combatLog.map((entry,i)=><p key={i} style={{margin:"4px 0",fontSize:12}}>{(entry.round??entry.turn)!=null&&<>{t("Round","Рунд")} {entry.round??entry.turn} · </>}{entry.actor==="knight"?"Cyber Knight":t("Monster","Чудовище")}: {entry.actor==="monster"?counterSummary(entry):entry.action==="regen"
+        {(labyrinth.combatLog||[]).length>0&&<details><summary>{t("Last battle · turn-by-turn report","Последна битка · доклад по рундове")}</summary><div style={{maxHeight:260,overflowY:"auto"}}>{labyrinth.combatLog.map((entry,i)=><p key={i} style={{margin:"4px 0",fontSize:12}}>{(entry.round??entry.turn)!=null&&<>{t("Round","Рунд")} {entry.round??entry.turn} · </>}{entry.actor==="knight"?"Cyber Knight":t("Monster","Чудовище")}: {entry.action==="regen"
           ? <>{t("Regeneration","Регенерация")} +{Number(entry.heal).toLocaleString(locale)}</>
           : <>{entry.action==="critical"&&t("Critical Hit","Критичен удар")+" · "}−{entry.damage}</>} · 🛡️ {Number(entry.knightHp).toLocaleString(locale)} {t("HP","живот")} · 👾 {Number(entry.monsterHp).toLocaleString(locale)} {t("HP","живот")}</p>)}</div></details>}
       </>}

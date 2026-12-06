@@ -96,6 +96,8 @@ test("market activations, timed boosts and extra attempts retain normal limits",
     }
     db.prepare("UPDATE labyrinth_players SET missions_today=10 WHERE user_id=?").run(user);
     assert.equal(game.useInventoryItem(user,"labyrinth_attempt",1).inventory.items.labyrinth_attempt,undefined);
+    db.prepare("UPDATE alien_rewards SET knight_level=50 WHERE user_id=?").run(user);
+    assert.equal(game.labyrinthKnight(user).attack,1000);
     const manualStart=game.labyrinthBattle(user,"start");
     assert.equal(manualStart.status.missionsToday,10);
     assert.equal(manualStart.status.bonusBattles,0);
@@ -109,11 +111,14 @@ test("market activations, timed boosts and extra attempts retain normal limits",
     assert.deepEqual(auto.log,manual.log);
     assert.equal(auto.victory,manual.victory);
     assert.match(game.labyrinthBattle(user,"start").error,/daily/);
-    const original=createBattle({...labyrinthMonster(101),damage:111,healingCap:undefined},
+    const original=createBattle({...labyrinthMonster(101),boss:true,name:"Alien Overlord",damage:111,healingCap:undefined},
       {maxHp:10000,attack:1000,enemyHpReduction:0,enemyAttackReduction:0,enemyHealingReduction:0,healing:0},0);
-    original.combatVersion=3;
+    original.combatVersion=4;
     db.prepare("UPDATE labyrinth_players SET combat_active=? WHERE user_id=?").run(JSON.stringify(original),second);
+    assert.deepEqual(game.labyrinthBattle(second,"status").battle,JSON.parse(JSON.stringify(original)));
     const existing=game.labyrinthBattle(second,"strike").battle;
+    assert.equal(existing.monster.boss,true);
+    assert.equal(existing.combatVersion,4);
     assert.equal(existing.monster.damage,111);
     assert.equal(existing.knightHp,9778);
   } finally {
@@ -124,34 +129,18 @@ test("market activations, timed boosts and extra attempts retain normal limits",
   }
 });
 
-test("all 300 Labyrinth rooms retain rewards and are beatable with representative level and gear progression",()=>{
-  const {knightAttackPower,strikeAutomatically}=require("../database/labyrinthCombat");
-  let earnedHp=0;
-  const rounds={};
+test("all 300 rooms use the exact approved HP and retain original attack, healing and rewards",()=>{
+  const examples=new Map([[1,8000],[10,12500],[11,18000],[104,109500],[300,302500]]);
   for(let room=1;room<=300;room++){
-    const monster=labyrinthMonster(room);
-    assert.equal(monster.rewardHp,labyrinthMonster(room,3).rewardHp);
-    if(room<300){
-      const next=labyrinthMonster(room+1);
-      assert.ok(monster.damage<next.damage && monster.hp<next.hp && monster.heal<=next.heal,"Progression at room "+room);
-    }
-    const level=Math.min(50,7+Math.floor((room-1)/6));
-    const forgeLevel=Math.min(50,2+Math.floor((room-1)/6));
-    const knight={maxHp:Math.round((10000+earnedHp)*(1+forgeLevel/100)),attack:knightAttackPower(level,forgeLevel),
-      healing:forgeLevel,enemyAttackReduction:forgeLevel,enemyHpReduction:forgeLevel,enemyHealingReduction:forgeLevel};
-    const battle=createBattle(monster,knight,0);
-    let outcome;
-    do {outcome=strikeAutomatically(battle);} while(!outcome.victory&&!outcome.defeat&&battle.round<30);
-    assert.equal(outcome.victory,true,"Room "+room);
-    rounds[room]=battle.round;
-    for(const counter of battle.log.filter(entry=>entry.actor==="monster")){
-      assert.equal(counter.netHpLost,counter.damage-counter.knightRegen);
-      assert.ok(counter.knightRegen<=counter.grossDamage*0.55);
-      assert.ok(counter.regen<=knight.attack*0.30);
-    }
-    earnedHp+=monster.rewardHp;
+    const monster=labyrinthMonster(room), legacy=labyrinthMonster(room,3);
+    const floor=Math.ceil(room/10);
+    assert.equal(monster.hp,8000+500*(room-1)+5000*(floor-1));
+    if(examples.has(room))assert.equal(monster.hp,examples.get(room));
+    assert.equal(monster.boss,false);
+    assert.equal(monster.damage,legacy.damage);
+    assert.equal(monster.heal,legacy.heal);
+    assert.equal(monster.healingCap,legacy.healingCap);
+    assert.equal(monster.rewardHp,legacy.rewardHp);
   }
-  for(const room of [4,104,300])assert.ok(rounds[room]>=8&&rounds[room]<=15,"Rounds at room "+room+": "+rounds[room]);
-  assert.equal(knightAttackPower(7,0),1000);
-  assert.equal(knightAttackPower(50,50),8982);
+  assert.equal(labyrinthMonster(300).rewardHp,3000);
 });

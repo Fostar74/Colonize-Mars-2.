@@ -1,11 +1,11 @@
 const assert=require("node:assert/strict");
 const {test}=require("node:test");
-const {createBattle,labyrinthMonster,strike,strikeAutomatically,updateFormerBoss,counterattackPower}=require("../database/labyrinthCombat");
+const {createBattle,labyrinthMonster,strike,strikeAutomatically,counterattackPower}=require("../database/labyrinthCombat");
 
 const knight={maxHp:33247,attack:1000,healing:0,enemyAttackReduction:0,enemyHpReduction:0,enemyHealingReduction:0};
 
 test("all supported snapshots survive the historical cutoffs with positive HP",()=>{
-  for(const combatVersion of [undefined,1,2,3,4]){
+  for(const combatVersion of [undefined,1,2,3,4,5]){
     const monster={...labyrinthMonster(50),damage:1,hp:500000,heal:0};
     const battle={...createBattle(monster,knight,0),combatVersion};
     for(let round=1;round<=151;round++){
@@ -16,25 +16,23 @@ test("all supported snapshots survive the historical cutoffs with positive HP",(
   }
 });
 
-test("a 5-10 snapshot with MazeRunner’s reported bonus survives round 20 and can regenerate",()=>{
-  const monster={...labyrinthMonster(50),hp:50000,damage:5121,heal:3,boss:true,name:"Alien Overlord"};
-  const equipped={...knight,healing:50,enemyAttackReduction:50};
-  assert.equal(counterattackPower(monster,equipped),5121);
-  const battle=updateFormerBoss({...createBattle(monster,equipped,0),combatVersion:3,round:19,knightHp:10000,monsterHp:20000});
-  assert.equal(battle.monster.boss,false);
-  assert.equal(battle.knightHp,10000);
-  assert.ok(battle.monsterHp>0);
-  assert.deepEqual(strike(battle),{victory:false,defeat:false});
-  assert.equal(battle.round,20);
-  const counter=battle.log.at(-1);
-  assert.equal(counter.damage,2271);
-  assert.ok(counter.damage-counter.knightRegen<1000);
-  assert.equal(battle.regenUsed,false);
-  const hp=battle.knightHp;
-  assert.deepEqual(strike(battle,"regen"),{victory:false,defeat:false});
-  assert.equal(battle.log.at(-2).heal,16623);
-  assert.ok(battle.knightHp>hp);
-  assert.match(strike(battle,"regen").error,/already used/);
+test("new fights use the original passive healing formulas and v4 snapshots retain theirs",()=>{
+  const monster={...labyrinthMonster(104),damage:1000,heal:15,healingCap:1200};
+  const equipped={...knight,healing:50,enemyAttackReduction:50,enemyHealingReduction:50};
+  const fresh=createBattle(monster,equipped,0);
+  const saved=JSON.parse(JSON.stringify({...fresh,combatVersion:4}));
+  assert.equal(fresh.combatVersion,5);
+  assert.equal(counterattackPower(monster,equipped),1000);
+  strikeAutomatically(fresh);
+  strikeAutomatically(saved);
+  assert.equal(fresh.log[0].damage,2000);
+  assert.equal(saved.log[0].damage,2000);
+  assert.equal(fresh.log[1].knightRegen,949);
+  assert.equal(fresh.log[1].regen,600);
+  assert.equal(saved.log[1].knightRegen,550);
+  assert.equal(saved.log[1].regen,150);
+  assert.equal(saved.log[1].netHpLost,450);
+  assert.equal(fresh.log[1].grossDamage,undefined);
 });
 
 test("ordinary HP damage alone determines victory or defeat",()=>{
