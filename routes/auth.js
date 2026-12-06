@@ -434,7 +434,7 @@ router.post("/alliance/recall",requireSession,(req,res)=>{
 });
 for(const [path,method,key] of [["donate","donateAlliance","resource"],["market/buy","buyAllianceMarket","item"],["bonus/upgrade","upgradeAllianceBonus","kind"]]){
   router.post("/alliance/"+path,requireSession,(req,res)=>{
-    try{const result=db[method](Number(req.body.userId),req.body[key]);if(result.error)return res.status(400).json({message:result.error});res.json(result);}
+    try{const result=db[method](Number(req.body.userId),req.body[key],path==="donate"?req.body.amount:undefined);if(result.error)return res.status(400).json({message:result.error});res.json(result);}
     catch(e){console.error(e);res.status(500).json({message:"Alliance economy action failed."});}
   });
 }

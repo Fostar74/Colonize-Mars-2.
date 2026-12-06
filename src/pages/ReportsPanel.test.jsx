@@ -68,6 +68,7 @@ test.each([
   try{
     render(<MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><LanguageProvider><ReportsPanel initialTab="espionage"/></LanguageProvider></MemoryRouter>);
     const nav=await screen.findByRole("navigation",{name:pages});
+    expect(nav.closest(".combat-inbox-scroll")).toBeNull();
     const headings=()=>screen.getAllByRole("heading",{level:3}).map(node=>node.textContent);
     expect(headings()).toHaveLength(5);
     expect(headings()[0]).toContain("Scout fixture 7");

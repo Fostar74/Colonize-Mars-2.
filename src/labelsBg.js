@@ -624,6 +624,7 @@ const labelsBg = {
   "Invitation declined.": "Поканата е отказана.",
   "Invitation already pending.": "Вече има чакаща покана.",
   "Unable to load inventory.": "Инвентарът не може да се зареди.",
+  "Choose a donation amount of 100 or 1,000.": "Избери сума за дарение от 100 или 1 000.",
   "Rankings unavailable.": "Класирането е недостъпно.",
   "Mission dispatched. Check CAMPAIGNS for results.": "Походът започна. Виж резултата в „Кампании“.",
   "Formation settings saved.": "Настройките на формацията са запазени.",

@@ -14,7 +14,7 @@ const migrateAllianceMines = require("./allianceMineSchema");
 const {hour, constructionTarget, constructionApUnit, firstTime, gatheringStart, cargoFullAt, settleWork} = require("./allianceMineWork");
 const marketProducts = require("../src/shared/allianceMarket");
 const {boostedDuration} = require("./marketBoosts");
-const {labyrinthMonster,createBattle,updateFormerBoss,strike,strikeAutomatically} = require("./labyrinthCombat");
+const {labyrinthMonster,knightAttackPower,createBattle,updateFormerBoss,strike,strikeAutomatically} = require("./labyrinthCombat");
 const {replenishMissingMines,releaseMine,refillIdleMines} = require("./externalMines");
 const {terrainAt,suitableBase} = require("../src/shared/earthGeography");
 const {placedMapObjects}=require("./mapObjects");
@@ -1958,37 +1958,37 @@ class DatabaseManager {
       return { bonuses, researchJob: null };
     }).immediate();
   }
-  allianceEconomy(userId,allianceId){
+  allianceEconomy(userId,allianceId,now=Date.now()){
     db.prepare("INSERT OR IGNORE INTO alliance_treasury(alliance_id,resources,bonuses) VALUES (?,?,?)").run(allianceId,JSON.stringify({Gold:0,Iron:0,Water:0,Solar:0}),"{}");
     db.prepare("INSERT OR IGNORE INTO alliance_wallets(user_id) VALUES (?)").run(userId);
     const wallet=db.prepare("SELECT points,donations_today,donation_date FROM alliance_wallets WHERE user_id=?").get(userId);
-    const today=new Date().toISOString().slice(0,10);
+    const today=new Date(now).toISOString().slice(0,10);
     const treasury=db.prepare("SELECT resources FROM alliance_treasury WHERE alliance_id=?").get(allianceId);
-    const now=Date.now();
     const buffs=db.prepare("SELECT kind,expires_at FROM alliance_market_buffs WHERE user_id=? AND expires_at>?").all(userId,now);
     buffs.push(...db.prepare(`SELECT effect || '_' || percent AS kind,expires_at FROM market_boost_windows
       WHERE user_id=? AND starts_at<=? AND expires_at>?`).all(userId,now,now));
     return {points:wallet.points,donationsRemaining:20-(wallet.donation_date===today?wallet.donations_today:0),treasury:JSON.parse(treasury.resources),...this.researchState(allianceId),buffs};
   }
-  donateAlliance(userId,resource){
+  donateAlliance(userId,resource,amount=100){
+    if(amount!==100&&amount!==1000)return {error:"Choose a donation amount of 100 or 1,000."};
     if(!["Gold","Iron","Water","Solar"].includes(resource))return {error:"Invalid donation resource."};
     return db.transaction(()=>{
       const member=db.prepare("SELECT alliance_id FROM alliance_members WHERE user_id=?").get(userId);
       if(!member)return {error:"Join an alliance first."};
-      const economy=this.allianceEconomy(userId,member.alliance_id);
+      const now=Date.now();
+      const economy=this.allianceEconomy(userId,member.alliance_id,now);
       if(economy.donationsRemaining<=0)return {error:"Daily donation limit reached (20)."};
-      const amount=100;
       const progress=this.syncGame(userId);
       if(!progress||Number(progress.resources[resource]||0)<amount)return {error:"Not enough resources for donation."};
       progress.resources[resource]-=amount;
       economy.treasury[resource]=(economy.treasury[resource]||0)+amount;
-      const today=new Date().toISOString().slice(0,10);
+      const today=new Date(now).toISOString().slice(0,10);
       db.prepare("UPDATE game_progress SET resources=? WHERE user_id=?").run(JSON.stringify(progress.resources),userId);
       db.prepare("UPDATE alliance_treasury SET resources=? WHERE alliance_id=?").run(JSON.stringify(economy.treasury),member.alliance_id);
-      db.prepare("UPDATE alliance_wallets SET points=points+10,donations_today=CASE WHEN donation_date=? THEN donations_today+1 ELSE 1 END,donation_date=? WHERE user_id=?").run(today,today,userId);
+      db.prepare("UPDATE alliance_wallets SET points=points+?,donations_today=CASE WHEN donation_date=? THEN donations_today+1 ELSE 1 END,donation_date=? WHERE user_id=?").run(amount,today,today,userId);
       this.sideQuests.record(userId,"donate");
-      return {pointsEarned:10,resource,amount,economy:this.allianceEconomy(userId,member.alliance_id)};
-    })();
+      return {pointsEarned:amount,resource,amount,economy:this.allianceEconomy(userId,member.alliance_id,now)};
+    }).immediate();
   }
   exchangeAllianceResource(userId,from,to,amount){
     const resources=["Gold","Iron","Water","Solar"];
@@ -3786,7 +3786,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const power=name=>forgeSlotPercent(equipped,name);
     const armor=power("ARMOR"),helmet=power("HELMET"),boots=power("BOOTS"),weapon=power("WEAPON"),shield=power("SHIELD"),gloves=power("GLOVES");
     const bonus=Math.max(0,Number(row?.combat_hp_bonus)||0);
-    return {level,bonusHp:bonus,maxHp:Math.round((10000+bonus)*(1+armor/100)),attack:Math.round(1000*(1+helmet/100)),healing:boots,enemyAttackReduction:weapon,enemyHpReduction:shield,enemyHealingReduction:gloves,gear:{armor,helmet,boots,weapon,shield,gloves}};
+    return {level,bonusHp:bonus,maxHp:Math.round((10000+bonus)*(1+armor/100)),attack:knightAttackPower(level,helmet),healing:boots,enemyAttackReduction:weapon,enemyHpReduction:shield,enemyHealingReduction:gloves,gear:{armor,helmet,boots,weapon,shield,gloves}};
   }
 
   getPersonalLabyrinthCrystals(userId) {

@@ -35,8 +35,13 @@
 .combat-protocols { display:flex; flex-wrap:wrap; }
 .combat-protocols .battle-protocol-tier { background:#20394d; }
 .earth-chapter:has(.earth-incoming-attacks) .combat-inbox-overlay { padding-top:max(12px,var(--incoming-bottom,120px)) !important; }
-.earth-chapter:has(.earth-incoming-attacks) .combat-inbox-scroll { max-height:calc(100dvh - var(--incoming-bottom,120px) - 76px) !important; }
-.combat-inbox-pages { display:flex; justify-content:center; flex-wrap:wrap; gap:5px; padding:6px; }
+.combat-inbox-overlay { grid-template-rows:minmax(0,1fr); box-sizing:border-box; }
+.combat-inbox-panel { display:flex; flex-direction:column; max-height:100%; min-height:0; }
+.combat-inbox-scroll { min-height:0; overflow:auto; overscroll-behavior:contain; }
+.combat-inbox-panel > header,.combat-inbox-pages { flex:none; }
+.combat-inbox-pages { display:flex; align-items:center; justify-content:center; gap:5px; padding:6px; }
+.combat-inbox-page-numbers { display:flex; min-width:0; gap:5px; overflow-x:auto; }
+.combat-inbox-pages button { flex:none; }
 .combat-inbox-pages button[aria-current="page"] { background:#245777; color:white; }
 .combat-full .battle-knights > section { min-width:0; overflow-wrap:anywhere; }
 

@@ -5,7 +5,7 @@ const {tmpdir}=require("node:os");
 const {join}=require("node:path");
 const SQLite=require("better-sqlite3");
 const {hour,cargoFullAt,settleWork}=require("../database/allianceMineWork");
-const {labyrinthMonster,attackMultipliers,createBattle,strike}=require("../database/labyrinthCombat");
+const {labyrinthMonster,createBattle,strike}=require("../database/labyrinthCombat");
 const migrateAllianceMines=require("../database/allianceMineSchema");
 const products=require("../src/shared/allianceMarket");
 
@@ -100,13 +100,18 @@ test("market activations, timed boosts and extra attempts retain normal limits",
     assert.equal(manualStart.status.missionsToday,10);
     assert.equal(manualStart.status.bonusBattles,0);
     let manual=manualStart;
-    while(manual.battle)manual=game.labyrinthBattle(user,"strike");
+    while(manual.battle){
+      const battle=manual.battle;
+      const action=battle.round===0?"critical":!battle.regenUsed&&battle.knightHp*5<battle.knight.maxHp?"regen":"strike";
+      manual=game.labyrinthBattle(user,action);
+    }
     const auto=game.runLabyrinthMission(second);
     assert.deepEqual(auto.log,manual.log);
     assert.equal(auto.victory,manual.victory);
     assert.match(game.labyrinthBattle(user,"start").error,/daily/);
     const original=createBattle({...labyrinthMonster(101),damage:111,healingCap:undefined},
       {maxHp:10000,attack:1000,enemyHpReduction:0,enemyAttackReduction:0,enemyHealingReduction:0,healing:0},0);
+    original.combatVersion=3;
     db.prepare("UPDATE labyrinth_players SET combat_active=? WHERE user_id=?").run(JSON.stringify(original),second);
     const existing=game.labyrinthBattle(second,"strike").battle;
     assert.equal(existing.monster.damage,111);
@@ -119,26 +124,34 @@ test("market activations, timed boosts and extra attempts retain normal limits",
   }
 });
 
-test("Labyrinth simulation keeps early stats and floors 1–29 attainable with forge level 50",()=>{
-  let earnedHp=0,longest=0;
-  for(let room=1;room<=290;room++){
+test("all 300 Labyrinth rooms retain rewards and are beatable with representative level and gear progression",()=>{
+  const {knightAttackPower,strikeAutomatically}=require("../database/labyrinthCombat");
+  let earnedHp=0;
+  const rounds={};
+  for(let room=1;room<=300;room++){
     const monster=labyrinthMonster(room);
-    assert.equal(monster.boss,false);
-    assert.ok(monster.damage<labyrinthMonster(room+1).damage,"Attack at room "+room);
-    assert.ok(monster.hp<labyrinthMonster(room+1).hp,"HP at room "+room);
-    assert.ok(monster.heal<=labyrinthMonster(room+1).heal,"Regeneration at room "+room);
-    if(room<=40){
-      assert.equal(attackMultipliers[monster.stage-1],1);
-      assert.equal(monster.healingCap,undefined);
+    assert.equal(monster.rewardHp,labyrinthMonster(room,3).rewardHp);
+    if(room<300){
+      const next=labyrinthMonster(room+1);
+      assert.ok(monster.damage<next.damage && monster.hp<next.hp && monster.heal<=next.heal,"Progression at room "+room);
     }
-    const knight={maxHp:Math.round((10000+earnedHp)*1.5),attack:1500,healing:50,
-      enemyAttackReduction:50,enemyHpReduction:50,enemyHealingReduction:50};
+    const level=Math.min(50,7+Math.floor((room-1)/6));
+    const forgeLevel=Math.min(50,2+Math.floor((room-1)/6));
+    const knight={maxHp:Math.round((10000+earnedHp)*(1+forgeLevel/100)),attack:knightAttackPower(level,forgeLevel),
+      healing:forgeLevel,enemyAttackReduction:forgeLevel,enemyHpReduction:forgeLevel,enemyHealingReduction:forgeLevel};
     const battle=createBattle(monster,knight,0);
     let outcome;
-    do {outcome=strike(battle);} while(!outcome.victory&&!outcome.defeat);
+    do {outcome=strikeAutomatically(battle);} while(!outcome.victory&&!outcome.defeat&&battle.round<30);
     assert.equal(outcome.victory,true,"Room "+room);
-    longest=Math.max(longest,battle.round);
+    rounds[room]=battle.round;
+    for(const counter of battle.log.filter(entry=>entry.actor==="monster")){
+      assert.equal(counter.netHpLost,counter.damage-counter.knightRegen);
+      assert.ok(counter.knightRegen<=counter.grossDamage*0.55);
+      assert.ok(counter.regen<=knight.attack*0.30);
+    }
     earnedHp+=monster.rewardHp;
   }
-  assert.ok(longest>100);
+  for(const room of [4,104,300])assert.ok(rounds[room]>=8&&rounds[room]<=15,"Rounds at room "+room+": "+rounds[room]);
+  assert.equal(knightAttackPower(7,0),1000);
+  assert.equal(knightAttackPower(50,50),8982);
 });
