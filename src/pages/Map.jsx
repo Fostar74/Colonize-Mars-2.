@@ -304,10 +304,10 @@ function Map() {
   const [alienIcons, setAlienIcons] = useState({});
   useEffect(()=>{
     let active=true;
-    const images=["outpost","bastion","citadel","ship"].map(key=>{
+    const images=["outpost","bastion","citadel","ship","mothership"].map(key=>{
       const image=new Image();
       image.onload=()=>{if(active)setAlienIcons(previous=>({...previous,[key]:image}));};
-      image.src=key==="ship"?alienBaseImg:earthMapArt+"alien-"+key+".webp";
+      image.src=key==="ship"?alienBaseImg:earthMapArt+(key==="mothership"?"orange-empire-flagship.webp":"alien-"+key+".webp");
       return image;
     });
     return ()=>{active=false;images.forEach(image=>{image.onload=null;});};
@@ -513,7 +513,7 @@ function Map() {
         color = item.locked ? "#bacbd7" : "#7cffd2";
         title = item.allianceName || t("Alliance Base", "Съюзническа база") + " " + item.id;
       } else {
-        icon = type==="alien"?(alienIcons[alienTier(item.level)] || alienIcons.ship):alienIcons.ship;
+        icon = type==="alien"?(alienIcons[alienTier(item.level)] || alienIcons.ship):alienIcons.mothership;
         color = type === "mothership" ? "#ff9b89" : "#eccdff";
         title = type === "mothership" ? t("Alien Command Ship", "Командният кораб на извънземните") : "Lv" + item.level;
       }
