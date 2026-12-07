@@ -466,6 +466,7 @@ function Map() {
   }, [reconShortcut,localLabel,questAlienLevel,questMine,questShip]);
 
   const mothershipEvent = campaign.mothershipEvent;
+  const activeShipSite = mothershipEvent?.active ? mothershipEvent.coordinates : null;
   const offset = cameraOffset({ x: viewCenter.x - .5, y: viewCenter.y - .5 }, viewport, EARTH_TILE_SIZE, mapSize);
   const toggleZoom=()=>{
     const center=unproject({x:viewport.width/2,y:viewport.height/2},EARTH_TILE_SIZE,offset);
@@ -481,7 +482,7 @@ function Map() {
     ["allianceMine", allianceMines],
     ["castle", castles],
     ["orangeEmpire", orangeEmpireBases],
-    ["mothership", mothershipEvent?.active && mothershipEvent.coordinates ? [mothershipEvent.coordinates] : []],
+    ["mothership", activeShipSite ? [activeShipSite] : []],
     ["station", campaign.stations?.stations || spaceStations],
     ["mine", mineData],
     ["alien", alienBases],
@@ -515,7 +516,7 @@ function Map() {
       } else {
         icon = type==="alien"?(alienIcons[alienTier(item.level)] || alienIcons.ship):alienIcons.mothership;
         color = type === "mothership" ? "#ff9b89" : "#eccdff";
-        title = type === "mothership" ? t("Alien Command Ship", "Командният кораб на извънземните") : "Lv" + item.level;
+        if(type==="alien")title = "Lv" + item.level;
       }
       return { ...marker, title, color, indicator, artwork: spriteArtwork(icon),
         showOwnership: type === "castle" && item.username === username };
@@ -529,7 +530,7 @@ function Map() {
     labels.setTransform(pixelRatio*zoom, 0, 0, pixelRatio*zoom, 0, 0);
     labels.clearRect(0, 0, width, height);
     paintTerrain(ctx, { planet: planets.earth, width, height,
-      scale: EARTH_TILE_SIZE, offset, chunks,pads,landmarks,occupied:markers,grid,quality });
+      scale: EARTH_TILE_SIZE, offset, chunks,pads,landmarks,occupied:markers.filter(marker=>marker.type!=="mothership"),grid,quality });
     ctx.imageSmoothingQuality = "high";
 
     for (const { x, y, indicator, width: markerWidth } of markers) {
@@ -544,15 +545,7 @@ function Map() {
       ctx.stroke();
     }
     for (const marker of markers) {
-      const { artwork,footprint } = marker;
-      if(footprint){
-        const inset=2/zoom;
-        ctx.fillStyle="rgba(36,20,31,.65)";
-        ctx.fillRect(footprint.x,footprint.y,footprint.width,footprint.height);
-        ctx.strokeStyle="#ff9b89";
-        ctx.lineWidth=2/zoom;
-        ctx.strokeRect(footprint.x+inset,footprint.y+inset,footprint.width-2*inset,footprint.height-2*inset);
-      }
+      const { artwork } = marker;
       if (!artwork) continue;
       const bounds = spriteBounds(marker, artwork);
       if (["castle","alien","station","orangeEmpire"].includes(marker.type)) {
@@ -606,25 +599,10 @@ function Map() {
       labels.strokeText(marker.title, position.x, position.y, textWidth);
       labels.fillText(marker.title, position.x, position.y, textWidth);
     }
-    const ship=markers.find(marker=>marker.footprint);
-    if(ship){
-      const {footprint}=ship;
-      const visibleLeft=Math.max(0,footprint.x),visibleRight=Math.min(width,footprint.x+footprint.width);
-      const visibleTop=Math.max(0,footprint.y),visibleBottom=Math.min(height,footprint.y+footprint.height);
-      if(visibleRight-visibleLeft>=72/zoom && visibleBottom-visibleTop>=24/zoom){
-        const x=(visibleLeft+visibleRight)/2;
-        const y=visibleTop+12/zoom;
-        labels.font="bold "+(14/zoom)+"px Arial";
-        const textWidth=Math.min(width-16/zoom,labels.measureText(ship.title).width);
-        const center=Math.max(textWidth/2+8/zoom,Math.min(width-textWidth/2-8/zoom,x));
-        labels.fillStyle="#201623";
-        labels.fillRect(center-textWidth/2-6/zoom,y-10/zoom,textWidth+12/zoom,20/zoom);
-        labels.fillStyle="#ffddd0";
-        labels.fillText(ship.title,center,y,textWidth);
-      }
-    }
   }, [markers, grid, quality, offset, chunks,pads,landmarks,viewport, pixelRatio, zoom]);
 
+  const quickNavigationStyle = {background:"#142b39",color:"#e9f6ff",border:"1px solid #64a9c9",
+    borderRadius:6,padding:"6px 8px",minHeight:33,fontSize:12,cursor:"pointer"};
   const centerMapOn = (x, y) => setViewCenter({x,y});
   const goToMyBase = () => {
     const username=sessionStorage.getItem("username");
@@ -1251,10 +1229,13 @@ function Map() {
         style={{position:"absolute",right:12,top:52,zIndex:11,
           display:"flex",flexWrap:"wrap",justifyContent:"flex-end",maxWidth:"calc(100% - 24px)",gap:4}}>
         {earthLandmarks.map(({key,cell:[x,y],name:[en,bg]})=><button key={key} type="button"
-          onClick={()=>{centerMapOn(x,y);setLandmarkEntrance(key);}} style={{background:"#142b39",color:"#e9f6ff",border:"1px solid #64a9c9",
-            borderRadius:6,padding:"6px 8px",minHeight:33,fontSize:12,cursor:"pointer"}}>
+          onClick={()=>{centerMapOn(x,y);setLandmarkEntrance(key);}} style={quickNavigationStyle}>
           {t(en,bg)} · {x}:{y}
         </button>)}
+        {activeShipSite && <button type="button" style={quickNavigationStyle}
+          onClick={()=>{setViewCenter(shipCenter(activeShipSite));setLandmarkEntrance(null);}}>
+          {t("Command Ship","Команден кораб")}
+        </button>}
       </nav>}
 
       {!marsOpen && landmarkEntrance && <section role="dialog" aria-label={t("Landmark entrance","Вход от забележителност")}
