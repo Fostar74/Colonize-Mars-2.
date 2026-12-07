@@ -125,7 +125,11 @@ test("Command Ship inbox, formation and shared view show recorded damage without
     fireEvent.click(await screen.findByRole("button",{name:"Command ship"}));
     await verify();
     fireEvent.click(screen.getByText("Full report · Formation"));
-    expect(screen.getByLabelText("Formation")).toBeTruthy();
+    const grid=screen.getByLabelText("Formation").querySelector(".campaign-formation-grid");
+    expect(grid.children).toHaveLength(32);
+    const cell=grid.children[27];
+    expect(cell.querySelector(".report-troop-art img").getAttribute("src")).toMatch(/explorer-trooper/);
+    expect(cell.querySelector(".report-troop-tile").textContent).toBe("83—");
     unmount();
     const {container}=render(<LanguageProvider><SharedBattleReport api="" messageId={90}/></LanguageProvider>);
     const details=container.querySelector("details");

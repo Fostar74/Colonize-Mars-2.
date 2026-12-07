@@ -1,4 +1,5 @@
 import {ReportUnitImage,DefenseNetwork} from "./CombatReportArtwork";
+import {ReportTroopTile} from "./TroopRoster";
 import {alienUnitLabel} from "./alienDisplay";
 import React, {useState} from "react";
 import {useLanguage} from "../language";
@@ -26,11 +27,10 @@ export default function BattleReplay({result}) {
   const unitLabel = (side,unit) => alienUnitLabel(unit,side===1?result.alienDefense?.unitNames:null,language,label);
   const ownerName = id => result.owners?.find(owner=>owner.armies.some(army=>army.contingentId===id))?.name
     ?? result.defendingArmies?.find(army=>army.contingentId===id)?.name;
-  const groupCell = (side,group) => <div key={group.id} title={unitLabel(side,group.unit)}>
-    <ReportUnitImage unit={group.unit} alien={side===1&&!!result.alienDefense} size={34}/>
-    {side===1&&ownerName(group.contingentId)&&<><small>{ownerName(group.contingentId)}</small><br /></>}<span aria-label={unitLabel(side,group.unit)}>{count(group.count)}</span>
-    <strong className="battle-replay-loss" title={t("Round losses","Загуби през рунда")}> {round.losses?.[side]?count(round.losses[side][group.id]??0):"—"}</strong>
-  </div>;
+  const groupCell = (side,group) => <ReportTroopTile key={group.id} unit={group.unit} initial={group.count}
+    losses={round.losses?.[side]?round.losses[side][group.id]??0:null}
+    alien={side===1&&!!result.alienDefense} unitNames={side===1?result.alienDefense?.unitNames:undefined}
+    owner={side===1?ownerName(group.contingentId):undefined}/>;
   const formation = side => {
     if(!round.start?.[side])return <p>{sideName(side)} · {t("Formation not recorded","Няма записана формация")}</p>;
     const groups = round.start[side].filter(group=>group.count>0);
@@ -40,7 +40,7 @@ export default function BattleReplay({result}) {
       <h4>{sideName(side)}</h4>
       <div className="battle-replay-scroll">
         <div className="battle-replay-grid">
-          {rows.map(row=>Array.from({length:7},(_,column)=><div className="battle-replay-cell" key={row+":"+column} aria-label={coordinate({row,column})}>
+          {rows.map(row=>Array.from({length:7},(_,column)=><div className="battle-replay-cell report-formation-cell" key={row+":"+column} aria-label={coordinate({row,column})}>
             {groups.filter(group=>group.row===row&&group.column===column).map(group=>groupCell(side,group))}
           </div>))}
         </div>

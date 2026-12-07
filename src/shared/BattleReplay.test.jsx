@@ -3,6 +3,7 @@ import React from "react";
 import {fireEvent,render,screen} from "@testing-library/react";
 import {LanguageProvider} from "../language";
 import BattleReplay from "./BattleReplay";
+import {DefenseNetwork} from "./CombatReportArtwork";
 import BattleKnights from "./BattleKnights";
 
 test.each([
@@ -18,7 +19,10 @@ test.each([
     <BattleKnights knights={{attacker:{kind:"cyber",level:1,equipped:{}}}} />
   </LanguageProvider>);
   expect(Array.from(container.querySelectorAll(".battle-replay-grid")).map(grid=>grid.children.length)).toEqual([28,28]);
-  expect(container.querySelector(".battle-replay-loss").textContent).toBe(" 3");
+  const tile=container.querySelector(".battle-replay-grid").children[23].querySelector(".report-troop-tile");
+  expect(tile.querySelector(".report-troop-art img")).toBeTruthy();
+  expect(Array.from(tile.querySelectorAll(".troop-tile-counts strong"),node=>node.textContent)).toEqual(["100","3"]);
+  expect(container.querySelector(".combat-defense-network")).toBeNull();
   expect(screen.getByText(missing)).toBeTruthy();
   expect(screen.getAllByText(empty)).toHaveLength(6);
   fireEvent.click(screen.getByRole("button",{name:analysis}));
@@ -50,8 +54,8 @@ test.each([
       <BattleKnights knights={{defender:{kind:"alien-inferno",level:20,equipped:equipment}}} alienUnitNames={defense.unitNames} />
     </LanguageProvider>);
     const boards=container.querySelectorAll(".battle-replay-grid");
-    expect(boards[0].querySelector("[title]").getAttribute("title")).toBe(human);
-    expect(boards[1].querySelector("[title]").getAttribute("title")).toBe(alien);
+    expect(boards[0].querySelector("[title]").getAttribute("title")).toMatch(new RegExp("^"+human+" ·"));
+    expect(boards[1].querySelector("[title]").getAttribute("title")).toMatch(new RegExp("^"+alien+" ·"));
     expect(screen.getByText(upgrades)).toBeTruthy();
     expect(screen.getByText(new RegExp(protocol))).toBeTruthy();
     expect(screen.getByText(new RegExp(knight))).toBeTruthy();
@@ -60,3 +64,10 @@ test.each([
     expect(container.querySelector(".battle-replay ol").textContent).toContain(alien);
   }
 );
+
+test("shows a participating Defense Network through its destruction and hides it in later rounds",()=>{
+  const {container,rerender}=render(<LanguageProvider><DefenseNetwork grid={{level:1,startHealth:100,endHealth:0}}/></LanguageProvider>);
+  expect(container.querySelector(".combat-defense-network").textContent).toContain("100 → 0");
+  rerender(<LanguageProvider><DefenseNetwork grid={{level:1,startHealth:0,endHealth:0}}/></LanguageProvider>);
+  expect(container.querySelector(".combat-defense-network")).toBeNull();
+});

@@ -20,7 +20,7 @@ export default function MothershipReport({battle,time,forward,onNavigate}) {
     <TroopRoster title={t("Deployed army","Изпратена армия")} initial={units} losses={result?.losses??null}/>
     {formation?.length>0&&<details className="ship-report-formation">
       <summary>{t("Full report","Пълен доклад")} · {t("Formation","Формация")}</summary>
-      <CampaignFormation formation={formation}/>
+      <CampaignFormation formation={formation} reportLosses={result?.losses??null}/>
     </details>}
     {forward&&<div className="combat-actions">{forward}</div>}
   </article>;

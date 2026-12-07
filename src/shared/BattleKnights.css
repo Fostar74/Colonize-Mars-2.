@@ -9,7 +9,6 @@
 .battle-replay-scroll { max-width: 100%; overflow-x: auto; }
 .battle-replay-grid { display: grid; grid-template-columns: repeat(7,minmax(4.5rem,1fr)); gap: 3px; min-width: 33rem; }
 .battle-replay-cell { min-height: 3.2rem; border: 1px solid #53718b; border-radius: 4px; padding: 3px; text-align: center; font-size: .78rem; }
-.battle-replay-loss { color: #ff9595; }
 .battle-replay li { margin-block: 5px; }
 .battle-report-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; margin-block: 10px; }
 .battle-report-actions > details { min-width: 0; max-width: 100%; }
