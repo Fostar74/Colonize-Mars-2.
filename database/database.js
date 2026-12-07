@@ -461,6 +461,8 @@ function initializeDatabase() {
     db.exec("CREATE TABLE IF NOT EXISTS alliance_members (user_id INTEGER PRIMARY KEY REFERENCES users(id), alliance_id INTEGER NOT NULL REFERENCES alliances(id))");
     db.exec("CREATE TABLE IF NOT EXISTS player_green_crystals (user_id INTEGER PRIMARY KEY REFERENCES users(id), balance INTEGER NOT NULL DEFAULT 0, total_earned INTEGER NOT NULL DEFAULT 0)");
     db.exec("CREATE TABLE IF NOT EXISTS player_red_crystals (user_id INTEGER PRIMARY KEY REFERENCES users(id), balance INTEGER NOT NULL DEFAULT 0, total_earned INTEGER NOT NULL DEFAULT 0)");
+    db.exec("CREATE TABLE IF NOT EXISTS alliance_crystal_donations (id INTEGER PRIMARY KEY, alliance_id INTEGER NOT NULL REFERENCES alliances(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, username TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('green','red')), amount INTEGER NOT NULL CHECK(amount>0), donated_at INTEGER NOT NULL)");
+    db.exec("CREATE INDEX IF NOT EXISTS alliance_crystal_donations_history ON alliance_crystal_donations(alliance_id,id DESC)");
     db.exec("CREATE TABLE IF NOT EXISTS alliance_crystal_bank (alliance_id INTEGER PRIMARY KEY REFERENCES alliances(id), green_balance INTEGER NOT NULL DEFAULT 0, red_balance INTEGER NOT NULL DEFAULT 0)");
     db.exec("CREATE TABLE IF NOT EXISTS alliance_space_stations (station_id INTEGER PRIMARY KEY CHECK(station_id BETWEEN 1 AND 4), alliance_id INTEGER NOT NULL UNIQUE REFERENCES alliances(id), unlocked_at INTEGER NOT NULL)");
     const stationColumns=db.prepare("PRAGMA table_info(alliance_space_stations)").all().map(column=>column.name);
@@ -2194,7 +2196,7 @@ class DatabaseManager {
     const bank=db.prepare("SELECT green_balance,red_balance FROM alliance_crystal_bank WHERE alliance_id=?").get(membership.id)||{green_balance:0,red_balance:0};
     const crystals={green:Number(db.prepare("SELECT balance FROM player_green_crystals WHERE user_id=?").get(userId)?.balance||0),red:Number(db.prepare("SELECT balance FROM player_red_crystals WHERE user_id=?").get(userId)?.balance||0)};
     const economy=this.allianceEconomy(userId,membership.id);
-    return {alliance:{...officialAllianceProfile(membership),capacity:research.allianceCapacity(economy.bonuses)},allianceMine:this.getAllianceMine(userId),members,applications,pendingAllianceApplications:applications.length,requests,helpHistory,helpStats,reinforcements,crystals,crystalBank:{green:Number(bank.green_balance||0),red:Number(bank.red_balance||0)},economy,...this.allianceDirectory(userId)};
+    return {alliance:{...officialAllianceProfile(membership),capacity:research.allianceCapacity(economy.bonuses)},allianceMine:this.getAllianceMine(userId),members,applications,pendingAllianceApplications:applications.length,requests,helpHistory,helpStats,reinforcements,crystals,crystalBank:{green:Number(bank.green_balance||0),red:Number(bank.red_balance||0)},crystalDonations:this.allianceCrystalDonations(userId),economy,...this.allianceDirectory(userId)};
   }
   createAlliance(userId,name){
     if(typeof name!=="string"||name.trim().length<3||name.trim().length>32)return {error:"Alliance name must be 3–32 characters."};
@@ -4066,6 +4068,21 @@ Rewards are distributed per participating player, not once per alliance. / На�
     };
   }
 
+  allianceCrystalDonations(userId,before){
+    const member=db.prepare("SELECT alliance_id AS id FROM alliance_members WHERE user_id=?").get(userId);
+    if(!member)return null;
+    const limit=50;
+    const rows=before
+      ?db.prepare("SELECT id,user_id AS userId,username,kind,amount,donated_at AS at FROM alliance_crystal_donations WHERE alliance_id=? AND id<? ORDER BY id DESC LIMIT ?").all(member.id,before,limit+1)
+      :db.prepare("SELECT id,user_id AS userId,username,kind,amount,donated_at AS at FROM alliance_crystal_donations WHERE alliance_id=? ORDER BY id DESC LIMIT ?").all(member.id,limit+1);
+    const history=rows.slice(0,limit);
+    const result={allianceId:member.id,history,next:rows.length>limit?history.at(-1).id:null};
+    if(!before){
+      result.totals=db.prepare("SELECT d.user_id AS userId,COALESCE(u.username,d.username) AS username,SUM(CASE WHEN d.kind='green' THEN d.amount ELSE 0 END) AS green,SUM(CASE WHEN d.kind='red' THEN d.amount ELSE 0 END) AS red FROM alliance_crystal_donations d LEFT JOIN users u ON u.id=d.user_id WHERE d.alliance_id=? GROUP BY d.user_id ORDER BY username COLLATE NOCASE,d.user_id").all(member.id);
+    }
+    return result;
+  }
+
   donateAlienCrystals(userId,kind,amount){
     if(!["green","red"].includes(kind)||!Number.isSafeInteger(amount)||amount<1)return {error:"Choose a positive amount of green or red crystals."};
     return db.transaction(()=>{
@@ -4079,6 +4096,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
       db.prepare("UPDATE "+table+" SET balance=balance-? WHERE user_id=?").run(amount,userId);
       db.prepare("INSERT INTO alliance_crystal_bank(alliance_id,"+column+") VALUES (?,?) ON CONFLICT(alliance_id) DO UPDATE SET "+column+"="+column+"+excluded."+column).run(member.alliance_id,amount);
       const bank=db.prepare("SELECT green_balance,red_balance FROM alliance_crystal_bank WHERE alliance_id=?").get(member.alliance_id);
+      db.prepare("INSERT INTO alliance_crystal_donations(alliance_id,user_id,username,kind,amount,donated_at) SELECT ?,id,username,?,?,? FROM users WHERE id=?")
+        .run(member.alliance_id,kind,amount,Date.now(),userId);
       return {success:true,kind,amount,personalBalance:balance-amount,allianceGreen:Number(bank.green_balance||0),allianceRed:Number(bank.red_balance||0)};
     })();
   }

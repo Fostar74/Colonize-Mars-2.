@@ -28,6 +28,52 @@ function MarketArt({name,alt=""}){
 const api=(process.env.REACT_APP_API_URL||(window.location.hostname==="localhost"?"http://localhost:3001":window.location.origin)).replace(/\/$/,"");
 const getUserId=()=>sessionStorage.getItem("userId");
 const headers=()=>({"Content-Type":"application/json",Authorization:"Bearer "+sessionStorage.getItem("authToken")});
+function CrystalDonationHistory({data,greenLabel,redLabel,utc}) {
+  const {t,locale}=useLanguage();
+  const [older,setOlder]=useState(null);
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState(false);
+  const page=older??data;
+  async function loadOlder(){
+    setLoading(true);
+    setError(false);
+    try {
+      const response=await fetch(api+"/alliance/"+encodeURIComponent(getUserId())+"/crystal-donations?before="+page.next,{headers:headers(),cache:"no-store"});
+      if(!response.ok)throw Error("Donation history unavailable");
+      const result=await response.json();
+      if(result.allianceId!==data.allianceId)throw Error("Alliance changed");
+      setOlder(result);
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+  return <section>
+    <h4>{t("Recorded crystal donations by player","Записани дарения на кристали по играчи")}</h4>
+    <p>{t("Totals and history cover donations recorded since tracking began. Earlier donations are included in the bank balance where applicable, with no individual records.","Сумите и историята обхващат даренията след началото на проследяването. По-ранните дарения са отразени в баланса на хазната, когато е приложимо, без индивидуални записи.")}</p>
+    {data.totals.length===0?<p>{t("No crystal donations recorded yet.","Все още няма записани дарения на кристали.")}</p>:
+      <div style={{overflowX:"auto"}}><table aria-label={t("Crystal donation totals","Общо дарени кристали")}>
+        <thead><tr><th>{t("Player","Играч")}</th><th>{greenLabel}</th><th>{redLabel}</th></tr></thead>
+        <tbody>{data.totals.map(row=><tr key={row.userId}><th scope="row">{row.username}</th>
+          <td>{row.green.toLocaleString(locale)}</td><td>{row.red.toLocaleString(locale)}</td></tr>)}</tbody>
+      </table></div>}
+    {page.history.length>0&&<details>
+      <summary>{t("Crystal donation history","История на даренията на кристали")}</summary>
+      <div style={{overflowX:"auto"}}><table>
+        <thead><tr><th>{t("Player","Играч")}</th><th>{t("Crystal type","Вид кристали")}</th>
+          <th>{t("Amount","Количество")}</th><th>{t("Date and time (UTC)","Дата и час (UTC)")}</th></tr></thead>
+        <tbody>{page.history.map(row=><tr key={row.id}><th scope="row">{row.username}</th>
+          <td>{row.kind==="green"?greenLabel:redLabel}</td><td>{row.amount.toLocaleString(locale)}</td>
+          <td><time dateTime={new Date(row.at).toISOString()}>{utc(row.at)}</time></td></tr>)}</tbody>
+      </table></div>
+      {page.next&&<button type="button" disabled={loading} onClick={loadOlder}>{t("Older donations","По-стари дарения")}</button>}
+      {older&&<button type="button" disabled={loading} onClick={()=>{setOlder(null);setError(false);}}>{t("Latest donations","Последни дарения")}</button>}
+      {error&&<p role="alert">{t("Donation history could not be loaded.","Историята на даренията не можа да се зареди.")}</p>}
+    </details>}
+  </section>;
+}
+
 export function AllianceNavigation({messageCount,applicationCount,openAlliance}) {
   const {locale,t}=useLanguage();
   const count=applicationCount.toLocaleString(locale);
@@ -223,6 +269,8 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
       <input aria-label={localLabel("Crystal donation amount")} type="number" min="1" step="1" value={crystalAmount} onChange={e=>setCrystalAmount(e.target.value)} placeholder={localLabel("Amount")}/>
       <button type="button" disabled={busy||!Number.isSafeInteger(Number(crystalAmount))||Number(crystalAmount)<1} onClick={donateCrystals}>{t("Donate to Alliance","Дари на алианса")}</button>
     </div>
+    {state.crystalDonations&&<CrystalDonationHistory key={state.alliance.id} data={state.crystalDonations}
+      greenLabel={greenCrystalsLabel} redLabel={redCrystalsLabel} utc={utc}/>}
     <p>{t("Alliance Points:","Алианс точки:")} <strong>{Number(state.economy?.points||0).toLocaleString(locale,{maximumFractionDigits:2})}</strong> {t("· Donations left today (resets at 00:00 UTC):","· Оставащи дарения днес (нулиране в 00:00 UTC):")} {state.economy?.donationsRemaining??20}/20</p>
     <label>{t("Donation amount","Сума за дарение")} <select value={donationAmount} disabled={busy} onChange={event=>setDonationAmount(Number(event.target.value))}>
       {[100,1000].map(amount=><option key={amount} value={amount}>{amount.toLocaleString(locale)}</option>)}
