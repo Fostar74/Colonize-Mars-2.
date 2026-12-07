@@ -29,7 +29,14 @@
 .troop-tile dd { font-weight: bold; }
 .troop-tile-loss { color: #ffb2aa; }
 .troop-tiles-report { flex-wrap:nowrap; overflow-x:auto; padding-bottom:.3rem; }
-.troop-tiles-report .troop-tile { flex:0 0 auto; min-width:3.75rem; }
+.troop-tiles-report > .report-troop-tile { flex:0 0 auto; min-width:4.5rem; }
+.report-troop-tile { background:#122333; border:1px solid #42617a; border-radius:.35rem; overflow:hidden; font-size:.75rem; text-align:center; font-variant-numeric:tabular-nums; }
+.report-troop-art { height:3.5rem; }
+.report-troop-art > img { display:block; width:100%; height:100%; object-fit:cover; margin:0; border-radius:0; }
+.report-troop-tile .troop-tile-counts { min-height:1.25rem; align-items:center; padding-inline:.2rem; white-space:normal; overflow-wrap:anywhere; }
+.report-formation-cell:has(> .report-troop-tile) { padding:0; }
+.report-formation-cell > .report-troop-tile { border:0; border-radius:0; }
+.report-formation-cell > .report-troop-tile + .report-troop-tile { border-top:1px solid #42617a; }
 .troop-tile-counts { display:flex; justify-content:center; gap:.4rem; white-space:nowrap; color:#eef6ff; }
 .troop-tile-counts .troop-tile-loss { color:#ff8b85; }
 .report-location { color:inherit; font-weight:700; text-decoration:underline; white-space:nowrap; }

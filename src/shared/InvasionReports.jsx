@@ -50,7 +50,9 @@ export function InvasionWaveReport({result}) {
         <h4>{army.contingentId==null?t("Home army","Домашна армия"):t("Reinforcements","Подкрепления")}</h4>
         <TroopRoster title={t("Defending troops","Защитаващи войски")} initial={army.initial??null} survivors={army.survivors??null} />
         {army.effectiveDamage!=null&&<p>{t("Effective damage","Ефективни щети")} · {number(army.effectiveDamage)} · {t("Points","Точки")} {number(army.points)}</p>}
-        <details><summary>{t("Formation","Формация")}</summary><CampaignFormation formation={army.formation}/></details>
+        <details><summary>{t("Formation","Формация")}</summary><CampaignFormation formation={army.formation} reportLosses={army.initial&&army.survivors
+          ? Object.fromEntries(Object.entries(army.initial).map(([unit,count])=>[unit,Math.max(0,count-(army.survivors[unit]??0))]))
+          : null}/></details>
         <p>{t("Hospital casualties","Ранени, изпратени в болницата")} · {army.wounded==null?"—":number(total(army.wounded))}</p>
         <p>{t("Regenerated","Възстановени в боя")} · {army.regenerated==null?"—":number(total(army.regenerated))}</p>
       </section>)}
@@ -78,7 +80,7 @@ function DefenseGridSummary({result}) {
     shots:shots.length,effectiveDamage:shots.every(shot=>shot.effectiveDamage!=null)?shots.reduce((sum,shot)=>sum+shot.effectiveDamage,0):null,
     directKills:shots.reduce((sum,shot)=>sum+(shot.targetLoss??shot.kills??0),0),
   }:null);
-  if(!grid)return <p>{label("Defense Grid")} · {t("No grid recorded","Няма записана отбранителна мрежа")}</p>;
+  if(!(Number(grid?.initialHealth??grid?.level)>0))return null;
   return <section>
     <h4>{label("Defense Grid")} · {t("Level","Ниво")} {grid.level}</h4>
     <p>{t("Starting health","Начален живот")} {number(grid.initialHealth)} · {t("Remaining health","Оставащ живот")} {number(grid.finalHealth)}

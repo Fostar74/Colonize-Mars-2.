@@ -1,6 +1,7 @@
 import React,{useState} from "react";
 import {useLanguage} from "../language";
 import {units,cellsPerRow} from "./formations";
+import {ReportTroopTile} from "./TroopRoster";
 import UnitArtwork from "./UnitArtwork";
 import {armyPopulation} from "./unitProfiles";
 import {adjustUnit,armySize,campaignCargo,proportionalArmy} from "./campaignArmy";
@@ -22,10 +23,13 @@ export function CampaignUnits({army,available,onSelect,selectedUnit}) {
   </div>;
 }
 
-export function CampaignFormation({formation}) {
+export function CampaignFormation({formation,reportLosses}) {
   const {t,label,locale}=useLanguage();
   if(!formation)return <p>{t("Formation was not recorded","Формацията не е записана")}</p>;
   if(!formation.length)return <p>{t("No units selected","Няма избрани войски")}</p>;
+  const report=reportLosses!==undefined;
+  const groupLosses=group=>reportLosses==null||formation.some(other=>other!==group&&other.unit===group.unit)
+    ? null : reportLosses[group.unit]??0;
   // Older attack records can omit columns. Preserve rows and assign only the presentation positions.
   const cells=Array.from({length:4},()=>Array.from({length:cellsPerRow},()=>[]));
   for(const group of formation.filter(group=>Number.isInteger(group.column)))cells[group.row-1]?.[group.column]?.push(group);
@@ -37,8 +41,8 @@ export function CampaignFormation({formation}) {
     <div className="campaign-formation-grid">
       {[4,3,2,1].map(row=><React.Fragment key={row}>
         <strong>{t("Row","Ред")} {row}</strong>
-        {cells[row-1].map((groups,column)=><div key={column}>
-          {groups.map((group,index)=><span key={index}><UnitArtwork unit={group.unit} size={24} inline/>{label(group.unit)} <b>× {fmt(group.count,locale)}</b></span>)}
+        {cells[row-1].map((groups,column)=><div key={column} className={report?"report-formation-cell":undefined}>
+          {groups.map((group,index)=>report?<ReportTroopTile key={index} unit={group.unit} initial={group.count} losses={groupLosses(group)}/>:<span key={index}><UnitArtwork unit={group.unit} size={24} inline/>{label(group.unit)} <b>× {fmt(group.count,locale)}</b></span>)}
         </div>)}
       </React.Fragment>)}
     </div>
