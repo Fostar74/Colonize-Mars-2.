@@ -88,8 +88,32 @@ test("full-height sprites fill the ground slot and select the visible painted ro
   const position = placeLabel(front, 90, occupied, 1280, 800);
   assert.ok(position && occupied.every(other => !overlaps(position, other)));
 
-  const coincident = arrangeMarkers([["castle", [front.item]], ["mothership", [front.item]]], EARTH_TILE_SIZE, offset);
+  const coincident = arrangeMarkers([["castle", [front.item]], ["mine", [front.item]]], EARTH_TILE_SIZE, offset);
   assert.ok(coincident.every(marker => markerAt(coincident, marker, 51, 51) === marker));
+});
+
+test("the Command Ship exclusively picks all four tiles at both map zoom levels",()=>{
+  const scale=EARTH_TILE_SIZE, offset={x:-43*scale,y:-43*scale};
+  const site={x:47,y:45},citadel={x:50,y:50,level:20};
+  const artwork={width:300,height:180,opaqueAt:()=>true};
+  const markers=arrangeMarkers([["mothership",[site]],["alien",[citadel]]],scale,offset)
+    .map(marker=>({...marker,artwork}));
+  const ship=markers.find(marker=>marker.type==="mothership");
+  const alien=markers.find(marker=>marker.type==="alien");
+  assert.equal(ship.footprint.width,2*scale);
+  assert.equal(ship.footprint.height,2*scale);
+  const bounds=spriteBounds(ship,artwork);
+  assert.ok(bounds.x>=ship.footprint.x&&bounds.y>=ship.footprint.y);
+  for(const zoom of [1,.5]){
+    const hit=(x,y)=>{
+      const point=project(x-.5,y-.5,scale,offset);
+      const displayed={x:point.x*zoom,y:point.y*zoom};
+      return markerAt(markers,{x:displayed.x/zoom,y:displayed.y/zoom},x,y);
+    };
+    for(const [x,y] of [[47,45],[48,45],[47,46],[48,46]])assert.equal(hit(x,y),ship);
+    assert.equal(hit(49,46),undefined);
+    assert.equal(hit(50,50),alien);
+  }
 });
 
 test("the decorative march curve keeps its original endpoints", () => {
@@ -107,12 +131,13 @@ test("the terrain renderer only selects camera-visible chunks within the square 
 test("smaller Earth cells retain existing sprite sizes and enlarge higher alien tiers",()=>{
   const coords={x:50,y:50};
   const get=(type,scale,level)=>arrangeMarkers([[type,[{...coords,level}]]],scale,{x:0,y:0})[0];
-  for (const type of ["castle","mine","station","orangeEmpire","mothership"]) {
+  for (const type of ["castle","mine","station","orangeEmpire"]) {
     const previous=get(type,108);
     const current=get(type,EARTH_TILE_SIZE);
     assert.equal(current.width,previous.width);
     near(current,{x:previous.x*.9,y:previous.y*.9});
   }
+  assert.ok(get("station",EARTH_TILE_SIZE).width>get("mine",EARTH_TILE_SIZE).width);
   const widths=[1,11,20].map(level=>get("alien",EARTH_TILE_SIZE,level).width);
   assert.ok(widths[0]>get("mine",EARTH_TILE_SIZE).width && widths[0]<widths[1] && widths[1]<widths[2]);
 });

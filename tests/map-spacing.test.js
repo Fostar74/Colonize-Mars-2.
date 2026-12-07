@@ -11,9 +11,22 @@ test("new bases and mines reserve neighboring tiles without moving existing obje
   const directory=mkdtempSync(join(tmpdir(),"map-spacing-"));
   process.env.DATABASE_PATH=join(directory,"game.sqlite");
   const Game=require("../database/database");
-  const {placedMapObjects}=require("../database/mapObjects");
+  const {placedMapObjects,getMothershipSite,findMothershipSite,reserveMothershipSite}=require("../database/mapObjects");
+  const {shipTiles}=require("../src/shared/mothershipSite");
   const game=new Game(), sql=new SQLite(process.env.DATABASE_PATH);
   try{
+    const site=getMothershipSite(sql);
+    const tiles=shipTiles(site);
+    const occupied=placedMapObjects(sql);
+    assert.equal(tiles.length,4);
+    for(const tile of tiles){
+      assert.ok(["p","f","s"].includes(terrainAt(tile.x,tile.y)));
+      assert.ok(Math.max(Math.abs(tile.x-50),Math.abs(tile.y-50))>=4);
+      assert.ok(occupied.some(({x,y})=>x===tile.x&&y===tile.y));
+    }
+    assert.notDeepEqual(findMothershipSite(tiles),site);
+    reserveMothershipSite(sql);
+    assert.deepEqual(getMothershipSite(sql),site);
     const mines=sql.prepare("SELECT id,x,y,resource FROM resource_mines ORDER BY id").all();
     assert.equal(mines.length,80);
     for(const [i,mine] of mines.entries()){
@@ -32,6 +45,7 @@ test("new bases and mines reserve neighboring tiles without moving existing obje
     const leaderBase=game.getPublicBases().find(base=>base.user_id===leader.id);
     const step=coordinate=>coordinate===100?-1:1;
     assert.equal(game.createAlliance(leader.id,"Spacing test").error,undefined);
+    assert.match(game.placeAllianceMine(leader.id,site.x+1,site.y+1,"Gold").error,/empty/);
     const adjacentTo=(x,y)=>game.placeAllianceMine(leader.id,x+step(x),y+step(y),"Gold");
     assert.match(adjacentTo(leaderBase.x,leaderBase.y).error,/empty (?:map )?tile/);
     assert.match(adjacentTo(mines[0].x,mines[0].y).error,/empty (?:map )?tile/);
@@ -48,6 +62,29 @@ test("new bases and mines reserve neighboring tiles without moving existing obje
     const stock=sql.prepare("SELECT amount FROM resource_mines WHERE id=?").get(mines[0].id);
     assert.equal(stock.amount,5000);
     assert.deepEqual(sql.prepare("SELECT id,x,y,resource FROM resource_mines ORDER BY id").all(),mines);
+
+    const clock=Date.now;
+    try{
+      const now=Date.UTC(2026,11,7,0,1);
+      Date.now=()=>now;
+      game.runtime(leader.id);
+      sql.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run('{"Explorer Trooper":10}',leader.id);
+      const event=game.getMothershipEvent(leader.id);
+      assert.equal(event.active,true);
+      assert.deepEqual(event.coordinates,site);
+      const legacyId=sql.prepare("INSERT INTO mothership_attacks (event_id,user_id,army,formation,origin_x,origin_y,launched_at,arrives_at,resolved_at,damage,xp) VALUES (?,?,'{}','[]',1,1,?,?,?,123,4)")
+        .run(event.id,leader.id,now-60000,now-1000,now-1000).lastInsertRowid;
+      const attackRow=id=>sql.prepare("SELECT * FROM mothership_attacks WHERE id=?").get(id);
+      const legacy=attackRow(legacyId);
+      const attack=game.launchMothershipAttack(leader.id,{"Explorer Trooper":10},null,true);
+      assert.ok(attack.attackId,attack.error);
+      assert.deepEqual(attack.target,site);
+      const {attacks}=game.getMothershipEvent(leader.id);
+      assert.deepEqual(attacks.find(row=>row.id===legacyId).target,{x:50,y:50});
+      assert.deepEqual(attacks.find(row=>row.id===attack.attackId).target,site);
+      assert.deepEqual(attackRow(legacyId),legacy);
+    }finally{Date.now=clock;}
+
   }finally{
     sql.close();
     game.close();
