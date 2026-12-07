@@ -4,7 +4,7 @@ import UnitArtwork from "../shared/UnitArtwork";
 import React,{useRef,useState} from "react";
 import {useLanguage} from "../language";
 import {buildingNames,buildingGuide} from "../shared/buildingGuide";
-import {baseProductionPerHour,unitUpgradeLabReduction,buildingMaxLevel,buildingRequirements,defenseGridLevels,unitTrainingDuration,upgradePrice,upgradeDuration} from "../shared/unitEconomy";
+import {baseProductionPerHour,unitUpgradeLabReduction,defenseGridLevels,unitTrainingDuration,upgradePrice,upgradeDuration} from "../shared/unitEconomy";
 import {explorerTrooper,nanoShieldman,exoSoldier,plasmaBladesman,railgunner,pulseSniper,droneOperator,eliteUnitProfiles,unitCombatStats,unitUpgradeMaxLevel} from "../shared/unitProfiles";
 import {roverScout,hoverbikeRider,mechWalker,hoverDroneRider} from "../shared/mobileUnitProfiles";
 import {demolitionBot,missileCarrier,particleBlaster,orbitalStrikeBeacon} from "../shared/heavyUnitProfiles";
@@ -48,11 +48,10 @@ export default function InformationPanel({onClose}){
  const {locale,t,label}=useLanguage();
  const [page,setPage]=useState("home");
  const content=useRef(null);
- const [wallLevel,setWallLevel]=useState(1);
  const [guideBuilding,setGuideBuilding]=useState("Gold Synthesizer");
  const [guideLevel,setGuideLevel]=useState(1);
  const guide=buildingGuide(guideBuilding,guideLevel);
- const wallStats=defenseGridLevels[wallLevel];
+ const wallStats=defenseGridLevels[guideLevel];
  const [selectedProtocol,setSelectedProtocol]=useState(null);
  const res=["Gold","Iron","Water","Solar"],atk=[t("Ground troops","Сухопътни войски"),t("Mobile troops","Мобилни войски"),t("Ranged troops","Стрелкови войски"),t("Walls","Стени"),t("Heavy systems","Тежки системи")];
  const protocolBySkill={
@@ -263,12 +262,32 @@ export default function InformationPanel({onClose}){
     <h3>{label(guideBuilding)} · {t("Maximum level","Максимално ниво")} {guide.maxLevel}</h3>
     <img src={(process.env.PUBLIC_URL||"")+"/earth-base/"+guide.art+".webp"} alt="" loading="lazy" style={{width:"min(160px,100%)",display:"block"}} />
     {guide.purpose&&<p>{t(...guide.purpose)}</p>}
-    {guideBuilding==="Defense Grid"?<p>{t("See the Defense Grid table below for attack, health and construction rules.","Виж таблицата отдолу за атака, здраве и изисквания за строеж.")}</p>:<>
-      <label>{t("Choose level","Избери ниво")}{" "}
-        <select value={guideLevel} onChange={event=>setGuideLevel(Number(event.target.value))}>
-          {Array.from({length:guide.maxLevel},(_,index)=>index+1).map(level=><option key={level}>{level}</option>)}
-        </select>
-      </label>
+    <label>{t("Choose level","Избери ниво")}{" "}
+      <select value={guideLevel} onChange={event=>setGuideLevel(Number(event.target.value))}>
+        {Array.from({length:guide.maxLevel},(_,index)=>index+1).map(level=><option key={level}>{level}</option>)}
+      </select>
+    </label>
+    {guideBuilding==="Defense Grid"?<>
+    <p>{t(
+     "The wall is essential to the safety of your base. Upgrading it increases its Health and Attack, which helps especially when your opponent lacks enough Heavy Systems to breach it quickly. The table below shows the building's main statistics.",
+     "Стената е задължителна за безопасността на базата ви. Подобряването ѝ увеличава Живота и Атаката ѝ, което е особено полезно, когато противникът няма достатъчно тежки системи, за да я преодолее бързо. В таблицата по-долу са показани важните показатели на сградата."
+    )}</p>
+    <table style={{width:"100%",maxWidth:480,marginTop:12,textAlign:"left"}}>
+     <tbody>
+      <tr>
+       <th scope="row">{t("Requirements","Изисквания")}</th>
+       <td>{Object.entries(guide.requirements).map(([building,level])=><div key={building}>{label(building)} · {t("Level","Ниво")} {level}</div>)}</td>
+      </tr>
+      {Object.entries(guide.cost).map(([resource,amount])=><tr key={resource}>
+       <th scope="row">{label(resource)}</th><td>{amount.toLocaleString(locale)}</td>
+      </tr>)}
+      <tr><th scope="row">{t("Construction time","Време за строеж")}</th><td>{time(guide.durationMs / 1000)}</td></tr>
+      <tr><th scope="row">{t("Attack","Атака")}</th><td>{wallStats.attack.toLocaleString(locale)}</td></tr>
+      <tr><th scope="row">{t("Health","Живот")}</th><td>{wallStats.health.toLocaleString(locale)}</td></tr>
+
+     </tbody>
+    </table>
+    </>:<>
       <dl>
         <dt>{t("Base cost","Базова цена")}</dt><dd>{Object.entries(guide.cost).map(([resource,amount])=>label(resource)+" "+amount.toLocaleString(locale)).join(" · ")}</dd>
         <dt>{t("Base construction time","Базово време за строеж")}</dt><dd>{time(guide.durationMs/1000)}</dd>
@@ -281,34 +300,6 @@ export default function InformationPanel({onClose}){
       </dl>
     </>}
    </section>
-   <article style={{padding:14,border:"1px solid #54758a",borderRadius:10,background:"#172432"}}>
-    <h3>{label("Defense Grid")}</h3>
-    <h4>{t("Information","Информация")}</h4>
-    <p>{t(
-     "The wall is essential to the safety of your base. Upgrading it increases its Health and Attack, which helps especially when your opponent lacks enough Heavy Systems to breach it quickly. The table below shows the building's main statistics.",
-     "Стената е задължителна за безопасността на базата ви. Подобряването ѝ увеличава Живота и Атаката ѝ, което е особено полезно, когато противникът няма достатъчно тежки системи, за да я преодолее бързо. В таблицата по-долу са показани важните показатели на сградата."
-    )}</p>
-    <label>{t("Choose level","Избери ниво")}{" "}
-     <select value={wallLevel} onChange={event=>setWallLevel(Number(event.target.value))}>
-      {Array.from({length:buildingMaxLevel("Defense Grid")},(_,index)=>index+1).map(level=><option key={level} value={level}>{level}</option>)}
-     </select>
-    </label>
-    <table style={{width:"100%",maxWidth:480,marginTop:12,textAlign:"left"}}>
-     <tbody>
-      <tr>
-       <th scope="row">{t("Requirements","Изисквания")}</th>
-       <td>{Object.entries(buildingRequirements("Defense Grid",wallLevel)).map(([building,level])=><div key={building}>{label(building)} · {t("Level","Ниво")} {level}</div>)}</td>
-      </tr>
-      {Object.entries(wallStats.cost).map(([resource,amount])=><tr key={resource}>
-       <th scope="row">{label(resource)}</th><td>{amount.toLocaleString(locale)}</td>
-      </tr>)}
-      <tr><th scope="row">{t("Construction time","Време за строеж")}</th><td>{time(wallStats.durationMs / 1000)}</td></tr>
-      <tr><th scope="row">{t("Attack","Атака")}</th><td>{wallStats.attack.toLocaleString(locale)}</td></tr>
-      <tr><th scope="row">{t("Health","Живот")}</th><td>{wallStats.health.toLocaleString(locale)}</td></tr>
-
-     </tbody>
-    </table>
-   </article>
   </>}
   {section?.id==="units"&&<>
    <h2>{t("Units and Upgrades","Единици и Подобрения")}</h2>
