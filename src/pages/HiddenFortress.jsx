@@ -1,6 +1,7 @@
 import React, {useCallback,useEffect,useState} from "react";
 import {Link} from "react-router-dom";
 import {useLanguage} from "../language";
+import TroopRoster from "../shared/TroopRoster";
 import FortressInstructions from "../shared/FortressInstructions";
 import FortressBattlefield from "./FortressBattlefield";
 import {draftGroupFor,rewardForRank} from "../shared/hiddenFortress";
@@ -22,13 +23,6 @@ const errors = {
 
 const commanderName=(id,t)=>id===10?t("Emperor","Император"):t("Commander","Командир")+" "+id;
 
-function Army({army,label}) {
-  return <ul className="fortress-army">{Object.entries(army).map(([unit,count])=><li key={unit}>
-    <img src={unitArt(unit)} alt="" width="46" height="46"/>
-    <span>{label(unit)}</span><strong>{count}</strong>
-  </li>)}</ul>;
-}
-
 function BattleReport({report,t,label,locale}) {
   const {obstacle,result,snapshot}=report;
   const protocols={
@@ -43,14 +37,10 @@ function BattleReport({report,t,label,locale}) {
     <p><time dateTime={new Date(report.at).toISOString()}>{new Date(report.at).toLocaleString(locale,{timeZone:"UTC"})} UTC</time>
       {" · Cyber Knight "}{t("level","ниво")} {snapshot.knightLevel}{obstacle.opponentId&&<> · {commanderName(obstacle.opponentId,t)}</>}</p>
     {result.expired&&<p>{t(...errors.expired)}</p>}
-    <h3>{t("Surviving temporary troops","Оцелели временни войски")}</h3>
-    <Army army={result.activeSurvivors} label={label}/>
+    <TroopRoster title={t("Temporary army","Временна армия")} initial={report.army} survivors={result.activeSurvivors}/>
     <details>
       <summary>{t("Deployed armies and bonuses","Разположени армии и бонуси")}</summary>
-      <h3>{t("Temporary army","Временна армия")}</h3>
-      <Army army={report.army} label={label}/>
-      <h3>{t("Garrison","Гарнизон")}</h3>
-      <Army army={obstacle.army} label={label}/>
+      <TroopRoster title={t("Garrison","Гарнизон")} initial={obstacle.army} survivors={result.defenderSurvivors}/>
       <p>{t("Military upgrades (attack / defense)","Военни подобрения (атака / защита)")}</p>
       <ul>{Object.entries(snapshot.bonuses.unitUpgrades).map(([unit,levels])=><li key={unit}>
         {label(unit)} · {levels.attack||1}/{levels.defense||1}

@@ -1,6 +1,6 @@
 import React from "react";
 import {useLanguage} from "../language";
-import alienBaseArtwork from "../images/alien-base.png";
+import {ReportUnitImage} from "./CombatReportArtwork";
 import {alienUnitLabel} from "./alienDisplay";
 import {categories} from "./unitEconomy";
 import UnitArtwork from "./UnitArtwork";
@@ -14,22 +14,28 @@ export default function TroopRoster({title, initial, survivors, losses, availabl
   const units = home ? homeUnits : [...new Set([
     ...Object.keys(initial || {}), ...Object.keys(survivors || {}), ...Object.keys(losses || {}),
   ])].filter(unit => [initial, survivors, losses].some(army => Number(army?.[unit]) > 0));
-  const amount = (army, unit) => army == null ? "—" : Number(army[unit] ?? 0).toLocaleString(locale);
+  const amount = value => value==null?"—":Number(value).toLocaleString(locale);
+  const initialLabel=t("Initial","Начални"), lossesLabel=t("Losses","Загуби");
   return <section className="troop-roster">
     <strong>{title}</strong>
-    {!units.length ? <div>{initial == null && survivors == null ? t("Not recorded", "Няма данни") : "0"}</div> :
-      <ul className={home ? "troop-tiles troop-tiles-home" : "troop-tiles"}>
-        {units.map(unit => <li className="troop-tile" key={unit}>
-          {alien || !homeUnits.includes(unit)
-            ? <img className="troop-tile-fallback" src={alienBaseArtwork} width={44} height={44} loading="lazy" alt="" />
-            : <UnitArtwork unit={unit} size={44} />}
-          <span className="troop-tile-name">{alienUnitLabel(unit, unitNames, language, label)}</span>
-          {home ? <strong>{amount(available, unit)}</strong> : <dl>
-            {initial !== undefined && <div><dt>{t("Initial", "Начални")}</dt><dd>{amount(initial, unit)}</dd></div>}
-            {survivors !== undefined && <div><dt>{t("Survivors", "Оцелели")}</dt><dd>{amount(survivors, unit)}</dd></div>}
-            {losses !== undefined && <div className="troop-tile-loss"><dt>{t("Losses", "Загуби")}</dt><dd>{amount(losses, unit)}</dd></div>}
-          </dl>}
-        </li>)}
+    {!units.length ? <div>{initial == null && survivors == null && losses == null ? t("Not recorded", "Няма данни") : "0"}</div> :
+      <ul className={home ? "troop-tiles troop-tiles-home" : "troop-tiles troop-tiles-report"} tabIndex={home?undefined:0}>
+        {units.map(unit=>{
+          const name=alienUnitLabel(unit,unitNames,language,label);
+          const sent=initial==null?null:initial[unit]??0;
+          const lost=losses!==undefined
+            ? losses==null?null:losses[unit]??0
+            : initial!=null&&survivors!=null?Math.max(0,sent-(survivors[unit]??0)):null;
+          const description=name+" · "+initialLabel+" "+amount(sent)+" · "+lossesLabel+" "+amount(lost);
+          return <li className="troop-tile" key={unit} title={home?undefined:description}
+            aria-label={home?undefined:description}>
+            {home?<><UnitArtwork unit={unit} size={44}/><span className="troop-tile-name">{name}</span>
+              <strong>{amount(available[unit]??0)}</strong></>:<>
+              <ReportUnitImage unit={unit} alien={alien} size={38}/>
+              <div className="troop-tile-counts" aria-hidden="true"><strong>{amount(sent)}</strong><strong className="troop-tile-loss">{amount(lost)}</strong></div>
+            </>}
+          </li>;
+        })}
       </ul>}
   </section>;
 }

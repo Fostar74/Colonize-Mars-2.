@@ -1,8 +1,10 @@
 import React,{useState} from "react";
 import {useLanguage} from "../language";
 import {armyPopulation,legacyCombatProfileVersion,profileFor} from "./unitProfiles";
-import {alienUnitLabel} from "./alienDisplay";
-import {ReportUnitImage,DefenseNetwork} from "./CombatReportArtwork";
+import TroopRoster from "./TroopRoster";
+import ReportLocation from "./ReportLocation";
+import MothershipReport from "./MothershipReport";
+import {DefenseNetwork} from "./CombatReportArtwork";
 import PlayerAvatar from "./PlayerAvatar";
 import BattleReplay from "./BattleReplay";
 import BattleKnights from "./BattleKnights";
@@ -44,11 +46,15 @@ function reportLosses(rounds,side) {
     for(const group of round.start[side])losses[group.unit]=(losses[group.unit]||0)+(round.losses[side][group.id]||0);
     for(const event of round.events||[])if(event.sourceSide===side&&event.restored>0)losses[event.unit]=(losses[event.unit]||0)-event.restored;
   }
-  return losses;
+  return Object.fromEntries(Object.entries(losses).map(([unit,count])=>[unit,Math.max(0,count)]));
 }
 
-export default function VisualCombatReport({battle,forward,children}) {
-  const {t,label,language,locale}=useLanguage();
+export default function VisualCombatReport(props) {
+  return props.battle.kind==="mothership"?<MothershipReport {...props} time={<ReportTime at={props.battle.at}/>}/>:<StandardCombatReport {...props}/>;
+}
+
+function StandardCombatReport({battle,forward,children,onNavigate}) {
+  const {t,locale}=useLanguage();
   const [open,setOpen]=useState(false);
   const [full,setFull]=useState(false);
   const result=battle.result||{};
@@ -60,7 +66,6 @@ export default function VisualCombatReport({battle,forward,children}) {
   const people=["attacker","defender"].map(side=>({...battle[side],...result.participants?.[side]}));
   const sideName=side=>side===0?t("Attacker","Нападател"):t("Defender","Защитник");
   const name=side=>people[side].name||sideName(side);
-  const coordinate=person=>person.coordinates?.x!=null&&person.coordinates?.y!=null?person.coordinates.x+":"+person.coordinates.y:"—";
   const number=value=>value==null?"—":Number(value).toLocaleString(locale);
   const winner=result.cancelled||result.recalled||result.shielded||result.reversal?t("No battle","Без битка"):
     typeof result.victory!=="boolean"?t("Outcome unavailable","Няма записан резултат"):
@@ -79,7 +84,8 @@ export default function VisualCombatReport({battle,forward,children}) {
       : null
     : result.defenderSurvivors;
   const survivors=[result.survivors,survivingDefenders];
-  const losses=[0,1].map(side=>reportLosses(rounds,side));
+  const losses=[0,1].map(side=>reportLosses(rounds,side)??(initial[side]!=null&&survivors[side]!=null
+    ? Object.fromEntries(Object.entries(initial[side]).map(([unit,count])=>[unit,Math.max(0,count-(survivors[side][unit]??0))])) : null));
   const identity=side=><div className="combat-identity">
     {avatar(side)}<div><strong>{name(side)}</strong> <span>{people[side].alliance}</span></div>
     <div className="combat-population">
@@ -88,22 +94,13 @@ export default function VisualCombatReport({battle,forward,children}) {
       <span>{t("Population losses","Загубена популация")} <b>{number(population(losses[side]))}</b></span>
     </div>
   </div>;
-  const tiles=side=><div className="combat-tiles" aria-label={sideName(side)}>
-    {initial[side]===null?<span>{t("Army not recorded","Няма записана армия")}</span>:
-      Object.entries(initial[side]).filter(([,count])=>count>0).map(([unit,count])=>{
-        const description=alienUnitLabel(unit,isAlien(side)?result.alienDefense?.unitNames:null,language,label);
-        return <div className="combat-tile" key={unit} title={description} aria-label={description}>
-          <ReportUnitImage unit={unit} alien={isAlien(side)}/>
-          <strong aria-label={t("Initial units","Начални единици")}>{number(count)}</strong>
-          <span aria-label={t("Losses","Загуби")}>☠ {number(losses[side]?losses[side][unit]??0:null)}</span>
-        </div>;
-      })}
-  </div>;
+  const tiles=side=><TroopRoster title={sideName(side)} initial={initial[side]} survivors={survivors[side]} losses={losses[side]}
+    alien={isAlien(side)} unitNames={isAlien(side)?result.alienDefense?.unitNames:undefined}/>;
   return <article className="visual-combat-report">
     <div className="combat-inbox-time"><ReportTime at={battle.at}/></div>
     <div className="combat-inbox-row">
-      {avatar(0)}<span className="combat-attacker">{name(0)} <small>{coordinate(people[0])}</small></span>
-      <span aria-hidden="true">→</span><span className="combat-defender">{name(1)} <small>{coordinate(people[1])}</small></span>
+      {avatar(0)}<span className="combat-attacker">{name(0)} <small><ReportLocation coordinates={people[0].coordinates} onNavigate={onNavigate}/></small></span>
+      <span aria-hidden="true">→</span><span className="combat-defender">{name(1)} <small><ReportLocation coordinates={people[1].coordinates} onNavigate={onNavigate}/></small></span>
       <strong className="combat-outcome">{winner}</strong><ReportLoot loot={loot}/>
       <button type="button" aria-expanded={open} onClick={()=>setOpen(!open)} aria-label={t("Battle report","Боен доклад")}>{open?"▴":"▾"}</button>
     </div>
@@ -119,7 +116,7 @@ export default function VisualCombatReport({battle,forward,children}) {
       </div>
       {full&&<section className="combat-full">
         <header><strong>{winner}</strong> · <ReportTime at={battle.at}/></header>
-        <BattleReportHeader result={{...result,participants:{attacker:people[0],defender:people[1]},report:rounds}} hideWinner lootDisplay={loot==null?null:<ReportLoot loot={loot}/>} stolenDisplay={result.loot?<ReportLoot loot={result.loot} multiplier={-1}/>:null} />
+        <BattleReportHeader result={{...result,participants:{attacker:people[0],defender:people[1]},report:rounds}} hideWinner onNavigate={onNavigate} lootDisplay={loot==null?null:<ReportLoot loot={loot}/>} stolenDisplay={result.loot?<ReportLoot loot={result.loot} multiplier={-1}/>:null} />
         <BattleKnights knights={result.knights} alienUnitNames={result.alienDefense?.unitNames}/>
         <DesertionReport report={result.report} recorded={!!replay.traceVersion} unitNames={result.alienDefense?.unitNames}/>
         <BattleReplay result={{...replay,alienDefense:result.alienDefense,owners:result.owners,defendingArmies:result.defendingArmies}}/>

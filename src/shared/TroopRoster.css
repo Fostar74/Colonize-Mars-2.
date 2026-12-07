@@ -28,3 +28,8 @@
 .troop-tile dl div { display: flex; justify-content: space-between; gap: .25rem; }
 .troop-tile dd { font-weight: bold; }
 .troop-tile-loss { color: #ffb2aa; }
+.troop-tiles-report { flex-wrap:nowrap; overflow-x:auto; padding-bottom:.3rem; }
+.troop-tiles-report .troop-tile { flex:0 0 auto; min-width:3.75rem; }
+.troop-tile-counts { display:flex; justify-content:center; gap:.4rem; white-space:nowrap; color:#eef6ff; }
+.troop-tile-counts .troop-tile-loss { color:#ff8b85; }
+.report-location { color:inherit; font-weight:700; text-decoration:underline; white-space:nowrap; }

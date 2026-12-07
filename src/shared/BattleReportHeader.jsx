@@ -1,6 +1,7 @@
 import React from "react";
 import {useLanguage} from "../language";
 import PlayerAvatar from "./PlayerAvatar";
+import ReportLocation from "./ReportLocation";
 
 const protocols={
   rangedAttack:["◎","Precision Fire"],allHealth:["⬡","Reinforced Armor"],
@@ -10,7 +11,7 @@ const protocols={
   artilleryAttack:["✦","Heavy Artillery"],
 };
 
-export default function BattleReportHeader({result,hideWinner=false,lootDisplay,stolenDisplay}) {
+export default function BattleReportHeader({result,hideWinner=false,lootDisplay,stolenDisplay,onNavigate}) {
   const {t,label,locale}=useLanguage();
   const participants=result.participants;
   const winner=result.victory===true?t("Attackers won","Нападателите победиха"):
@@ -27,7 +28,7 @@ export default function BattleReportHeader({result,hideWinner=false,lootDisplay,
         return <section key={side}>
           <strong>{side==="attacker"?t("Attackers","Нападатели"):t("Defenders","Защитници")}</strong>
           {name&&<p><PlayerAvatar player={{avatarId:player.avatarId,npc:player.kind==="orange",commanderId:player.commanderId}} size={30}/> {name} · {t("Level","Ниво")} {player.level??"—"}
-            {player.alliance&&" · "+player.alliance}{Number.isInteger(coords?.x)&&Number.isInteger(coords?.y)&&" · "+coords.x+":"+coords.y}</p>}
+            {player.alliance&&" · "+player.alliance}{coords&&<> · <ReportLocation coordinates={coords} onNavigate={onNavigate}/></>}</p>}
           <p>{t("XP awarded","Получен опит")}: {xp[side]==null?t("Not recorded","Няма данни"):Number(xp[side]).toLocaleString(locale)}</p>
           {side==="attacker"?lootDisplay:stolenDisplay}
           <div className="combat-protocols">

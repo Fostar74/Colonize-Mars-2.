@@ -1,4 +1,6 @@
 import VisualCombatReport from "./VisualCombatReport";
+import TroopRoster from "./TroopRoster";
+import ReportLocation from "./ReportLocation";
 import BattleArmySummary from "./BattleArmySummary";
 import AlienDefenseDetails from "./AlienDefenseDetails";
 import BattleReportHeader from "./BattleReportHeader";
@@ -28,6 +30,6 @@ export default function SharedBattleReport({messageId,api}) {
     <summary>{t("Open battle report","Отвори бойния доклад")}</summary>
     {state?.loading&&<p role="status">{t("Loading report…","Зареждане на доклада…")}</p>}
     {state?.error&&<p role="alert">{t("Report unavailable.","Докладът не е наличен.")}</p>}
-    {state?.result?.battle?<VisualCombatReport battle={state.result.battle}/>:state?.result&&<><BattleReportHeader result={state.result} /><AlienDefenseDetails defense={state.result.alienDefense} /><BattleKnights knights={state.result.knights} alienUnitNames={state.result.alienDefense?.unitNames} />{state.result.alienDefense&&<BattleArmySummary result={state.result} />}<BattleReplay result={state.result} /></>}
+    {state?.result?.battle?.kind==="location"?<ReportLocation coordinates={state.result.battle.coordinates}/>:state?.result?.battle?<VisualCombatReport battle={state.result.battle}/>:state?.result&&<><BattleReportHeader result={state.result} /><AlienDefenseDetails defense={state.result.alienDefense} /><BattleKnights knights={state.result.knights} alienUnitNames={state.result.alienDefense?.unitNames} />{state.result.report?.[0]?.start?<BattleArmySummary result={state.result}/>:state.result.units&&<TroopRoster title={t("Attacking army","Нападаща армия")} initial={state.result.units} survivors={state.result.survivors}/> }<BattleReplay result={state.result} /></>}
   </details>;
 }

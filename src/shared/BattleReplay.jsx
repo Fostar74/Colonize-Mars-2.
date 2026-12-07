@@ -29,7 +29,7 @@ export default function BattleReplay({result}) {
   const groupCell = (side,group) => <div key={group.id} title={unitLabel(side,group.unit)}>
     <ReportUnitImage unit={group.unit} alien={side===1&&!!result.alienDefense} size={34}/>
     {side===1&&ownerName(group.contingentId)&&<><small>{ownerName(group.contingentId)}</small><br /></>}<span aria-label={unitLabel(side,group.unit)}>{count(group.count)}</span>
-    {round.losses?.[side]&&<strong className="battle-replay-loss" title={t("Round losses","Загуби през рунда")}> ☠ {count(round.losses[side][group.id]??0)}</strong>}
+    <strong className="battle-replay-loss" title={t("Round losses","Загуби през рунда")}> {round.losses?.[side]?count(round.losses[side][group.id]??0):"—"}</strong>
   </div>;
   const formation = side => {
     if(!round.start?.[side])return <p>{sideName(side)} · {t("Formation not recorded","Няма записана формация")}</p>;

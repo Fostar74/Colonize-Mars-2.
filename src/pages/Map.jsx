@@ -1,3 +1,4 @@
+import ReportLocation,{reportCoordinates} from "../shared/ReportLocation";
 import HomeTroopRoster from "../shared/HomeTroopRoster";
 import TroopRoster from "../shared/TroopRoster";
 import {IncomingAttackTiming,incomingAttacker} from "../shared/IncomingAttacks";
@@ -156,6 +157,8 @@ function Map() {
   const questMine = missionSearch.has("questMine");
   const questShip = missionSearch.has("questShip");
   const questPlayers = missionSearch.has("questPlayers");
+  const reportX=missionSearch.get("reportX"),reportY=missionSearch.get("reportY");
+  const reportShip=missionSearch.has("reportShip");
   const openedMission = useRef(null);
   const playerScoutMarches=(campaign.playerScoutMissions||[]);
   const scoutMarches = (campaign.scoutMissions || []).filter(mission =>
@@ -265,7 +268,16 @@ function Map() {
       }
     }catch{}
   },[]);
-  const reportNavigation = useRef(Boolean(sessionStorage.getItem("mapReportTarget")));
+  const reportNavigation = useRef(Boolean(sessionStorage.getItem("mapReportTarget"))||reportShip||!!reportCoordinates(reportX,reportY));
+  const reportShipSite=campaign.mothershipEvent?.coordinates;
+  useEffect(()=>{
+    const current=reportShip?reportCoordinates(reportShipSite?.x,reportShipSite?.y):null;
+    const target=reportCoordinates(reportX,reportY);
+    if(!current&&!target)return;
+    setViewCenter(current?shipCenter(current):target);
+    setMarchHistoryOpen(false);
+    setSelectedTarget(null);
+  },[reportX,reportY,reportShip,reportShipSite?.x,reportShipSite?.y]);
   const mapPlayerTarget = useRef(sessionStorage.getItem("mapPlayerTarget"));
   useEffect(() => {
     if (reconShortcut) {
@@ -1720,17 +1732,17 @@ function Map() {
             const returning=clock>=mission.arrives_at;
             const remaining=Math.max(0,Math.ceil(((returning?mission.returns_at:mission.arrives_at)-clock)/1000));
             return <details key={mission.id}>
-              <summary>{t("Scout mission","Разузнавателен поход")} #{mission.id} · {mission.target.x}:{mission.target.y} · {mission.quantity} × {localLabel("Rover Scout")} · {
+              <summary>{t("Scout mission","Разузнавателен поход")} #{mission.id} · <ReportLocation coordinates={mission.target}/> · {mission.quantity} × {localLabel("Rover Scout")} · {
                 mission.returned_at ? t("Returned","Върнали се") : remaining===0 ? t("Updating…","Обновяване…") : `${returning?localLabel("Returning"):localLabel("Travelling")} · ${formatDuration(remaining*1000)}`
               }</summary>
-              {mission.report ? <ul>{Object.entries(mission.report).map(([unit,count])=><li key={unit}>{alienUnitLabel(unit,mission.unitNames,language,localLabel)}: {count}</li>)}</ul>
+              {mission.report ? <TroopRoster title={t("Defending army","Защитна армия")} initial={mission.report} unitNames={mission.unitNames} alien/>
                 : <p>{t("Report available on arrival.","Докладът ще е достъпен при пристигане.")}</p>}
             </details>;
           })}
           {campaignTab==="reports" && !scoutMarches.length && !playerScoutMarches.length && <p>{t("No scout missions yet.","Все още няма разузнавателни походи.")}</p>}
           {(alienMarches.length>0) && <h3>{campaignTab==="reports" ? t("Alien Mission Reports","Доклади от извънземни мисии") : t("Alien Attacks","Атаки срещу извънземни")}</h3>}
         {alienMarches.map(m=><details key={m.id} style={{marginBottom:10,borderBottom:"1px solid #536c80",paddingBottom:8}}>
-          <summary>{t("Mission #","Мисия №")}{m.id} {t("· Alien Lv","· Извънземна база ниво")} {m.level} · {m.result ? (m.result.reversal?t("Reversed","Отменена"):m.result.victory?localLabel("VICTORY"):localLabel("DEFEAT")) : localLabel("Travelling")}{!m.returned_at && ` · ${m.result ? localLabel("Returning") : localLabel("Arrival")} · ${formatDuration((m.result ? m.returns_at : m.arrives_at)-clock)}` }</summary>
+          <summary>{t("Mission #","Мисия №")}{m.id} {t("· Alien Lv","· Извънземна база ниво")} {m.level} · <ReportLocation coordinates={m.target}/> · {m.result ? (m.result.reversal?t("Reversed","Отменена"):m.result.victory?localLabel("VICTORY"):localLabel("DEFEAT")) : localLabel("Travelling")}{!m.returned_at && ` · ${m.result ? localLabel("Returning") : localLabel("Arrival")} · ${formatDuration((m.result ? m.returns_at : m.arrives_at)-clock)}` }</summary>
             {m.cyberKnightLevel&&<p>{t("Commander: Cyber Knight Lv","Командир: Cyber Knight ниво")} {m.cyberKnightLevel}</p>}
             {m.result&&<><p>{t("Rounds:","Рундове:")} {m.result.rounds} {t("· Remaining alien defenders:","· Оставащи извънземни защитници:")} {m.result.defendersRemaining}</p>
               <p>⭐ {t("Experience earned (XP):","Получен опит (XP):")} <strong>{m.result.xpEarned==null?t("Not recorded","Няма данни"):Number(m.result.xpEarned).toLocaleString(locale)}</strong></p>
@@ -1738,9 +1750,7 @@ function Map() {
               {m.result.reward&&<p>🎁 {t("Additional reward:","Допълнителна награда:")} {m.result.reward?.item?.name||(m.result.reward?.type==="crafting"?`${m.result.reward.amount} ${t("Universal Forge points","универсални точки за изковаване")}`:m.result.reward?.type==="resources"?`${m.result.reward.amount} ${t("of each resource","от всеки ресурс")}`:m.result.reward?.type==="army"?`${m.result.reward.amount} ${localLabel(m.result.reward.unit)}`:"—")}</p>}
               {m.result.greenCrystals>0&&<p>💚 {t("Green crystals earned:","Спечелени зелени кристали:")} {Number(m.result.greenCrystals).toLocaleString(locale)}</p>}
               {m.result.redCrystals>0&&<p>🔴 {t("Red crystals earned:","Спечелени червени кристали:")} {Number(m.result.redCrystals).toLocaleString(locale)}</p>}
-              {m.result.wounded&&Object.keys(m.result.wounded).length>0&&<p>{t("Sent to hospital (30%)","Изпратени в болницата (30%)")}: {Object.entries(m.result.wounded).map(([unit,count])=>`${localLabel(unit)}: ${Number(count).toLocaleString(locale)}`).join(", ")}</p>}
-              <TroopRoster title={t("Attacking army","Нападаща армия")} initial={m.units??null} survivors={m.result.survivors??null}
-                losses={Object.fromEntries(Object.entries(m.units||{}).map(([unit,count])=>[unit,Math.max(0,Number(count)-Number(m.result.survivors?.[unit]||0))]))} />
+              <TroopRoster title={t("Attacking army","Нападаща армия")} initial={m.units??null} survivors={m.result.survivors??null} />
               {m.result.alienDefense?<details>
                 <summary>{t("Full report","Пълен доклад")}</summary>
                 <AlienDefenseDetails defense={m.result.alienDefense} />
@@ -1758,7 +1768,7 @@ function Map() {
               : (m.result.recalled?t("Attack recalled before arrival","Атаката е върната преди пристигане"):m.result.shielded?t("Target protected","Целта е под протекция"):m.result.victory?t("Victory","Победа"):t("Defeat","Загуба"))
             : t("Travelling","На път");
           return <details key={"player-"+m.id} style={{marginBottom:10,borderBottom:"1px solid #536c80",paddingBottom:8}}>
-            <summary>{m.incoming?t("Incoming attack from","Вражеска атака от")+" "+m.attacker_name:t("Attack on","Атака срещу")+" "+m.defender_name} · {m.target?.x}:{m.target?.y} · {outcome}{!m.returned_at&&` · ${m.result?t("Returning","Връщане"):t("Arrival","Пристигане")} · ${formatDuration((m.result?m.returns_at:m.arrives_at)-clock)}`}</summary>
+            <summary>{m.incoming?t("Incoming attack from","Вражеска атака от")+" "+m.attacker_name:t("Attack on","Атака срещу")+" "+m.defender_name} · <ReportLocation coordinates={m.target}/> · {outcome}{!m.returned_at&&` · ${m.result?t("Returning","Връщане"):t("Arrival","Пристигане")} · ${formatDuration((m.result?m.returns_at:m.arrives_at)-clock)}`}</summary>
             {m.result&&campaignTab==="reports"
               ? <TroopRoster title={t("Attacking army","Нападаща армия")} initial={m.units??null} survivors={m.result.survivors??null} />
               : <p>{t("Sent troops:","Изпратени войници:")} {Object.entries(m.units||{}).map(([unit,count])=>`${count.toLocaleString(locale)} ${localLabel(unit)}`).join(", ")}</p>}

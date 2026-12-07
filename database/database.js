@@ -1532,17 +1532,18 @@ class DatabaseManager {
       const now=Date.now();
       const latest=db.prepare("SELECT sent_at FROM player_messages WHERE sender_id=? ORDER BY id DESC LIMIT 1").get(userId);
       if(latest&&now-latest.sent_at<1000)return {error:"Wait a moment before sending another message."};
+      const {combatTypes,snapshot}=require("./reportSharing");
+      const visual=snapshot(db,this,userId,type,id,language,true);
+      const compact=visual&&combatTypes.has(type)?preview.text.split("\n").slice(0,4).join("\n"):preview.text;
+      const attachment=visual?{type:"visual:"+type,id}:null;
       if(scope==="alliance"){
         if(preview.alliance?.id!==destinationId)return {error:"Your alliance has changed. Preview the report again."};
-        const {combatTypes,snapshot}=require("./reportSharing");
-        const battle=combatTypes.has(type)?snapshot(db,this,userId,type,id,language,true):null;
-        const compact=battle?preview.text.split("\n").slice(0,4).join("\n"):preview.text;
-        this.storeAllianceMessage(userId,destinationId,compact,now,"alliance",battle?{type:"visual:"+type,id}:null);
+        this.storeAllianceMessage(userId,destinationId,compact,now,"alliance",attachment);
       }else{
         const recipient=this.findPublicPlayer(String(recipientName||"").trim());
         if(!recipient||recipient.id===userId||recipient.id!==destinationId)return {error:"Select an existing player."};
-        db.prepare("INSERT INTO player_messages(sender_id,recipient_id,body,sent_at,message_type) VALUES (?,?,?,?,'private')")
-          .run(userId,recipient.id,preview.text,now);
+        db.prepare("INSERT INTO player_messages(sender_id,recipient_id,body,sent_at,message_type,battle_report_type,battle_report_id) VALUES (?,?,?,?,'private',?,?)")
+          .run(userId,recipient.id,compact,now,attachment?.type??null,attachment?.id??null);
         db.prepare("INSERT INTO player_notifications(recipient_id,kind,alliance_name,created_at) VALUES (?,'player_message','',?)")
           .run(recipient.id,now);
       }
@@ -1623,12 +1624,19 @@ class DatabaseManager {
     }
     const table=attachment?.type==="player"?"player_missions":attachment?.type==="alien"?"alien_missions":null;
     if(!table)return null;
-    const row=db.prepare(`SELECT result FROM ${table} WHERE id=? AND resolved_at IS NOT NULL`).get(attachment.id);
+    const row=db.prepare(`SELECT result,army FROM ${table} WHERE id=? AND resolved_at IS NOT NULL`).get(attachment.id);
     if(!row?.result)return null;
     const result=JSON.parse(row.result);
     return {
       combatProfileVersion:result.combatProfileVersion,knights:result.knights??null,traceVersion:result.traceVersion,report:result.traceVersion?result.report:[],
-      participants:result.participants,combatXp:result.combatXp,xpEarned:result.xpEarned,
+      participants:Object.fromEntries(["attacker","defender"].map((side,index)=>{
+        const participant=result.participants?.[side];
+        const march=JSON.parse(row.army||"{}");
+        const position=index===0?march.origin:march.target;
+        return [side,{...participant,name:participant?.name??position?.username,coordinates:position??participant?.coordinates}];
+      })),
+      units:JSON.parse(row.army||"{}").units,
+      combatXp:result.combatXp,xpEarned:result.xpEarned,
       victory:result.victory,loot:result.loot,alienDefense:result.alienDefense,defendingArmies:result.defendingArmies,
       ...(result.alienDefense?{survivors:result.survivors,defenderSurvivors:result.defenderSurvivors}:{})
     };
@@ -3626,10 +3634,13 @@ Rewards are distributed per participating player, not once per alliance. / На�
   }
 
   getMothershipReports(userId,limit=50) {
-    return db.prepare(`SELECT id, resolved_at, damage, xp, knight_level, army, formation, knight_snapshot
-      FROM mothership_attacks WHERE user_id=? AND resolved_at IS NOT NULL
-      ORDER BY resolved_at DESC,id DESC LIMIT ?`).all(userId,limit).map(({knight_snapshot,...report})=>({
-        ...report,army:JSON.parse(report.army),formation:JSON.parse(report.formation),
+    return db.prepare(`SELECT a.id,a.resolved_at,a.damage,a.xp,a.knight_level,a.army,a.formation,a.knight_snapshot,
+      a.origin_x,a.origin_y,a.target_x,a.target_y,p.username AS attacker_name
+      FROM mothership_attacks a LEFT JOIN player_history_names p ON p.id=a.user_id
+      WHERE a.user_id=? AND a.resolved_at IS NOT NULL
+      ORDER BY a.resolved_at DESC,a.id DESC LIMIT ?`).all(userId,limit).map(({knight_snapshot,origin_x,origin_y,target_x,target_y,...report})=>({
+        ...report,origin:{x:origin_x,y:origin_y},target:target_x==null||target_y==null?legacyShipSite:{x:target_x,y:target_y},
+        army:JSON.parse(report.army),formation:JSON.parse(report.formation),
         knights:knight_snapshot?{attacker:JSON.parse(knight_snapshot)}:null
       }));
   }

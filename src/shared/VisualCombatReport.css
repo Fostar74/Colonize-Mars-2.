@@ -46,3 +46,5 @@
 .combat-full .battle-knights > section { min-width:0; overflow-wrap:anywhere; }
 
 .earth-chapter:has(.earth-incoming-attacks) .combat-inbox-incoming { display:none; }
+.ship-report-summary { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .8rem; padding:.65rem; }
+.ship-report-formation,.visual-combat-report > .troop-roster,.combat-main > .troop-roster { margin:.45rem .65rem; }
