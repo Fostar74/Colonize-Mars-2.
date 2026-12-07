@@ -35,8 +35,27 @@ test("Orange Empire earns normal rewards and races under the same station costs 
     now+=weekMs;
     game.tickFortress(now);
     game.tickFortress(now);
-    assert.deepEqual(sql.prepare("SELECT green FROM orange_empire_crystal_wallets ORDER BY commander_id").pluck().all(),[150,120,...Array(8).fill(50)]);
+    assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM orange_empire_crystal_wallets").get().n,0);
+    const status=game.fortressStatus(human,now);
+    assert.equal(status.previousWeek,week);
+    assert.equal(status.previousLeaderboard.find(row=>row.isYou).rank,2);
+    assert.equal(status.leaderboard.some(row=>row.isYou),false);
+    const receipts=()=>sql.prepare("SELECT body FROM player_messages WHERE recipient_id=? AND message_type='system' ORDER BY id").pluck().all(human);
+    assert.equal(receipts().length,1);
+    assert.match(receipts()[0],/#2.*130 green crystals/);
     assert.equal(sql.prepare("SELECT balance FROM player_green_crystals WHERE user_id=?").get(human).balance,130);
+
+    const legacyWeek=Date.UTC(2026,10,30);
+    sql.prepare("INSERT INTO fortress_settled_weeks VALUES (?)").run(legacyWeek);
+    sql.prepare("INSERT INTO fortress_rewards VALUES (?,?,1,150)").run(legacyWeek,"player-"+human);
+    sql.prepare("UPDATE player_green_crystals SET balance=0,total_earned=280 WHERE user_id=?").run(human);
+    const fortress=require("../database/hiddenFortress");
+    fortress.migrate(sql);
+    fortress.migrate(sql);
+    assert.equal(receipts().length,2);
+    assert.match(receipts()[1],/#1.*150 green crystals/);
+    assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM player_notifications WHERE recipient_id=? AND kind='game_message'").get(human).n,2);
+    assert.deepEqual(sql.prepare("SELECT balance,total_earned FROM player_green_crystals WHERE user_id=?").get(human),{balance:0,total_earned:280});
 
     const save=sql.prepare("UPDATE orange_empire_commanders SET state=? WHERE id=?");
     for(const row of sql.prepare("SELECT id,state FROM orange_empire_commanders").all()){
@@ -61,7 +80,7 @@ test("Orange Empire earns normal rewards and races under the same station costs 
     assert.equal(get(4).alienHighestDefeated,0);
     assert.equal(get(4).army["Explorer Trooper"],0);
     const current=()=>race.progress(sql);
-    assert.equal(current().green,671);
+    assert.equal(current().green,1);
     assert.equal(current().red,1);
     game.advanceOrangeEmpireRace(now+1000);
     assert.equal(battles.length,4);

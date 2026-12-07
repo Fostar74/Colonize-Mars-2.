@@ -1,9 +1,8 @@
 const { createHash, randomInt, randomUUID } = require("node:crypto");
 const tactics = require("../shared/fortressTactics");
-const orangeRace=require("./orangeEmpireRace");
 const {migrateCredits,dailyCredits}=require("./fortressAttemptCredits");
 const { unitCombatStats, legacyCombatProfileVersion } = require("../src/shared/unitProfiles");
-const { temporaryArmy, draftGroupFor, obstacles, requiredLevel, maxAttempts, rewardForRank, periodAt, dayMs } = require("../src/shared/hiddenFortress");
+const { temporaryArmy, draftGroupFor, obstacles, requiredLevel, maxAttempts, rewardForRank, periodAt, dayMs, weekMs } = require("../src/shared/hiddenFortress");
 
 const ranking = `WITH progression AS (
   SELECT entrant,player_id,commander_id,obstacle,victory,strength,fought_at
@@ -55,7 +54,17 @@ function migrate(db) {
       amount INTEGER NOT NULL,
       PRIMARY KEY(week,entrant)
     );
+    CREATE TABLE IF NOT EXISTS fortress_reward_reports (
+      week INTEGER NOT NULL,
+      entrant TEXT NOT NULL,
+      PRIMARY KEY(week,entrant)
+    );
   `);
+  db.transaction(()=>{
+    // Legacy settlement wrote the wallet and award atomically. Recover the receipt only.
+    const awards=db.prepare("SELECT r.*,u.id AS userId FROM fortress_rewards r JOIN fortress_settled_weeks s USING (week) JOIN users u ON r.entrant='player-'||u.id WHERE r.week=? AND r.amount>0").all(Date.UTC(2026,10,30));
+    for(const award of awards) recordRewardReport(db,award,Date.now());
+  }).immediate();
 }
 
 const human = userId => ({ key: "player-" + userId, userId, commanderId: null });
@@ -82,6 +91,19 @@ function strengthFraction(army, upgrades, deployed, profileVersion) {
   return initial ? Math.round(remaining * 1000000 / initial) : 0;
 }
 
+function recordRewardReport(db,{week,entrant,userId,rank,amount},now) {
+  if(!db.prepare("INSERT OR IGNORE INTO fortress_reward_reports(week,entrant) VALUES (?,?)").run(week,entrant).changes)return;
+  const start=new Date(week).toISOString().slice(0,10);
+  const end=new Date(week+weekMs).toISOString().slice(0,10);
+  const body=["Hidden Fortress · Weekly reward / Скрита крепост · Седмична награда",
+    start+" — "+end+" (UTC)",
+    "Rank / Място #"+rank+" · "+amount+" green crystals / зелени кристала"].join("\n");
+  db.prepare("INSERT INTO player_messages(sender_id,recipient_id,body,sent_at,message_type) VALUES (?,?,?,?,'system')")
+    .run(userId,userId,body,now);
+  db.prepare("INSERT INTO player_notifications(recipient_id,kind,alliance_name,created_at) VALUES (?,'game_message','',?)")
+    .run(userId,now);
+}
+
 function settle(db, currentWeek, now) {
   const expired = db.prepare(`SELECT active.* FROM fortress_active active
     JOIN fortress_attempts attempt ON attempt.id=active.attempt_id WHERE attempt.week<?`).all(currentWeek);
@@ -90,21 +112,21 @@ function settle(db, currentWeek, now) {
     battle.state.outcome="expired";
     finish(db,row.attempt_id,battle,now);
   }
-  const weeks = db.prepare(`SELECT DISTINCT week FROM fortress_attempts
+  const weeks = db.prepare(`SELECT week FROM (SELECT week FROM fortress_attempts UNION SELECT week FROM fortress_progress_credits WHERE victories>0)
     WHERE week<? AND week NOT IN (SELECT week FROM fortress_settled_weeks) ORDER BY week`).all(currentWeek);
-  const orangeFirstWeek=db.prepare("SELECT first_week FROM orange_empire_race_activation WHERE id=1").get()?.first_week;
   for (const { week } of weeks) {
     const rows = db.prepare(ranking).all({week});
     rows.forEach((row,index) => {
       const rank = index + 1;
-      const npcEligible=row.commander_id!=null&&orangeFirstWeek!=null&&week>=orangeFirstWeek;
-      const amount=row.player_id!=null||npcEligible?rewardForRank(rank):0;
+      const amount=row.player_id!=null?rewardForRank(rank):0;
       db.prepare("INSERT INTO fortress_rewards(week,entrant,rank,amount) VALUES (?,?,?,?)")
         .run(week,row.entrant,rank,amount);
-      if(npcEligible)orangeRace.earn(db,row.commander_id,{green:amount,red:0});
-      if (amount&&row.player_id!=null) db.prepare(`INSERT INTO player_green_crystals(user_id,balance,total_earned) VALUES (?,?,?)
+      if(amount){
+        db.prepare(`INSERT INTO player_green_crystals(user_id,balance,total_earned) VALUES (?,?,?)
         ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance,total_earned=total_earned+excluded.total_earned`)
-        .run(row.player_id,amount,amount);
+          .run(row.player_id,amount,amount);
+        recordRewardReport(db,{week,entrant:row.entrant,userId:row.player_id,rank,amount},now);
+      }
     });
     db.prepare("INSERT INTO fortress_settled_weeks(week) VALUES (?)").run(week);
   }
@@ -277,9 +299,15 @@ function status(db, game, userId, now) {
     ? db.transaction(()=>offersFor(db,entrant,current.day,used(db,entrant.key,current.day)+1)).immediate()
       .map(({id,commanderId})=>({id,commanderId})) : [];
   const progressCredit=db.prepare("SELECT victories FROM fortress_progress_credits WHERE user_id=? AND week=? AND victories>0").get(userId,current.week);
-  const priorReward = db.prepare("SELECT rank,amount FROM fortress_rewards WHERE entrant=? ORDER BY week DESC LIMIT 1").get(entrant.key);
+  const priorReward = db.prepare("SELECT week,rank,amount FROM fortress_rewards WHERE entrant=? ORDER BY week DESC LIMIT 1").get(entrant.key);
+  const previousWeek=current.week-weekMs;
+  const previousLeaderboard=weekIsSettled(db,previousWeek)?db.prepare(
+    "SELECT award.rank,award.entrant,result.username AS name,result.cleared,result.commander_id AS commanderId "+
+    "FROM fortress_rewards award LEFT JOIN ("+ranking+") result ON result.entrant=award.entrant "+
+    "WHERE award.week=@week ORDER BY award.rank").all({week:previousWeek})
+    .map(row=>({...row,isYou:row.entrant===entrant.key})):null;
   return {
-    ...current, activeBattle:active, cleared, totalObstacles: obstacles.length,
+    ...current, previousWeek, previousLeaderboard, activeBattle:active, cleared, totalObstacles: obstacles.length,
     nextObstacle: next ? {number:next.number,boss:next.boss} : null, troopTypes, offers, priorReward, progressCredit,
     recentReports: db.prepare(`SELECT id,obstacle,victory,fought_at AS at FROM fortress_attempts
       WHERE entrant=? AND report<>'{}' ORDER BY id DESC LIMIT 35`).all(entrant.key),
