@@ -1,3 +1,4 @@
+const {getMothershipSite}=require("./mapObjects");
 const {legacyShipSite}=require("../src/shared/mothershipSite");
 const labels=require("../src/labelsBg");
 const {hideLegacyNames}=require("./playerPrivacy");
@@ -42,8 +43,8 @@ function snapshot(db,game,userId,type,id,language,structured=false){
       if(row){result=row.result;army=result.attackingArmy;row.defender=result.base?.name;}
       break;
     case "mothership":
-      row=query("SELECT id,resolved_at,damage,xp,army,formation,knight_snapshot,combat_profile_version,origin_x,origin_y,target_x,target_y FROM mothership_attacks WHERE id=? AND user_id=? AND resolved_at IS NOT NULL",userId);
-      if(row){army=parse(row.army);formation=parse(row.formation);opponent=row.target_x==null?legacyShipSite:{x:row.target_x,y:row.target_y};result={combatProfileVersion:row.combat_profile_version,damage:row.damage,xpEarned:row.xp,knights:{attacker:parse(row.knight_snapshot)}};}
+      row=query("SELECT a.*,p.username AS attacker FROM mothership_attacks a LEFT JOIN player_history_names p ON p.id=a.user_id WHERE a.id=? AND a.user_id=? AND a.resolved_at IS NOT NULL",userId);
+      if(row){army=parse(row.army);formation=parse(row.formation);opponent=row.target_x==null||row.target_y==null?legacyShipSite:{x:row.target_x,y:row.target_y};result={combatProfileVersion:row.combat_profile_version,damage:row.damage,xpEarned:row.xp,knights:{attacker:parse(row.knight_snapshot)}};}
       break;
     case "scout":
       row=query("SELECT id,quantity,arrives_at,target,report FROM player_scout_missions WHERE id=? AND user_id=? AND report IS NOT NULL",userId);
@@ -64,6 +65,10 @@ function snapshot(db,game,userId,type,id,language,structured=false){
   }
   if(!row)return null;
   const timestamp=row.resolved_at??row.resolvedAt??row.arrives_at??row.returned_at??row.sent_at;
+  if(structured&&!combatTypes.has(type)){
+    const location=type==="scout"?opponent:type==="gathering"?row:null;
+    return location?.x!=null&&location?.y!=null?{kind:"location",coordinates:{x:location.x,y:location.y}}:null;
+  }
   if(structured&&combatTypes.has(type)){
     const coordinates=(x,y)=>({x,y});
     const defender=result.base?.name??row.defender;
@@ -73,7 +78,8 @@ function snapshot(db,game,userId,type,id,language,structured=false){
       delete safeResult.defenderWounded;
     }
     const battle={
-      at:timestamp,units:army,result:safeResult,defenseVictory:type==="invasion",
+      kind:type,at:timestamp,units:army,formation,result:safeResult,defenseVictory:type==="invasion",
+      ...(type==="mothership"?{shipCoordinates:getMothershipSite(db)}:{}),
       attacker:{name:row.attacker,kind:type==="invasion"?"alien":type==="orange"?"orange":undefined,
         commanderId:row.commander_id,coordinates:row.origin??coordinates(row.origin_x,row.origin_y)},
       defender:{name:defender,kind:type==="alien"?"alien":undefined,coordinates:opponent??coordinates(row.x??result.base?.x,row.y??result.base?.y)},
@@ -125,7 +131,7 @@ function snapshot(db,game,userId,type,id,language,structured=false){
     list(t("Defender losses","Загуби на защитника"),result.defenderLosses||losses(type==="player"&&row.defender_id!==userId?null:result.defenderInitial,result.defenderSurvivors));
   }
   list(t("Resources","Ресурси"),result.resources||result.loot);
-  value(t("Damage","Щети"),result.damage);
+  value(type==="mothership"?t("Shield damage","Щети по щита"):t("Damage","Щети"),result.damage);
   value("XP",result.xpEarned);
   value(t("Alliance points","Алиансни точки"),result.alliancePoints);
   value(t("Eliminated aliens","Елиминирани извънземни"),result.alienCasualties);

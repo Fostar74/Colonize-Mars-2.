@@ -3,6 +3,7 @@ import {fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {MemoryRouter} from "react-router-dom";
 import {LanguageProvider} from "../language";
 import ReportsPanel from "./ReportsPanel";
+import SharedBattleReport from "../shared/SharedBattleReport";
 import {gatheringReportNoticeText,isGatheringReportNotice} from "../shared/gatheringReports";
 
 test("economic alerts identify both return types and localize the credited resource",()=>{
@@ -84,7 +85,8 @@ test.each([
       "Вашите работници се завърнаха във вашата база и донесоха ":"Your workers returned to your base and brought ")+amount+(language==="bg"?" желязо.":" iron."));
     expect(card.querySelector("img")).toBeTruthy();
     expect(card.querySelector("time").textContent).toBe("1970-01-01 00:00:00 UTC");
-    expect(card.textContent).not.toMatch(/#42|12:34|Mech Walker|cargo_full/);
+    expect(card.textContent).not.toMatch(/#42|Mech Walker|cargo_full/);
+    expect(within(card).getByRole("link",{name:"12:34"}).getAttribute("href")).toBe("#/map?reportX=12&reportY=34");
     expect(screen.queryByRole("navigation",{name:pages})).toBeNull();
     fireEvent.click(screen.getByRole("button",{name:/Espionage|Шпионажи/}));
     expect(headings()).toHaveLength(5);
@@ -93,4 +95,42 @@ test.each([
   }finally{
     global.fetch=fetchBefore;
   }
+});
+
+test("Command Ship inbox, formation and shared view show recorded damage without PvP placeholders",async()=>{
+  localStorage.setItem("colonize-mars-language","en");
+  const original=global.fetch;
+  const at=Date.UTC(2026,11,7,2,46,43);
+  const formation=[{unit:"Explorer Trooper",count:83,row:1,column:2}];
+  const units={"Explorer Trooper":83};
+  const target={x:47,y:45};
+  const battle={kind:"mothership",at,units,formation,attacker:{name:"MazeRunner"},defender:{coordinates:{x:50,y:50}},
+    shipCoordinates:target,result:{damage:7049069,xpEarned:7049}};
+  global.fetch=jest.fn(async url=>({ok:true,json:async()=>url.includes("/reports/shared/")?{battle}:{
+    mothershipEvent:{coordinates:target},
+    mothershipReports:[{id:83,attacker_name:"MazeRunner",resolved_at:at,damage:7049069,xp:7049,target:{x:50,y:50},army:units,formation}],
+  }}));
+  const verify=async()=>{
+    expect(await screen.findByText(/Shield damage · 7,049,069/)).toBeTruthy();
+    expect(screen.getByText("7,049 XP")).toBeTruthy();
+    expect(screen.getByText("2026-12-07 02:46:43 UTC")).toBeTruthy();
+    expect(screen.getByRole("link",{name:"47:45"}).getAttribute("href")).toBe("#/map?reportX=47&reportY=45&reportShip=1");
+    const tile=screen.getByRole("listitem",{name:"Explorer Trooper · Initial 83 · Losses —"});
+    expect(tile.querySelector("img").getAttribute("src")).toMatch(/explorer-trooper/);
+    expect(tile.textContent).toBe("83—");
+    expect(screen.queryByText(/Outcome unavailable|Defense Grid|Loot|Desertion|Protocol effects|Round replay/)).toBeNull();
+  };
+  try{
+    const {unmount}=render(<MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><LanguageProvider><ReportsPanel/></LanguageProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button",{name:"Command ship"}));
+    await verify();
+    fireEvent.click(screen.getByText("Full report · Formation"));
+    expect(screen.getByLabelText("Formation")).toBeTruthy();
+    unmount();
+    const {container}=render(<LanguageProvider><SharedBattleReport api="" messageId={90}/></LanguageProvider>);
+    const details=container.querySelector("details");
+    details.open=true;
+    fireEvent(details,new Event("toggle"));
+    await verify();
+  }finally{global.fetch=original;}
 });

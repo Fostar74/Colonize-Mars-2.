@@ -18,7 +18,7 @@ test.each([
     <BattleKnights knights={{attacker:{kind:"cyber",level:1,equipped:{}}}} />
   </LanguageProvider>);
   expect(Array.from(container.querySelectorAll(".battle-replay-grid")).map(grid=>grid.children.length)).toEqual([28,28]);
-  expect(container.querySelector(".battle-replay-loss").textContent).toBe(" (−3)");
+  expect(container.querySelector(".battle-replay-loss").textContent).toBe(" 3");
   expect(screen.getByText(missing)).toBeTruthy();
   expect(screen.getAllByText(empty)).toHaveLength(6);
   fireEvent.click(screen.getByRole("button",{name:analysis}));
@@ -50,13 +50,13 @@ test.each([
       <BattleKnights knights={{defender:{kind:"alien-inferno",level:20,equipped:equipment}}} alienUnitNames={defense.unitNames} />
     </LanguageProvider>);
     const boards=container.querySelectorAll(".battle-replay-grid");
-    expect(boards[0].textContent).toContain(human);
-    expect(boards[1].textContent).toContain(alien);
+    expect(boards[0].querySelector("[title]").getAttribute("title")).toBe(human);
+    expect(boards[1].querySelector("[title]").getAttribute("title")).toBe(alien);
     expect(screen.getByText(upgrades)).toBeTruthy();
     expect(screen.getByText(new RegExp(protocol))).toBeTruthy();
     expect(screen.getByText(new RegExp(knight))).toBeTruthy();
     expect(container.querySelector(".battle-knight-slot.rarity-epic").textContent).toContain("★★★★");
-    fireEvent.click(container.querySelector(".battle-replay button"));
+    fireEvent.click(screen.getByRole("button",{name:/Show round analysis|Покажи анализа на рунда/}));
     expect(container.querySelector(".battle-replay ol").textContent).toContain(alien);
   }
 );

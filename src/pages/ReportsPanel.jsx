@@ -15,14 +15,12 @@ import BattleReplay from "../shared/BattleReplay";
 import DesertionReport from "../shared/DesertionReport";
 import React, { useEffect, useRef, useState } from "react";
 import { useLanguage } from "../language";
-import { useNavigate } from "react-router-dom";
+import ReportLocation from "../shared/ReportLocation";
 import BattleKnights from "../shared/BattleKnights";
 import {importLocalReportReads,saveReportReads} from "../shared/reportReads";
 
 const api=(process.env.REACT_APP_API_URL||(window.location.hostname==="localhost"?"http://localhost:3001":window.location.origin)).replace(/\/$/,"");
 const auth=()=>({Authorization:"Bearer "+sessionStorage.getItem("authToken")});
-const countUnits=units=>Object.values(units||{}).reduce((total,count)=>total+(Number(count)||0),0);
-const diff=(initial,remaining)=>Object.fromEntries(Object.entries(initial||{}).map(([unit,count])=>[unit,Math.max(0,(Number(count)||0)-(Number(remaining?.[unit])||0))]).filter(([,count])=>count>0));
 
 
 function FullBattleReport({result}) {
@@ -37,9 +35,7 @@ function FullBattleReport({result}) {
 
 export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
   const {locale,t,language,label:localLabel}=useLanguage();
-  const list=units=>Object.entries(units||{}).filter(([,count])=>Number(count)>0).map(([unit,count])=>localLabel(unit)+": "+Number(count).toLocaleString(locale)).join(", ")||"0";
-  const navigate=useNavigate();
-  const coordinateLink=(x,y)=>Number.isInteger(Number(x))&&Number.isInteger(Number(y))&&Number(x)>=1&&Number(x)<=100&&Number(y)>=1&&Number(y)<=100?<button type="button" title={t("Show on map","Покажи на картата")} onClick={()=>{sessionStorage.setItem("mapReportTarget",JSON.stringify({x:Number(x),y:Number(y)}));onClose?.();navigate("/map");}} style={{border:0,background:"transparent",color:"#78d7ff",textDecoration:"underline",cursor:"pointer",font:"inherit",padding:0}}>{x}:{y}</button>:<span>{x??"?"}:{y??"?"}</span>;
+  const coordinateLink=(x,y)=><ReportLocation coordinates={{x,y}} onNavigate={onClose}/>;
   const userId=sessionStorage.getItem("userId");
   const [data,setData]=useState(null);
   const [activeTab,setActiveTab]=useState(initialTab==="trade"?"economy":initialTab);
@@ -63,7 +59,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
       window.dispatchEvent(new Event("game-progress-updated"));
     }).catch(error=>setError(error.message));
   },[category,hasUnread,onRead,userId]);
-  
+
   const [clock,setClock]=useState(Date.now);
   useEffect(()=>{
     const timer=window.setInterval(()=>setClock(Date.now()),1000);
@@ -97,24 +93,18 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
   const scoutReports=(data?.playerScoutMissions||[]).filter(m=>m.report);
   const gathering=(data?.gatheringReports||[]);
   const tradeReports=data?.tradeReports||[];
-  const army=(title,units)=> <div><strong>{title}:</strong> {units===null?t("Not recorded","Не е записано"):list(units)}</div>;
   const lootSummary=result=>["Gold","Iron","Water","Solar"].map(key=>
     t(key,{Gold:"Злато",Iron:"Желязо",Water:"Вода",Solar:"Слънчева енергия"}[key])+": "+Number(result.loot[key]||0).toLocaleString(locale)
   ).join(" · ")+" · "+t("Total","Общо")+": "+Number(result.totalLoot||0).toLocaleString(locale)
     +" · "+t("Cargo capacity","Товароносимост")+": "+Number(result.cargoCapacity||0).toLocaleString(locale);
   const orangeEmpireReports=data?.orangeEmpireReports||[];
   const playerReport=m=>{
-    const ownInitial=m.incoming?(m.result.defenderInitial||{}):(m.units||{});
-    const ownRemaining=m.incoming?(m.result.defenderSurvivors||{}):(m.result.survivors||{});
-    const ownInitialRecorded=!m.incoming||Object.prototype.hasOwnProperty.call(m.result,"defenderInitial");
-    const didLose=m.incoming?!!m.result.victory:!m.result.victory;
-    const noWitness=!m.result.recalled&&!m.result.shielded&&didLose&&Number(m.result.rounds||0)<=1&&countUnits(ownRemaining)===0;
+    const ownInitial=m.incoming?m.result.defenderInitial:m.units;
+    const ownRemaining=m.incoming?m.result.defenderSurvivors:m.result.survivors;
     const title=m.incoming?t("Incoming attack from","Атака от")+" "+m.attacker_name:t("Attack on","Атака срещу")+" "+m.defender_name;
     const outcome=m.result.recalled?t("Attack recalled before arrival","Атаката е върната преди пристигане"):m.result.shielded?t("Blocked by protection","Спряна от протекция"):m.incoming?(m.result.victory?t("Base lost","Базата е превзета"):t("Defense held","Защитата устоя")):(m.result.victory?t("Victory","Победа"):t("Defeat","Поражение"));
-    // Even a decisive first-round defeat has a report, including surviving defenders.
-    if(false&&noWitness)return <article key={"player-"+m.id} style={card}><h3>{title} · {coordinateLink(m.target?.x,m.target?.y)}</h3><p>{t("The battle ended too quickly. No survivors remained to report what happened.","Битката се състоя твърде бързо и няма оцелели, които да докладват какво се е случило.")}</p></article>;
-    const enemyInitial=m.incoming?(m.units||{}):null;
-    const enemyRemaining=m.incoming?(m.result.survivors||{}):null;
+    const enemyInitial=m.incoming?m.units:null;
+    const enemyRemaining=m.incoming?m.result.survivors:null;
     return <article key={"player-"+m.id} style={card}>
       <h3>{title} · {coordinateLink(m.target?.x,m.target?.y)}</h3>
       {Number.isFinite(m.resolved_at)&&<time dateTime={new Date(m.resolved_at).toISOString()}>{new Date(m.resolved_at).toLocaleString(locale)}</time>}
@@ -123,14 +113,14 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
       {!m.incoming&&m.cyberKnightLevel&&<p>{t("Commander: Cyber Knight level","Командир: Cyber Knight ниво")} {m.cyberKnightLevel}</p>}
       {m.result.loot&&!m.result.recalled&&<p><strong>{m.incoming?t("Resources plundered","Отнети ресурси"):t("Loot","Плячка")}:</strong> {lootSummary(m.result)}</p>}
       <TroopRoster title={m.incoming?t("Your defending army","Твоята защитаваща армия"):t("Your attacking army","Твоята нападаща армия")}
-        initial={ownInitialRecorded?ownInitial:null} survivors={ownRemaining} losses={ownInitialRecorded?diff(ownInitial,ownRemaining):undefined} />
+        initial={ownInitial} survivors={ownRemaining} />
       {m.incoming&&Object.keys(enemyInitial||{}).length>0&&<details><summary>{t("Attacking force","Нападателна армия")}</summary>
-        <TroopRoster title={t("Attacking army","Нападаща армия")} initial={enemyInitial} survivors={enemyRemaining} losses={diff(enemyInitial,enemyRemaining)} />
+        <TroopRoster title={t("Attacking army","Нападаща армия")} initial={enemyInitial} survivors={enemyRemaining} />
       </details>}
       {m.result.recalled&&<p>{t("No battle took place; the attacking army returned unchanged.","Битка не е имало; нападателната армия се е върнала непокътната.")}</p>}
       {!m.incoming&&!m.result.recalled&&m.result.defenderSurvivors&&<TroopRoster title={t("Enemy surviving defenders","Оцелели защитници на противника")} survivors={m.result.defenderSurvivors} />}
       {m.result.error&&<p>{localLabel(m.result.error)}</p>}
-      <BattleArmySummary result={m.result} showSurvivors={false} />
+      <BattleArmySummary result={m.result} />
     <DesertionReport report={m.result.report} recorded={!!m.result.traceVersion} />
       <div className="battle-report-actions">
         {!m.result.recalled&&!m.result.shielded&&<FullBattleReport result={m.result} />}
@@ -173,27 +163,13 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     <p>⭐ <strong>{t("Experience earned (XP)","Получен опит (XP)")}:</strong> {m.result.xpEarned==null?t("Not recorded","Няма данни"):Number(m.result.xpEarned).toLocaleString(locale)}</p>
     {Number(m.result.greenCrystals)>0&&<p>🎁 💚 {t("Green crystals","Зелени кристали")}: {Number(m.result.greenCrystals).toLocaleString(locale)}</p>}
     {Number(m.result.redCrystals)>0&&<p>🎁 🔴 {t("Red crystals","Червени кристали")}: {Number(m.result.redCrystals).toLocaleString(locale)}</p>}
-    {m.result.wounded&&Object.keys(m.result.wounded).length>0&&<p>{t("Sent to hospital (30%)","Изпратени в болницата (30%)")}: {list(m.result.wounded)}</p>}
+
     {m.result.alienDefense&&<BattleArmySummary result={m.result} />}
     <DesertionReport report={m.result.report} recorded={!!m.result.traceVersion} unitNames={m.result.alienDefense?.unitNames} />
     <div className="battle-report-actions"><FullBattleReport result={m.result} />{shareControls("alien",m.id)}</div>
-    <TroopRoster title={t("Attacking army","Нападаща армия")} initial={m.units??null} survivors={m.result.survivors??null}
-      losses={diff(m.units,m.result.survivors)} />
+    <TroopRoster title={t("Attacking army","Нападаща армия")} initial={m.units??null} survivors={m.result.survivors??null} />
   </article>;
   };
-  const mothershipReport=report=><article key={"mothership-"+report.id} style={card}>
-    <h3>{t("Attack on the Alien Command Ship","Атака срещу командния кораб на извънземните")} · #{report.id}</h3>
-    <p><strong>{t("Damage dealt","Нанесени щети")}:</strong> {Number(report.damage).toLocaleString(locale)} · {Number(report.xp).toLocaleString(locale)} XP</p>
-    <p>{new Date(report.resolved_at).toLocaleString(locale)} · {t("Cyber Knight level","Ниво на Cyber Knight")} {report.knight_level}</p>
-    {army(t("Deployed army","Изпратена армия"),report.army)}
-    <details><summary>{t("Knight equipment","Екипировка на рицаря")}</summary><BattleKnights knights={report.knights} /></details>
-    <details><summary>{t("Formation","Формация")}</summary>
-      {[...new Set(report.formation.map(group=>group.row))].sort((a,b)=>a-b).map(row=><div key={row}>
-        {t("Row","Ред")} {row} · {report.formation.filter(group=>group.row===row).map(group=>localLabel(group.unit)+" × "+Number(group.count).toLocaleString(locale)).join(", ")}
-      </div>)}
-    </details>
-    {shareControls("mothership",report.id)}
-  </article>;
   const gatheringReport=report=>{
     const key=String(report.resource).toLowerCase();
     const resource={gold:t("gold","злато"),iron:t("iron","желязо"),water:t("water","вода"),solar:t("solar energy","слънчева енергия")}[key]||report.resource;
@@ -201,7 +177,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     const amount=Number(report.amount||0).toLocaleString(locale);
     return <article key={"gathering-"+report.id} style={card}>
       <p>{image&&<img src={image} alt="" width={22} height={22} style={{verticalAlign:"middle",objectFit:"contain",marginInlineEnd:6}}/>}{t("Your workers returned to your base and brought","Вашите работници се завърнаха във вашата база и донесоха")}{" "}<strong>{amount} {resource}</strong>.</p>
-      <ReportTime at={new Date(report.returnedAt).getTime()}/>
+      <ReportTime at={new Date(report.returnedAt).getTime()}/> {coordinateLink(report.x,report.y)}
       {shareControls("gathering",report.id)}
     </article>;
   };
@@ -210,11 +186,13 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     <p>{new Date(m.report.scoutedAt||m.arrives_at).toLocaleString(locale)}</p>
     <p><strong>{t("Player last active","Последна активност на играча")}:</strong> {m.report.lastSeenAt?new Date(m.report.lastSeenAt).toLocaleString(locale):t("Unknown","Неизвестна")}</p>
     {m.report.abandoned&&<p style={{color:"#c5c5c5",fontWeight:700}}>{t("Abandoned base — inactive for at least 7 days","Необитаема база — неактивна поне 7 дни")}</p>}
-    <p>{t("Sent scouts","Изпратени разузнавачи")}: {m.quantity.toLocaleString(locale)} · {t("Your losses","Твои загуби")}: {Number(m.report.attackerLost||0).toLocaleString(locale)} · {t("Enemy scout losses","Загуби на противниковите разузнавачи")}: {Number(m.report.defenderLost||0).toLocaleString(locale)} · {t("Survivors","Оцелели")}: {Number(m.report.survivors??m.quantity).toLocaleString(locale)}</p>
+    <TroopRoster title={t("Sent scouts","Изпратени разузнавачи")} initial={m.quantity==null?null:{"Rover Scout":m.quantity}}
+      losses={m.report.attackerLost==null?null:{"Rover Scout":m.report.attackerLost}}/>
+    {m.report.defenderLost>0&&<TroopRoster title={t("Defending scouts","Защитаващи разузнавачи")} losses={{"Rover Scout":m.report.defenderLost}}/>}
     {m.report.cancelled?<p>{localLabel(m.report.error)}</p>:m.report.success===false?<p><strong>{t("All your scouts died during espionage. No survivor returned to report.","При шпионажа всичките ви шпиони загинаха и не се завърна оцелял, за да докладва.")}</strong></p>:<>
       {m.report.resources&&<p><strong>{t("Unprotected resources","Незащитени ресурси")}:</strong> {Object.entries(m.report.resources).map(([name,n])=>localLabel(name)+": "+Number(n).toLocaleString(locale)).join(" · ")}</p>}
       {m.report.resources&&<p>{t("The first 10,000 units of each resource are protected and excluded from this report.","Първите 10 000 единици от всеки ресурс са защитени и не се показват в доклада.")}</p>}
-      {m.report.army&&<p><strong>{t("Defending army","Защитна армия")}:</strong> {list(m.report.army)}</p>}
+      {m.report.army&&<TroopRoster title={t("Defending army","Защитна армия")} initial={m.report.army}/>}
       {m.report.structures&&<div><strong>{t("Buildings and levels","Сгради и нива")}:</strong><ul>{Object.entries(m.report.structures).map(([name,level])=><li key={name}>{localLabel(name)}: {t("Level","Ниво")} {level}</li>)}</ul></div>}
     </>}
     {shareControls("scout",m.id)}
@@ -235,10 +213,12 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
       battle.defender={coordinates:{x:row.x,y:row.y}};
     }
     if(type==="mothership"){
-      battle.defender={name:t("Alien Command Ship","Команден кораб на извънземните"),kind:"alien"};
-      battle.result={xpEarned:row.xp,knights:row.knights};
+      battle.kind=type;
+      battle.shipCoordinates=data?.mothershipEvent?.coordinates;
+      battle.formation=row.formation;
+      battle.result={damage:row.damage,xpEarned:row.xp};
     }
-    return <VisualCombatReport key={type+":"+row.id} battle={battle} forward={shareControls(type,row.id,true)}>{details}</VisualCombatReport>;
+    return <VisualCombatReport key={type+":"+row.id} battle={battle} onNavigate={onClose} forward={shareControls(type,row.id,true)}>{details}</VisualCombatReport>;
   };
   const reportTime=r=>Number(r.resolved_at??r.returnedAt??r.sentAt??r.report?.scoutedAt??r.arrives_at)||0;
   const selectedReports=activeTab==="economy"?(economyTab==="trade"?tradeReports:gathering):activeTab==="espionage"?scoutReports:militaryTab==="player"?allPlayer:militaryTab==="orange"?orangeEmpireReports:alienReports.filter(x=>x.type===militaryTab).map(x=>x.report);
@@ -256,7 +236,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
         <button type="button" onClick={()=>selectTab("economy")} style={{...tabButton,background:activeTab==="economy"?"#24629b":"#293443"}}>{t("Economy","Икономика")}{badge(countFor("gathering","trade"))}</button>
         <button type="button" onClick={()=>selectTab("invasion")} style={{...tabButton,background:activeTab==="invasion"?"#24629b":"#293443"}}>{localLabel("Alien Invasion")}{badge(countFor("invasion"))}</button>
       </div>}
-      {activeTab==="invasion"&&<InvasionReports api={api} userId={userId} inline/>}
+      {activeTab==="invasion"&&<InvasionReports api={api} userId={userId} inline onNavigate={onClose}/>}
       {data&&activeTab==="economy"&&<div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:12}}>
         {[["gathering",t("Mine returns","Връщане от мини")],["trade",t("Trade","Търговия")]].map(([key,label])=>
           <button key={key} type="button" style={{...tabButton,background:economyTab===key?"#24629b":"#293443"}}
@@ -269,7 +249,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
       {data&&activeTab!=="invasion"&&visibleReports.length===0&&<p>{t("No reports yet.","Все още няма доклади.")}</p>}
       {data&&activeTab==="military"&&militaryTab==="player"&&visibleReports.map(row=>visual("player",row,playerReport(row)))}
       {data&&activeTab==="military"&&militaryTab==="alien"&&visibleReports.map(row=>visual("alien",row,alienReport(row)))}
-      {data&&activeTab==="military"&&militaryTab==="mothership"&&visibleReports.map(row=>visual("mothership",row,mothershipReport(row)))}
+      {data&&activeTab==="military"&&militaryTab==="mothership"&&visibleReports.map(row=>visual("mothership",row))}
       {data&&activeTab==="military"&&militaryTab==="orange"&&visibleReports.map(report=>visual("orange",report,<article style={card}>
             <h3>{t("The Orange Empire","Orange Empire")} · {report.commander_id===10?t("Emperor","Император"):t("Commander","Командир")+" "+report.commander_id} · {coordinateLink(report.x,report.y)}</h3>
             <p>{new Date(report.arrives_at).toLocaleString(locale)} · {report.result.cancelled?t("Attack cancelled","Нападението е отменено"):report.result.victory?t("Orange Empire victory","Победа за Orange Empire"):t("Defense held","Защитата устоя")}</p>

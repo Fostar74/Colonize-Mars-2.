@@ -63,8 +63,29 @@ test("completed alien reports can be shared, and attachments use the recorded sn
     assert.match(game.sendReportSnapshot(outsider,"alien",mission.missionId,"private","Receiver","bg",recipient).error,/not found/);
     assert.match(game.sendReportSnapshot(owner,"alien",mission.missionId,"private","Receiver","bg",outsider).error,/existing player/);
     assert.ok(game.sendReportSnapshot(owner,"alien",mission.missionId,"private","Receiver","bg",recipient).success);
-    assert.equal(game.listMessages(recipient,"private").messages[0].body,preview.text);
-    assert.equal(game.listMessages(recipient,"private").messages[0].hasBattleReport,0);
+    const privateReport=game.listMessages(recipient,"private").messages[0];
+    assert.equal(privateReport.body,preview.text.split("\n").slice(0,4).join("\n"));
+    assert.equal(privateReport.hasBattleReport,1);
+    assert.deepEqual(game.getSharedBattleReport(recipient,privateReport.id).battle.result.report,stored.report);
+    assert.equal(game.getSharedBattleReport(outsider,privateReport.id),null);
+
+    sql.prepare("UPDATE player_messages SET sent_at=0 WHERE sender_id=?").run(owner);
+    const shipEvent=game.getMothershipEvent(owner);
+    const shipAttack=sql.prepare("INSERT INTO mothership_attacks(event_id,user_id,army,formation,origin_x,origin_y,launched_at,arrives_at,resolved_at,damage,xp) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+      .run(shipEvent.id,owner,'{"Explorer Trooper":83}','[{"unit":"Explorer Trooper","count":83,"row":1}]',1,2,3,4,5,7049069,7049);
+    const shipId=Number(shipAttack.lastInsertRowid);
+    const shipReport=game.getMothershipReports(owner).find(report=>report.id===shipId);
+    assert.deepEqual([shipReport.attacker_name,shipReport.damage,shipReport.xp,shipReport.target],["Owner",7049069,7049,{x:50,y:50}]);
+    assert.ok(game.sendReportSnapshot(owner,"mothership",shipId,"private","Receiver","en",recipient).success);
+    const sharedShip=game.getSharedBattleReport(recipient,game.listMessages(recipient,"private").messages[0].id).battle;
+    assert.equal(sharedShip.kind,"mothership");
+    assert.equal(sharedShip.attacker.name,"Owner");
+    assert.equal(sharedShip.result.damage,7049069);
+    assert.equal(sharedShip.result.xpEarned,7049);
+    assert.equal(sharedShip.result.losses,undefined);
+    assert.deepEqual(sharedShip.defender.coordinates,{x:50,y:50});
+    assert.deepEqual(sharedShip.shipCoordinates,shipEvent.coordinates);
+    assert.deepEqual(sharedShip.formation,shipReport.formation);
     const gathering=sql.prepare(`INSERT INTO resource_gathering_reports(user_id,mine_id,resource,amount,returned_at,reason)
       VALUES (?,1,'Gold',250,0,'depleted')`).run(owner);
     assert.match(game.previewReportShare(owner,"gathering",Number(gathering.lastInsertRowid),"en").text,/Gold × 250/);

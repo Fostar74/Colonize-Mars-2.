@@ -1,4 +1,5 @@
 import VisualCombatReport from "./VisualCombatReport";
+import ReportLocation from "./ReportLocation";
 import TroopRoster from "./TroopRoster";
 import ReportShare from "./ReportShare";
 import React,{useEffect,useState} from "react";
@@ -25,13 +26,11 @@ export function InvasionWaveReport({result}) {
       {round.events?.map((event,index)=><p key={index}>{battleEventText(event,label,t,undefined,locale)}</p>)}
     </details>)}
   </>;
-  const list=army=>Object.entries(army||{}).filter(([,count])=>count>0)
-    .map(([unit,count])=>label(unit)+" × "+number(count)).join(", ")||"0";
   return <>
-    <p>{t("Defended base","Защитавана база")} · {result.base.name} ({result.base.x}:{result.base.y})</p>
+    <p>{t("Defended base","Защитавана база")} · {result.base?.name} <ReportLocation coordinates={result.base}/></p>
     <p>{result.victory?t("Victory","Победа"):t("Defeat","Поражение")} · {t("Defeats","Поражения")}: {result.defeats}/2</p>
     {result.level!=null&&<p>{t("Attacking alien base level","Ниво на атакуващата извънземна база")} · {result.level}</p>}
-    {result.attackingArmy&&<TroopRoster title={t("Attacking army","Нападаща армия")} initial={result.attackingArmy} alien />}
+    {result.attackingArmy&&<TroopRoster title={t("Attacking army","Нападаща армия")} initial={result.attackingArmy} survivors={result.survivors} alien />}
     <p>{t("Attacking aliens","Нападащи извънземни")} · {number(result.enemyUnits)} · {t("Eliminated aliens","Елиминирани извънземни")} · {number(result.alienCasualties)}</p>
     <div style={{overflowX:"auto"}}><table>
       <thead><tr>{[[ "Player","Играч"],["Effective damage","Ефективни щети"],["Kill credit","Отчетени елиминации"],["Points","Точки"],["Casualties","Загуби"]]
@@ -50,11 +49,10 @@ export function InvasionWaveReport({result}) {
       {owner.armies.map((army,index)=><section key={index}>
         <h4>{army.contingentId==null?t("Home army","Домашна армия"):t("Reinforcements","Подкрепления")}</h4>
         <TroopRoster title={t("Defending troops","Защитаващи войски")} initial={army.initial??null} survivors={army.survivors??null} />
-        {army.effectiveDamage!=null&&<p>{t("Effective damage","Ефективни щети")} · {number(army.effectiveDamage)} · {t("Points","Точки")} {number(army.points)} · {list(army.creditedKills)}</p>}
-        {army.casualties&&<p>{t("Casualties","Загуби")} · {list(army.casualties)}</p>}
+        {army.effectiveDamage!=null&&<p>{t("Effective damage","Ефективни щети")} · {number(army.effectiveDamage)} · {t("Points","Точки")} {number(army.points)}</p>}
         <details><summary>{t("Formation","Формация")}</summary><CampaignFormation formation={army.formation}/></details>
-        <p>{t("Hospital casualties","Ранени, изпратени в болницата")} · {list(army.wounded)}</p>
-        <p>{t("Regenerated","Възстановени в боя")} · {list(army.regenerated)}</p>
+        <p>{t("Hospital casualties","Ранени, изпратени в болницата")} · {army.wounded==null?"—":number(total(army.wounded))}</p>
+        <p>{t("Regenerated","Възстановени в боя")} · {army.regenerated==null?"—":number(total(army.regenerated))}</p>
       </section>)}
       <p>{t("Protocol levels","Нива на протоколите")} · {Object.entries(owner.protocolTiers||{})
         .filter(([,tier])=>tier>0).map(([key,tier])=>(protocolLabels[key]?.[language==="bg"?1:0]||label(key))+" "+tier).join(" · ")||"0"}</p>
@@ -92,7 +90,7 @@ function DefenseGridSummary({result}) {
   </section>;
 }
 
-export default function InvasionReports({api,userId,inline=false,unreadOnly=false,isUnread,unreadControl}) {
+export default function InvasionReports({api,userId,inline=false,unreadOnly=false,isUnread,unreadControl,onNavigate}) {
   const {t,locale}=useLanguage();
   const [reports,setReports]=useState([]);
   const [next,setNext]=useState(null);
@@ -137,7 +135,7 @@ export default function InvasionReports({api,userId,inline=false,unreadOnly=fals
       ? <VisualCombatReport key={id} battle={{at:resolvedAt,units:result.attackingArmy,result,defenseVictory:true,
           attacker:{kind:"alien",name:t("Alien Invasion — Wave","Извънземно нашествие — вълна")+" "+(result.wave??level)},
           defender:{name:result.base?.name,coordinates:result.base}}}
-          forward={<ReportShare api={api} userId={userId} type="invasion" id={id} forward/>}>
+          onNavigate={onNavigate} forward={<ReportShare api={api} userId={userId} type="invasion" id={id} forward/>}>
           <InvasionWaveReport result={result}/>
         </VisualCombatReport>
       : <div key={id}>{unreadControl?.(id)}<details onToggle={event=>{
@@ -145,7 +143,7 @@ export default function InvasionReports({api,userId,inline=false,unreadOnly=fals
       setOpened(previous=>({...previous,[id]:open}));
     }}>
       <summary>{t("Alien Invasion — Wave","Извънземно нашествие — вълна")} {result.wave??level}
-        {result.base?.name&&" · "+result.base.name} · {new Date(resolvedAt).toLocaleString(locale)}</summary>
+        {result.base?.name&&" · "+result.base.name} · <ReportLocation coordinates={result.base} onNavigate={onNavigate}/> · {new Date(resolvedAt).toLocaleString(locale)}</summary>
       {opened[id]&&<><InvasionWaveReport result={result} /><ReportShare api={api} userId={userId} type="invasion" id={id}/></>}
     </details></div>)}
     {state==="loading"?<p>{t("Loading…","Зареждане…")}</p>:<>
