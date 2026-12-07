@@ -1,4 +1,5 @@
 const {terrainAt,resourceTerrain}=require("./earthGeography");
+const {shipSize,containsShipTile}=require("./mothershipSite");
 
 const {earthLandmarks,intersectsLandmark}=require("./earthLandmarks");
 
@@ -41,14 +42,21 @@ const visible = (point, width, height, margin = 0) =>
 // Adjacent tiles have separate ground slots. Only truly coincident objects share one.
 function arrangeMarkers(groups, scale, offset) {
   const tiles = new Map();
+  const markers = [];
   for (const [type, items] of groups) {
     for (const item of items) {
+      if(type==="mothership"){
+        const origin=project(item.x-1,item.y-1,scale,offset);
+        const side=shipSize*scale;
+        markers.push({type,item,x:origin.x+side/2,y:origin.y+side/2,width:side,
+          footprint:{...origin,width:side,height:side}});
+        continue;
+      }
       const key = item.x + ":" + item.y;
       if (!tiles.has(key)) tiles.set(key, []);
       tiles.get(key).push({ type, item });
     }
   }
-  const markers = [];
   for (const entries of tiles.values()) {
     const center = markerPoint(entries[0].item, scale, offset);
     const slot = scale * .94 / entries.length;
@@ -59,21 +67,28 @@ function arrangeMarkers(groups, scale, offset) {
       x: center.x + (index - (entries.length - 1) / 2) * slot,
       y: center.y,
       worldTop: offset.y,
-      width: spriteWidth * (entry.type === "alien" ? alienWidth[alienTier(entry.item.level)] : 1),
+      width: spriteWidth * (entry.type === "alien" ? alienWidth[alienTier(entry.item.level)] : entry.type === "station" ? 1.25 : 1),
     }));
   }
   return markers.sort((a, b) => a.y - b.y);
 }
 
 function spriteBounds(marker, artwork) {
+  if(marker.footprint){
+    const scale=Math.min(marker.footprint.width/artwork.width,marker.footprint.height/artwork.height);
+    const width=artwork.width*scale,height=artwork.height*scale;
+    return {x:marker.x-width/2,y:marker.y-height/2,width,height};
+  }
   const height = marker.width * artwork.height / artwork.width;
   return { x: marker.x - marker.width / 2, y: Math.max(marker.y - height, marker.worldTop ?? -Infinity), width: marker.width, height };
 }
 
 function markerAt(markers, pixel, tileX, tileY, exactTile = false) {
+  const ship=markers.find(marker=>marker.footprint&&containsShipTile(marker.item,tileX,tileY));
+  if(ship)return ship;
   for (let index = exactTile ? -1 : markers.length - 1; index >= 0; index--) {
     const marker = markers[index];
-    if (!marker.artwork) continue;
+    if (!marker.artwork||marker.footprint) continue;
     const bounds = spriteBounds(marker, marker.artwork);
     const u = (pixel.x - bounds.x) / bounds.width;
     const v = (pixel.y - bounds.y) / bounds.height;

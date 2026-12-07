@@ -43,6 +43,7 @@ import spaceStations from "../shared/spaceStations";
 import {earthLandmarks} from "../shared/earthLandmarks";
 import EarthLandmarkEffects from "../components/EarthLandmarkEffects";
 import useEarthTerrain,{earthMapArt} from "../shared/useEarthTerrain";
+const {legacyShipSite,shipTiles,shipCenter}=require("../shared/mothershipSite");
 const { planets, alienTier, EARTH_TILE_SIZE, unproject, markerPoint, cameraOffset, clampCameraOffset, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain, zoomViewport } = planetMap;
 const {units, defaultFormation, normalizeFormation}=formations;
 const allianceMineArtDirectory=(process.env.PUBLIC_URL||"").replace(/\/$/,"")+"/alliance-mines/";
@@ -332,7 +333,7 @@ function Map() {
       nearest(alienBases.filter(base=>base.level===Number(questAlienLevel)));
     if(!target)return;
     openedMission.current=search;
-    setViewCenter({x:target.x,y:target.y});
+    setViewCenter(questShip?shipCenter(target):{x:target.x,y:target.y});
     setSelectedTarget({type,...target});
     setMarchDraft(null);
   },[search,questAlienLevel,questMine,questShip,castles,mapMines,campaign.mothershipEvent?.coordinates]);
@@ -468,7 +469,7 @@ function Map() {
     ["allianceMine", allianceMines],
     ["castle", castles],
     ["orangeEmpire", orangeEmpireBases],
-    ["mothership", mothershipEvent?.active ? [mothershipEvent.coordinates] : []],
+    ["mothership", mothershipEvent?.active && mothershipEvent.coordinates ? [mothershipEvent.coordinates] : []],
     ["station", campaign.stations?.stations || spaceStations],
     ["mine", mineData],
     ["alien", alienBases],
@@ -531,7 +532,15 @@ function Map() {
       ctx.stroke();
     }
     for (const marker of markers) {
-      const { artwork } = marker;
+      const { artwork,footprint } = marker;
+      if(footprint){
+        const inset=2/zoom;
+        ctx.fillStyle="rgba(36,20,31,.65)";
+        ctx.fillRect(footprint.x,footprint.y,footprint.width,footprint.height);
+        ctx.strokeStyle="#ff9b89";
+        ctx.lineWidth=2/zoom;
+        ctx.strokeRect(footprint.x+inset,footprint.y+inset,footprint.width-2*inset,footprint.height-2*inset);
+      }
       if (!artwork) continue;
       const bounds = spriteBounds(marker, artwork);
       if (["castle","alien","station","orangeEmpire"].includes(marker.type)) {
@@ -561,7 +570,7 @@ function Map() {
       const bounds = spriteBounds(marker, marker.artwork);
       return { ...bounds, x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
     });
-    const named = markers.filter(marker => marker.title).sort((a, b) => Number(b.showOwnership) - Number(a.showOwnership));
+    const named = markers.filter(marker => marker.title&&!marker.footprint).sort((a, b) => Number(b.showOwnership) - Number(a.showOwnership));
     for (const marker of named) {
       const textWidth = Math.min(108, labels.measureText(marker.title).width);
       const position = placeLabel(marker, textWidth + 6, occupied, width, height);
@@ -584,6 +593,23 @@ function Map() {
       labels.fillStyle = marker.color;
       labels.strokeText(marker.title, position.x, position.y, textWidth);
       labels.fillText(marker.title, position.x, position.y, textWidth);
+    }
+    const ship=markers.find(marker=>marker.footprint);
+    if(ship){
+      const {footprint}=ship;
+      const visibleLeft=Math.max(0,footprint.x),visibleRight=Math.min(width,footprint.x+footprint.width);
+      const visibleTop=Math.max(0,footprint.y),visibleBottom=Math.min(height,footprint.y+footprint.height);
+      if(visibleRight-visibleLeft>=72/zoom && visibleBottom-visibleTop>=24/zoom){
+        const x=(visibleLeft+visibleRight)/2;
+        const y=visibleTop+12/zoom;
+        labels.font="bold "+(14/zoom)+"px Arial";
+        const textWidth=Math.min(width-16/zoom,labels.measureText(ship.title).width);
+        const center=Math.max(textWidth/2+8/zoom,Math.min(width-textWidth/2-8/zoom,x));
+        labels.fillStyle="#201623";
+        labels.fillRect(center-textWidth/2-6/zoom,y-10/zoom,textWidth+12/zoom,20/zoom);
+        labels.fillStyle="#ffddd0";
+        labels.fillText(ship.title,center,y,textWidth);
+      }
     }
   }, [markers, grid, quality, offset, chunks,pads,landmarks,viewport, pixelRatio, zoom]);
 
@@ -662,7 +688,7 @@ function Map() {
   const ownUsername=sessionStorage.getItem("username");
   const ownBase=castles.find(base=>base.username===ownUsername);
   const minePlacementBlocked=selectedTarget?.type==="field"&&allianceMine?.canPlace&&
-    [castles,mapMines,allianceMines,orangeEmpireBases].some(objects=>objects.some(tile=>touchesTile(tile,selectedTarget.x,selectedTarget.y)));
+    [castles,mapMines,allianceMines,orangeEmpireBases,mothershipEvent?.coordinates?shipTiles(mothershipEvent.coordinates):[]].some(objects=>objects.some(tile=>touchesTile(tile,selectedTarget.x,selectedTarget.y)));
   const levelGapBlocked=selectedTarget?.type==="castle"&&ownBase&&hasPvpLevelGap(
     playerLevelFromXp(ownBase.player_xp),playerLevelFromXp(selectedTarget.player_xp),selectedTarget.abandoned);
   const targetIsOwn=selectedTarget?.type==="castle"&&selectedTarget.username===ownUsername;
@@ -845,7 +871,7 @@ function Map() {
       }else if(isMothershipAttack){
         mothershipClockOffset.current=data.launchedAt-Date.now();
         setClock(Date.now());
-        setCampaign(old=>({...old,mothershipEvent:{...old.mothershipEvent,attacksRemaining:data.attacksRemaining,myAttacks:(old.mothershipEvent?.myAttacks||0)+1,attacks:[...(old.mothershipEvent?.attacks||[]),{id:data.attackId,user_id:sessionStorage.getItem("userId"),username:sessionStorage.getItem("username"),origin_x:data.origin.x,origin_y:data.origin.y,launched_at:data.launchedAt,arrives_at:data.arrivesAt,resolved_at:null,damage:0,xp:0,army:selected,formation,combatProfileVersion:data.combatProfileVersion}]}}));
+        setCampaign(old=>({...old,mothershipEvent:{...old.mothershipEvent,attacksRemaining:data.attacksRemaining,myAttacks:(old.mothershipEvent?.myAttacks||0)+1,attacks:[...(old.mothershipEvent?.attacks||[]),{id:data.attackId,user_id:sessionStorage.getItem("userId"),username:sessionStorage.getItem("username"),origin_x:data.origin.x,origin_y:data.origin.y,launched_at:data.launchedAt,arrives_at:data.arrivesAt,resolved_at:null,damage:0,xp:0,army:selected,formation,target:data.target,combatProfileVersion:data.combatProfileVersion}]}}));
         setMarchSuccess(t("Cyber Knight is heading to the Alien Command Ship. Your full army returns after the battle in 30 seconds and can be sent again.","Cyber Knight лети към командния кораб на извънземните. Цялата ти армия ще се върне след битката след 30 секунди и ще можеш да я изпратиш отново."));
       }else if(isAlienAttack){
         const [latestCampaign,latestProgress]=await Promise.all([
@@ -1007,7 +1033,7 @@ function Map() {
       userId: attack.user_id,
       color: "#ff5f44",
       from: {x: attack.origin_x, y: attack.origin_y},
-      to: mothership.coordinates,
+      to: attack.target&&!(attack.target.x===legacyShipSite.x&&attack.target.y===legacyShipSite.y)?shipCenter(attack.target):legacyShipSite,
       start: attack.launched_at,
       end: attack.arrives_at,
       clock: mothershipClock,
@@ -1053,7 +1079,7 @@ function Map() {
     ...(allianceMarch?[buildGathering(allianceMarch,"allianceMine")]:[]),
     ...(mothership?.attacks||[]).filter(m=>Number(m.user_id)===viewerId&&m.resolved_at==null).map(m=>({
       key:"ship-"+m.id,type:"ship",origin:{username:ownUsername,x:m.origin_x,y:m.origin_y},
-      destination:{...mothership.coordinates,username:localLabel("Alien Command Ship")},
+      destination:{...(m.target??legacyShipSite),username:localLabel("Alien Command Ship")},
       status:"travelling",remaining:m.arrives_at-mothershipClock,army:m.army||{},combatProfileVersion:m.combatProfileVersion,formation:m.formation??null,
     })),
     ...[...(campaign.scoutMissions||[]),...(campaign.playerScoutMissions||[])].filter(m=>!m.returned_at).map((m,index)=>({
@@ -1424,7 +1450,7 @@ function Map() {
             <h3>{t("Global damage rankings","Глобално класиране по щети")}</h3>
             {(campaign.mothershipEvent.rankings||[]).map((row,index)=><div key={row.user_id}>{index+1}. {row.username} · {Number(row.damage).toLocaleString(locale)} {t("damage","щети")} · {row.attacks} {t("attacks","атаки")}</div>)}
             <details style={{marginTop:8}}><summary>{t("All attacks from all players","Всички атаки на играчите")}</summary>
-              <div style={{maxHeight:180,overflowY:"auto"}}>{(campaign.mothershipEvent.attacks||[]).slice().reverse().map(attack=><div key={attack.id}>{attack.username} · {attack.origin_x}:{attack.origin_y} → 50:50 · {attack.resolved_at?Number(attack.damage).toLocaleString(locale)+" "+t("damage","щети")+" · "+Number(attack.xp||0).toLocaleString(locale)+" XP":t("en route","на път")}</div>)}</div>
+              <div style={{maxHeight:180,overflowY:"auto"}}>{(campaign.mothershipEvent.attacks||[]).slice().reverse().map(attack=><div key={attack.id}>{attack.username} · {attack.origin_x}:{attack.origin_y} → {(attack.target??legacyShipSite).x}:{(attack.target??legacyShipSite).y} · {attack.resolved_at?Number(attack.damage).toLocaleString(locale)+" "+t("damage","щети")+" · "+Number(attack.xp||0).toLocaleString(locale)+" XP":t("en route","на път")}</div>)}</div>
             </details>
           </section>}
           {selectedTarget?.type === "orangeEmpire" && <section>

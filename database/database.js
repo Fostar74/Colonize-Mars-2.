@@ -16,8 +16,9 @@ const marketProducts = require("../src/shared/allianceMarket");
 const {boostedDuration} = require("./marketBoosts");
 const {labyrinthMonster,createBattle,strike,strikeAutomatically} = require("./labyrinthCombat");
 const {replenishMissingMines,releaseMine,refillIdleMines} = require("./externalMines");
+const {legacyShipSite}=require("../src/shared/mothershipSite");
 const {terrainAt,suitableBase} = require("../src/shared/earthGeography");
-const {placedMapObjects}=require("./mapObjects");
+const {placedMapObjects,getMothershipSite,reserveMothershipSite}=require("./mapObjects");
 const {calculateCargoCapacity,calculateLoot,resourceNames,unprotectedResources} = require("./pvpLoot");
 const {xpForKills,awardHuman} = require("./combatXp");
 const playerAvatars = require("./playerAvatars");
@@ -356,6 +357,10 @@ function initializeDatabase() {
     if(!db.prepare("PRAGMA table_info(mothership_attacks)").all().some(c=>c.name==="knight_level"))db.exec("ALTER TABLE mothership_attacks ADD COLUMN knight_level INTEGER NOT NULL DEFAULT 1");
     if(!db.prepare("PRAGMA table_info(mothership_attacks)").all().some(c=>c.name==="combat_profile_version"))db.exec("ALTER TABLE mothership_attacks ADD COLUMN combat_profile_version INTEGER");
     if(!db.prepare("PRAGMA table_info(mothership_attacks)").all().some(c=>c.name==="knight_snapshot"))db.exec("ALTER TABLE mothership_attacks ADD COLUMN knight_snapshot TEXT");
+    const shipAttackColumns=new Set(db.pragma("table_info(mothership_attacks)").map(column=>column.name));
+    for(const column of ["target_x","target_y"]){
+      if(!shipAttackColumns.has(column))db.exec("ALTER TABLE mothership_attacks ADD COLUMN "+column+" INTEGER");
+    }
     db.exec("CREATE INDEX IF NOT EXISTS mothership_attacks_event ON mothership_attacks(event_id,id)");
     db.exec("CREATE TABLE IF NOT EXISTS mothership_hospital (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), event_id INTEGER NOT NULL REFERENCES mothership_events(id), wounded TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', healing_cost TEXT NOT NULL, created_at INTEGER NOT NULL, heals_at INTEGER)");
     db.exec("CREATE TABLE IF NOT EXISTS hospital_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), source TEXT NOT NULL, source_id INTEGER NOT NULL, wounded TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', healing_cost TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, heals_at INTEGER, recovered_at INTEGER)");
@@ -590,7 +595,7 @@ class DatabaseManager {
     earthChapter.migrate(db);
     playerAvatars.migrate(db);
     orangeEmpireMines.migrate(db);
-    db.transaction(()=>{refillIdleMines(db);replenishMissingMines(db);}).immediate();
+    db.transaction(()=>{reserveMothershipSite(db);refillIdleMines(db);replenishMissingMines(db);}).immediate();
     this.sideQuests = new SideQuests(db,this);
     if(process.env.RENDER==="true"&&Date.now()>=novaInvasionTestStart&&Date.now()<novaInvasionTestEnd){
       const alliance=db.prepare("SELECT id,name FROM alliances WHERE name='NOVA LEGION' COLLATE NOCASE").get();
@@ -3635,7 +3640,10 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const event=db.prepare("SELECT * FROM mothership_events WHERE week_start=?").get(weekStart);
     this.resolveMothershipAttacks(event.id);
     this.settleMothershipRewards(event.id);
-    const attacks=db.prepare("SELECT a.id,a.user_id,u.username,a.origin_x,a.origin_y,a.launched_at,a.arrives_at,a.resolved_at,a.damage,a.xp FROM mothership_attacks a JOIN player_history_names u ON u.id=a.user_id WHERE a.event_id=? ORDER BY a.id").all(event.id);
+    const attacks=db.prepare("SELECT a.id,a.user_id,u.username,a.origin_x,a.origin_y,a.target_x,a.target_y,a.launched_at,a.arrives_at,a.resolved_at,a.damage,a.xp FROM mothership_attacks a JOIN player_history_names u ON u.id=a.user_id WHERE a.event_id=? ORDER BY a.id").all(event.id);
+    for(const attack of attacks){
+      attack.target=attack.target_x==null||attack.target_y==null?legacyShipSite:{x:attack.target_x,y:attack.target_y};
+    }
     const rankings=db.prepare("SELECT a.user_id,u.username,SUM(a.damage) AS damage,COUNT(*) AS attacks FROM mothership_attacks a JOIN player_history_names u ON u.id=a.user_id WHERE a.event_id=? GROUP BY a.user_id ORDER BY damage DESC,MIN(a.launched_at),a.user_id LIMIT 10").all(event.id);
     const myLaunches=db.prepare("SELECT id,army,formation,combat_profile_version FROM mothership_attacks WHERE user_id=? AND event_id=? AND resolved_at IS NULL").all(userId,event.id);
     for(const launch of myLaunches){
@@ -3646,7 +3654,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const prestige=db.prepare("SELECT prestige FROM alien_rewards WHERE user_id=?").get(userId)?.prestige||0;
     const scheduleStart=now>=event.ends_at?weekStart+7*86400000:event.starts_at;
     const schedule={startsAt:scheduleStart,endsAt:scheduleStart+event.ends_at-event.starts_at,nextStartsAt:scheduleStart+7*86400000};
-    return {id:event.id,serverTime:now,schedule,name:"Attack the Alien Command Ship",startsAt:event.starts_at,endsAt:event.ends_at,active:now>=event.starts_at&&now<event.ends_at,settled:!!event.rewards_distributed,coordinates:{x:50,y:50},hp:event.hp_remaining,attacksRemaining:Math.max(0,10-mine),myAttacks:mine,prestige,attacks,rankings,nextStartsAt:event.ends_at<=now?weekStart+7*86400000:weekStart+7*86400000};
+    return {id:event.id,serverTime:now,schedule,name:"Attack the Alien Command Ship",startsAt:event.starts_at,endsAt:event.ends_at,active:now>=event.starts_at&&now<event.ends_at,settled:!!event.rewards_distributed,coordinates:getMothershipSite(db),hp:event.hp_remaining,attacksRemaining:Math.max(0,10-mine),myAttacks:mine,prestige,attacks,rankings,nextStartsAt:event.ends_at<=now?weekStart+7*86400000:weekStart+7*86400000};
   }
 
   launchMothershipAttack(userId,selectedArmy,formation,includeCyberKnight) {
@@ -3680,9 +3688,10 @@ Rewards are distributed per participating player, not once per alliance. / На�
       for(const [unit,count] of Object.entries(selected))current.army[unit]-=count;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
       const travelMs=armyTravelDuration(30000,selected),origin={x:current.castle.x,y:current.castle.y},arrivesAt=now+travelMs;
-      const attack=db.prepare("INSERT INTO mothership_attacks(event_id,user_id,army,formation,origin_x,origin_y,knight_level,launched_at,arrives_at,combat_profile_version) VALUES (?,?,?,?,?,?,?,?,?,?)")
-        .run(event.id,userId,JSON.stringify(selected),JSON.stringify(battleFormation),origin.x,origin.y,Number(db.prepare("SELECT knight_level FROM alien_rewards WHERE user_id=?").get(userId)?.knight_level||1),now,arrivesAt,combatProfileVersion);
-      return {combatProfileVersion,attackId:Number(attack.lastInsertRowid),launchedAt:now,arrivesAt,origin,target:{x:50,y:50},attacksRemaining:9-used,army:selected,formation:battleFormation};
+      const target=getMothershipSite(db);
+      const attack=db.prepare("INSERT INTO mothership_attacks(event_id,user_id,army,formation,origin_x,origin_y,knight_level,launched_at,arrives_at,combat_profile_version,target_x,target_y) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(event.id,userId,JSON.stringify(selected),JSON.stringify(battleFormation),origin.x,origin.y,Number(db.prepare("SELECT knight_level FROM alien_rewards WHERE user_id=?").get(userId)?.knight_level||1),now,arrivesAt,combatProfileVersion,target.x,target.y);
+      return {combatProfileVersion,attackId:Number(attack.lastInsertRowid),launchedAt:now,arrivesAt,origin,target,attacksRemaining:9-used,army:selected,formation:battleFormation};
     })();
   }
 
@@ -4735,7 +4744,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
         return {error:"Your alliance already has an active mine."};
       }
       const objects=placedMapObjects(db);
-      if (objects.some(tile=>tile.x===x&&tile.y===y) || (x===50 && y===50) ||
+      if (objects.some(tile=>tile.x===x&&tile.y===y) ||
           [...alienBases,...spaceStations].some(tile => tile.x===x&&tile.y===y)) {
         return {error:"Select an empty map tile."};
       }
