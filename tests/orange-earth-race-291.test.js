@@ -142,6 +142,21 @@ test("Orange Empire earns normal rewards and races under the same station costs 
     assert.equal(sql.prepare("SELECT spaceport_status FROM alliance_space_stations").get().spaceport_status,"built");
     assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM users").get().n,1);
     assert.equal(game.getAlienStationStatus(human).earthWinner.humanityDefeated,true);
+    // A failed debit leaves no history. Successful donations update both balances and the log.
+    assert.ok(game.donateAlienCrystals(human,"green",1).error);
+    assert.equal(game.allianceCrystalDonations(human).history.length,0);
+    sql.prepare("UPDATE player_green_crystals SET balance=60 WHERE user_id=?").run(human);
+    sql.prepare("INSERT INTO player_red_crystals(user_id,balance,total_earned) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET balance=excluded.balance").run(human,4,4);
+    const bank=game.allianceState(human).crystalBank;
+    assert.equal(game.donateAlienCrystals(human,"green",3).allianceGreen,bank.green+3);
+    assert.equal(game.donateAlienCrystals(human,"red",2).allianceRed,bank.red+2);
+    for(let i=0;i<50;i++)assert.equal(game.donateAlienCrystals(human,"green",1).success,true);
+    const donations=game.allianceCrystalDonations(human);
+    assert.deepEqual(donations.totals,[{userId:human,username:"EarthPilot",green:53,red:2}]);
+    assert.equal(donations.history.length,50);
+    assert.equal(donations.history[0].at,now);
+    assert.deepEqual(game.allianceCrystalDonations(human,donations.next).history.map(({kind,amount})=>[kind,amount]),[["red",2],["green",3]]);
+    assert.equal(game.allianceCrystalDonations(-1),null);
   }finally{
     Date.now=realNow;
     sql.close();game.close();rmSync(dir,{recursive:true,force:true});

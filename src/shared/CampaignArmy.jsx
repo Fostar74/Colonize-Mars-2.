@@ -54,19 +54,23 @@ export default function CampaignArmy({available,selected,onChange,limit,initialP
   const [percentage,setPercentage]=useState(initialPercentage);
   const [selectedUnit,setSelectedUnit]=useState(()=>units.find(unit=>available[unit]>0)||units[0]);
   const [adjusted,setAdjusted]=useState(false);
+  const selectionLimit=limit.basis==="population"?{...limit,max:null}:limit;
   const choose=value=>{
     setPercentage(value);
     setAdjusted(false);
-    onChange(proportionalArmy(available,value,limit));
+    onChange(proportionalArmy(available,value,selectionLimit));
   };
   const adjust=value=>{
     setAdjusted(true);
-    onChange(adjustUnit(selected,available,selectedUnit,value,limit));
+    onChange(adjustUnit(selected,available,selectedUnit,value,selectionLimit));
   };
   const population=armyPopulation(selected);
+  const capacity=limit.basis==="population"&&limit.max!==null?limit.max-population:null;
   return <section className="campaign-selector">
-    <div className="campaign-stats">
+    <div className="campaign-stats" aria-live="polite">
+      <span>{t("Available home army population","Налична популация на армията в базата")} <strong>{fmt(armyPopulation(available),locale)}</strong></span>
       <span>{t("Selected population","Избрана популация")} <strong>{fmt(population,locale)}{limit.max!==null&&limit.basis==="population"&&" / "+fmt(limit.max,locale)}</strong></span>
+      {capacity!==null&&<span>{capacity<0?t("Population to remove","Популация за премахване"):t("Remaining capacity","Оставащ капацитет")} <strong>{fmt(Math.abs(capacity),locale)}</strong></span>}
       {limit.basis==="troops"&&<span>{t("Troops","Войници")} <strong>{fmt(armySize(selected,"troops"),locale)} / {fmt(limit.max,locale)}</strong></span>}
       {limit.max===null&&<span>{t("Population limit","Лимит на популацията")} <strong>{t("None","Няма")}</strong></span>}
       <span>{t("Cargo capacity","Товароносимост")} <strong>{fmt(campaignCargo(selected),locale)}</strong></span>

@@ -380,6 +380,13 @@ router.get("/rankings/:userId",requireSession,(req,res)=>{try{res.json(db.rankin
 router.get("/alliance/:userId",requireSession,(req,res)=>{
   try{res.json(db.allianceState(Number(req.params.userId)));}catch(e){console.error(e);res.status(500).json({message:"Alliance unavailable."});}
 });
+router.get("/alliance/:userId/crystal-donations",requireSession,(req,res)=>{
+  const before=Number(req.query.before);
+  if(!Number.isSafeInteger(before)||before<1)return res.status(400).json({message:"Invalid donation history cursor."});
+  const result=db.allianceCrystalDonations(Number(req.params.userId),before);
+  if(!result)return res.status(403).json({message:"Join an alliance to view its crystal donations."});
+  res.json(result);
+});
 router.post("/alliance/description",requireSession,(req,res)=>{
   try{const result=db.saveAllianceDescription(Number(req.body.userId),req.body.description);if(result.error)return res.status(400).json({message:result.error});res.json(result);}
   catch(e){console.error(e);res.status(500).json({message:"Could not update the alliance profile."});}
