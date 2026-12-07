@@ -249,15 +249,19 @@ export default function HiddenFortress() {
           <p>{[1,2,3].map(rank=>`#${rank} · ${rewardForRank(rank)}`).join(" / ")} · {t("Other participants","Други участници")} {rewardForRank(4)}</p>
           {status.priorReward&&<p>{t("Last weekly reward","Последна седмична награда")} · #{status.priorReward.rank} · {status.priorReward.amount}</p>}
         </section>
-        <section className="fortress-card">
-          <h2>{t("Weekly leaderboard","Седмично класиране")}</h2>
-          {status.leaderboard.length===0?<p>{t("No participants yet.","Все още няма участници.")}</p>:<ol className="fortress-ranking">
-            {status.leaderboard.map(row=><li key={row.rank} className={row.isYou?"fortress-you":undefined}>
-              <span><b>#{row.rank}</b> {row.commanderId?(row.commanderId===10?t("Emperor","Император"):t("Commander","Командир")+" "+row.commanderId):row.name}</span>
-              <strong>{row.cleared}/{status.totalObstacles}</strong>
+        {[
+          [t("Current week","Текуща седмица"),status.week,status.leaderboard],
+          [t("Previous week · Final standings","Предходна седмица · Окончателно класиране"),status.previousWeek,status.previousLeaderboard],
+        ].map(([title,week,rows])=><section className="fortress-card" key={title}>
+          <h2>{title}</h2>
+          {week!=null&&<p><time dateTime={new Date(week).toISOString()}>{new Date(week).toLocaleDateString(locale,{timeZone:"UTC"})}</time> UTC</p>}
+          {rows?.length?<ol className="fortress-ranking">
+            {rows.map(row=><li key={row.rank} className={row.isYou?"fortress-you":undefined}>
+              <span><b>#{row.rank}</b> {row.commanderId?(row.commanderId===10?t("Emperor","Император"):t("Commander","Командир")+" "+row.commanderId):row.name??t("Participant unavailable","Няма данни за участника")}</span>
+              <strong>{row.cleared==null?"—":row.cleared+"/"+status.totalObstacles}</strong>
             </li>)}
-          </ol>}
-        </section>
+          </ol>:<p>{rows==null?t("No saved final standings.","Няма запазено окончателно класиране."):t("No participants yet.","Все още няма участници.")}</p>}
+        </section>)}
       </div>
     </div>}
   </main>;
