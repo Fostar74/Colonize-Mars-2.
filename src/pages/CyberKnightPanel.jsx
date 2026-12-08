@@ -5,7 +5,7 @@ import craftingCosts from "../shared/craftingCosts";
 import {rarityUnlockLevel,protocolLabels,protocolRanges,unitRanges} from "../shared/cyberKnightEquipment";
 import GameProgressManager from "../utils/gameProgress";
 import NovaPanel from "./NovaPanel";
-import {novaArt} from "../shared/LabyrinthCrystals";
+import cyberKnight from "../images/cyber-knight-continues.jpg";
 
 export function PlasmaGearIcon({slot}) {
   const common={fill:"none",stroke:"currentColor",strokeWidth:2.4,strokeLinecap:"round",strokeLinejoin:"round"};
@@ -196,7 +196,7 @@ function CyberKnightPanel({ onClose }) {
                 {currentItem&&<span className={`equipped-rarity rarity-${rarityClasses[currentItem.rarity]||"common"}`}>✓</span>}
               </button>})}
             </section>)} 
-            <div className="cyber-image-container"><img className="cyber-image" src={novaArt + "/cyber-knight.webp"} alt={t("Cyber Knight in armor","Cyber Knight в броня")} /></div>
+            <div className="cyber-image-container"><img className="cyber-image" src={cyberKnight} alt={t("Cyber Knight in armor","Cyber Knight в броня")} /></div>
           </div>
           </>}
         </div>
