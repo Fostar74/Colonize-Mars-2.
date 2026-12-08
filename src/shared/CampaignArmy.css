@@ -7,8 +7,8 @@
 .campaign-actions button { min-height:40px; }
 .campaign-slider { display:block; }
 .campaign-slider input { display:block; width:100%; margin:7px 0; accent-color:#6ac7ff; }
-.campaign-adjust { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-.campaign-adjust input { width:7rem; }
+.campaign-unit input { box-sizing:border-box; width:100%; min-width:0; }
+.campaign-unit input[type="range"] { accent-color:#6ac7ff; }
 .campaign-formation-scroll { overflow-x:auto; max-width:100%; }
 .campaign-formation-grid { display:grid; grid-template-columns:52px repeat(7,minmax(74px,1fr)); min-width:580px; gap:4px; }
 .campaign-formation-grid>div { min-height:32px; padding:3px; background:#21364a; border:1px solid #45627c; border-radius:4px; font-size:.75rem; overflow-wrap:anywhere; }

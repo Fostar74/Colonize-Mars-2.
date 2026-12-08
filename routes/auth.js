@@ -559,7 +559,7 @@ router.get("/alien-campaign/:userId",requireSession,(req,res)=>{
   catch(error) { console.error(error);res.status(500).json({message:"Campaign unavailable."}); }
 });
 router.post("/alien-campaign/formations",requireSession,(req,res)=>{
-  const result=db.saveFormation(Number(req.body.userId),req.body.slot,req.body.rows,req.body.defenseSlot,req.body.name,req.body.mode);
+  const result=db.saveFormation(Number(req.body.userId),req.body.slot,req.body.rows,req.body.defenseSlot,req.body.name,req.body.mode,req.body.quantities,req.body.defenseLayout);
   if(result.error)return res.status(400).json({message:result.error});
   res.json(result);
 });
@@ -868,6 +868,7 @@ router.get("/get-progress/:userId", requireSession, async (req, res) => {
     res.status(200).json({
       gameProgress: gameProgress,
       gameStats: gameStats,
+      ...(req.query.formations==="1"?{formations:db.getFormations(userId)}:{}),
     });
   } catch (error) {
     console.error("Get progress error:", error);

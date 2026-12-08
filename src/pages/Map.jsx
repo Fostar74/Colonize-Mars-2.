@@ -5,7 +5,7 @@ import {IncomingAttackTiming,incomingAttacker} from "../shared/IncomingAttacks";
 import CampaignArmy, {CampaignFormation} from "../shared/CampaignArmy.jsx";
 import ResourceTransferForm,{canSendResources} from "../shared/ResourceTransferForm";
 import CampaignList from "../shared/CampaignList";
-import {armySize,campaignCargo,campaignFormation,campaignLimit,campaignTravel,proportionalArmy} from "../shared/campaignArmy";
+import {armySize,campaignCargo,campaignFormation,campaignLimit,campaignTravel,proportionalArmy,restoreArmy} from "../shared/campaignArmy";
 import AlienDefenseDetails from "../shared/AlienDefenseDetails";
 import BattleArmySummary from "../shared/BattleArmySummary";
 import BattleKnights from "../shared/BattleKnights";
@@ -46,7 +46,7 @@ import EarthLandmarkEffects from "../components/EarthLandmarkEffects";
 import useEarthTerrain,{earthMapArt} from "../shared/useEarthTerrain";
 const {legacyShipSite,shipTiles,shipCenter}=require("../shared/mothershipSite");
 const { planets, alienTier, EARTH_TILE_SIZE, unproject, markerPoint, cameraOffset, clampCameraOffset, visible, arrangeMarkers, spriteBounds, markerAt, placeLabel, routeGeometry, paintTerrain, zoomViewport } = planetMap;
-const {units, defaultFormation, normalizeFormation}=formations;
+const {units,defaultFormation,normalizeFormation,customFormationSlots,attackFormationSlots,attackFormationTypes,builtInAttackNames}=formations;
 const allianceMineArtDirectory=(process.env.PUBLIC_URL||"").replace(/\/$/,"")+"/alliance-mines/";
 const allianceMineArtKey=mine=>mine.resource+"-"+(mine.status==="construction"?"construction":"completed");
 
@@ -147,6 +147,7 @@ function Map() {
   const [presetName,setPresetName]=useState("");
   const [formationMessage,setFormationMessage]=useState("");
   const [formationBusy,setFormationBusy]=useState(false);
+  const formationWrite=useRef(0);
   const [clock,setClock]=useState(Date.now);
   const mothershipClockOffset=useRef(0);
   const [campaign, setCampaign] = useState({highestDefeated:0,nextLevel:1});
@@ -248,13 +249,21 @@ function Map() {
         }
       } catch (error) { if (!cancelled) setMapError(error.message); }
     };
-    const applyCampaign=data=>{
-      if(data.mothershipEvent?.serverTime) mothershipClockOffset.current=data.mothershipEvent.serverTime-Date.now();
-      setCampaign(data);
+    const loadCampaign=async()=>{
+      const version=formationWrite.current;
+      const base=(process.env.REACT_APP_API_URL||window.location.origin).replace(/\/$/,"");
+      try{
+        const response=await fetch(base+"/alien-campaign/"+sessionStorage.getItem("userId"),{headers:{Authorization:"Bearer "+sessionStorage.getItem("authToken")}});
+        if(!response.ok||cancelled)return;
+        const data=await response.json();
+        if(cancelled)return;
+        if(data.mothershipEvent?.serverTime)mothershipClockOffset.current=data.mothershipEvent.serverTime-Date.now();
+        setCampaign(old=>version===formationWrite.current&&version%2===0?data:{...data,formations:old.formations});
+      }catch{}
     };
     loadBases();
-    fetch((process.env.REACT_APP_API_URL || window.location.origin).replace(/\/$/,"") + "/alien-campaign/" + sessionStorage.getItem("userId"), {headers:{Authorization:"Bearer "+sessionStorage.getItem("authToken")}}).then(r=>r.ok?r.json():null).then(d=>{if(d && !cancelled)applyCampaign(d)}).catch(()=>{});
-    const timer = setInterval(()=>{loadBases();fetch((process.env.REACT_APP_API_URL||window.location.origin).replace(/\/$/,"")+"/alien-campaign/"+sessionStorage.getItem("userId"),{headers:{Authorization:"Bearer "+sessionStorage.getItem("authToken")}}).then(r=>r.ok?r.json():null).then(d=>{if(d&&!cancelled)applyCampaign(d)}).catch(()=>{});},10000);
+    loadCampaign();
+    const timer=setInterval(()=>{loadBases();loadCampaign();},10000);
     return () => { cancelled = true; clearInterval(timer); };
   }, [navigate]);
   useEffect(()=>{
@@ -693,23 +702,31 @@ function Map() {
     setMarchLoading(true);
     try {
       const base=(process.env.REACT_APP_API_URL || window.location.origin).replace(/\/$/,"");
-      const response=await fetch(base+"/get-progress/"+sessionStorage.getItem("userId"),{headers:{Authorization:"Bearer "+sessionStorage.getItem("authToken")}});
+      const useFormations=type==="Attack"||type==="Support";
+      const response=await fetch(base+"/get-progress/"+sessionStorage.getItem("userId")+(useFormations?"?formations=1":""),{headers:{Authorization:"Bearer "+sessionStorage.getItem("authToken")},cache:"no-store"});
       if(!response.ok) throw new Error("Could not load your army. Please log in again.");
       const data=await response.json();
-      setAvailableArmy(data.gameProgress?.army || {});
+      const available=data.gameProgress?.army||{};
+      setAvailableArmy(available);
       if(type==="Trade"){
         setMarchDraft({type,target,origin,cargoDepotLevel:data.gameProgress?.structures?.["Cargo Depot"]});
         return;
       }
-        if(target?.type==="mothership"){
-          setMarchUnits(proportionalArmy(data.gameProgress?.army||{},100,campaignLimit(type,target)));
-        }else if(type==="Espionage")setMarchUnits({"Rover Scout":Math.min(1,Number(data.gameProgress?.army?.["Rover Scout"]||0))});
-        else setMarchUnits({});
+      const settings=data.formations||formationSettings;
+      if(data.formations)setCampaign(old=>({...old,formations:data.formations}));
       const defense=type==="Support";
-      const presets=defense?defensePresets:attackPresets;
-      const firstSlot=(defense&&presets[formationSettings.defenseSlot]?String(formationSettings.defenseSlot):Object.keys(presets)[0])||"default";
-      setMarchFormationSlot(firstSlot);
-      setFormationRows(presets[firstSlot]||defaultFormation(defense));
+      const presets=(defense?settings.defensePresets:settings.attackPresets)||{};
+      const preferredSlot=defense?settings.defenseSlot:attackFormationTypes[target.type];
+      const slot=(presets[preferredSlot]?String(preferredSlot):Object.keys(presets)[0])||"default";
+      const limit=campaignLimit(type,target);
+      const saved=type==="Attack"?settings.attackQuantities?.[slot]:undefined;
+      const selection=type==="Espionage"?{"Rover Scout":Math.min(1,Number(available["Rover Scout"]||0))}
+        :saved?restoreArmy(saved,available,limit)
+        :target.type==="mothership"?proportionalArmy(available,100,limit):{};
+      setMarchUnits(selection);
+      setMarchFormationSlot(slot);
+      setFormationRows(presets[slot]||defaultFormation(defense));
+      setFormationMessage("");
       setKnightAdded(false);
       setMarchDraft({type,target,origin});
       } catch(err){setMarchNotice(err.message);} finally{setMarchLoading(false);}
@@ -924,7 +941,10 @@ function Map() {
   const attackNames=formationSettings.attackNames || formationSettings.names || {};
   const defensePresets=formationSettings.defensePresets || {};
   const defenseNames=formationSettings.defenseNames || {};
+  const attackName=slot=>attackNames[slot]||(builtInAttackNames[slot]?t(...builtInAttackNames[slot]):t("Attack formation","Формация за атака")+" "+slot);
   const saveFormation=async payload=>{
+    if(formationWrite.current%2!==0)return;
+    formationWrite.current++;
     setFormationBusy(true);
     setFormationMessage("");
     try{
@@ -936,10 +956,10 @@ function Map() {
       const result=await response.json();
       if(!response.ok)throw new Error(result.message || "Unable to save formation.");
       setCampaign(old=>({...old,formations:result}));
-      if(payload.slot && payload.name) setPresetName(payload.name);
-      setFormationMessage("Formation settings saved.");
+      setFormationMessage(payload.quantities?t("Formation quantities saved.","Количествата за формацията са запазени.")
+        :t("Formation settings saved.","Настройките на формацията са запазени."));
     }catch(error){setFormationMessage(error.message);}
-    finally{setFormationBusy(false);}
+    finally{formationWrite.current++;setFormationBusy(false);}
   };
 
   const goToCoordinates = () => {
@@ -1560,21 +1580,33 @@ function Map() {
               <button disabled={marchLoading||!Number(marchUnits["Rover Scout"])||Number(marchUnits["Rover Scout"])>Number(availableArmy["Rover Scout"]||0)} onClick={prepareMarch}>{t("Send reconnaissance","Изпрати шпионаж")}</button>
               <button onClick={()=>setMarchDraft(null)}>{t("← Back to mission types","← Към видовете мисии")}</button>
             </div> : <>
-            <CampaignArmy available={availableArmy} selected={marchUnits} onChange={setMarchUnits} limit={marchConstraint}
-              initialPercentage={marchDraft.target.type==="mothership"?100:0}/>
+            <CampaignArmy available={availableArmy} selected={marchUnits} onChange={setMarchUnits} limit={marchConstraint}/>
             {(marchDraft.type==="Attack"||marchDraft.type==="Support")&&(()=>{
               const defense=marchDraft.type==="Support";
               const presets=defense?defensePresets:attackPresets;
               const names=defense?defenseNames:attackNames;
               return <div style={{margin:"12px 0"}}>
                 <label>{defense?t("Defense formation","Формация за защита"):t("Attack formation","Формация за атака")}{" "}
-                  <select value={marchFormationSlot} onChange={event=>{
-                    const slot=event.target.value;setMarchFormationSlot(slot);setFormationRows(presets[slot]||defaultFormation(defense));
+                  <select value={marchFormationSlot} disabled={formationBusy} onChange={event=>{
+                    const slot=event.target.value;
+                    setMarchFormationSlot(slot);
+                    setFormationRows(presets[slot]||defaultFormation(defense));
+                    if(!defense)setMarchUnits(restoreArmy(formationSettings.attackQuantities?.[slot]||{},availableArmy,marchConstraint));
+                    setFormationMessage("");
                   }}>
                     <option value="default">{defense?t("Standard defense","Стандартна защита"):t("Standard attack","Стандартна атака")}</option>
-                    {[1,2,3,4,5].map(slot=><option key={slot} value={slot} disabled={!presets[slot]}>{names[slot]||(defense?t("Defense formation","Формация за защита"):t("Attack formation","Формация за атака"))+" "+slot}</option>)}
+                    {(defense?customFormationSlots:attackFormationSlots).map(slot=><option key={slot} value={slot} disabled={!presets[slot]}>
+                      {defense?(names[slot]||t("Defense formation","Формация за защита")+" "+slot):attackName(slot)}
+                    </option>)}
                   </select>
                 </label>
+                {!defense&&<div className="campaign-actions">
+                  <button type="button" disabled={formationBusy||!presets[marchFormationSlot]||overCampaignLimit}
+                    onClick={()=>saveFormation({slot:Number(marchFormationSlot),quantities:marchUnits})}>
+                    {t("Save quantities to this formation","Запази количествата в тази формация")}
+                  </button>
+                  {formationMessage&&<span role="status">{localLabel(formationMessage)}</span>}
+                </div>}
                 <details><summary>{t("Preview formation","Преглед на формацията")}</summary>
                   <CampaignFormation formation={selectedFormation}/>
                 </details>
@@ -1637,15 +1669,17 @@ function Map() {
                   setFormationMode(mode);
                   const nextPresets=mode==="defense"?defensePresets:attackPresets;
                   const nextNames=mode==="defense"?defenseNames:attackNames;
-                  setPresetRows(nextPresets[presetSlot]||{});
-                  setPresetName(nextNames[presetSlot]||"");
+                  const slot=mode==="defense"&&!customFormationSlots.includes(presetSlot)?1:presetSlot;
+                  setPresetSlot(slot);
+                  setPresetRows(nextPresets[slot]||{});
+                  setPresetName(nextNames[slot]||"");
                 }}
                 style={{padding:"9px 16px",border:"1px solid #69a5c2",borderRadius:6,color:"#edf6ff",background:formationMode===mode?"#26765e":"#20384d"}}>
                 {mode==="attack"?t("Attack formations","Формации за атака"):t("Defense formations","Формации за защита")}
               </button>)}
             </div>
             <div style={{display:"flex",gap:8,flexWrap:"wrap",margin:"12px 0"}}>
-              {[1,2,3,4,5].map(slot=>{
+              {(formationMode==="defense"?customFormationSlots:attackFormationSlots).map(slot=>{
                 const saved=(formationMode==="defense"?defensePresets:attackPresets)[slot];
                 const name=(formationMode==="defense"?defenseNames:attackNames)[slot];
                 return <button key={slot} type="button" aria-pressed={presetSlot===slot}
@@ -1655,7 +1689,7 @@ function Map() {
                     setPresetName((formationMode==="defense"?defenseNames:attackNames)[slot]||"");
                   }}
                   style={{padding:"9px 12px",border:"1px solid #69a5c2",borderRadius:6,color:"#edf6ff",background:presetSlot===slot?"#27657e":"#20384d"}}>
-                  {name||t("Formation","Формация")+" "+slot}{saved?"":t(" (empty)"," (празен)")}
+                  {name||(builtInAttackNames[slot]?attackName(slot):t("Formation","Формация")+" "+slot)}{saved?"":t(" (empty)"," (празен)")}
                 </button>;
               })}
             </div>
@@ -1666,15 +1700,20 @@ function Map() {
             <FormationBoard key={formationMode+"-"+presetSlot} rows={presetRows} setRows={setPresetRows} />
             <div style={{position:"sticky",bottom:0,zIndex:5,display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",padding:"12px 8px",background:"#122334",borderTop:"1px solid #69a5c2"}}>
               <strong>{units.filter(unit => presetRows[unit]).length} / {units.length} {t("troops placed","войници подредени")}</strong>
-              <button type="button" disabled={formationBusy || !units.every(unit => presetRows[unit]) || !presetName.trim()}
+              <button type="button" disabled={formationBusy || !units.every(unit => presetRows[unit]) || (!presetName.trim()&&!builtInAttackNames[presetSlot])}
                 onClick={()=>saveFormation({mode:formationMode,slot:presetSlot,rows:presetRows,name:presetName.trim()})}
-                style={{padding:"10px 20px",fontWeight:"bold",background:"#26765e",color:"white",border:"1px solid #8fe0a5",borderRadius:6,opacity:formationBusy || !units.every(unit => presetRows[unit]) || !presetName.trim() ? .7 : 1}}>
+                style={{padding:"10px 20px",fontWeight:"bold",background:"#26765e",color:"white",border:"1px solid #8fe0a5",borderRadius:6,opacity:formationBusy || !units.every(unit => presetRows[unit]) || (!presetName.trim()&&!builtInAttackNames[presetSlot]) ? .7 : 1}}>
                 {formationBusy ? t("Saving…","Запазване…") : t("Save Formation","Запази формацията")}
+              </button>
+              <button type="button" disabled={formationBusy||!units.every(unit=>presetRows[unit])}
+                onClick={()=>saveFormation({defenseLayout:presetRows})}>
+                {t("Save this formation for defense","Запази тази формация за защита")}
               </button>
             </div>
             {!units.every(unit => presetRows[unit]) && <p>{t("Place every troop in one of the 28 cells to save this formation.","Постави всички войници в някоя от 28-те клетки, за да запазиш формацията.")}</p>}
             <p><label>{t("Active defense formation","Активна отбранителна формация")}{" "}
-              <select disabled={formationBusy} value={formationSettings.defenseSlot || 0} onChange={event=>saveFormation({defenseSlot:Number(event.target.value)})}>
+              <select disabled={formationBusy} value={formationSettings.defenseLayout?"saved-layout":formationSettings.defenseSlot||0} onChange={event=>saveFormation({defenseSlot:Number(event.target.value)})}>
+                {formationSettings.defenseLayout&&<option value="saved-layout" disabled>{t("Saved defense layout","Запазена отбранителна подредба")}</option>}
                 <option value={0}>{t("Default Defense","Стандартна защита")}</option>
                 {Object.keys(defensePresets).map(slot=><option key={slot} value={slot}>{defenseNames[slot]||t("Defense formation","Формация за защита")+" "+slot}</option>)}
               </select>

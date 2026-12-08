@@ -38,7 +38,7 @@ const alienBases = require("../src/shared/alienBases");
 const alienBaseCombat = require("./alienBaseCombat");
 const {rarityByStars,rarityBonusPercent,rarityUnlockLevel,rollEquipmentBonuses,normalizeEquipmentItem,equipmentCombatBonuses,forgeSlotPercent} = require("../src/shared/cyberKnightEquipment");
 const spaceStations = require("../src/shared/spaceStations");
-const {units: formationUnits, marchLimit, defaultFormation, normalizeFormation} = require("../src/shared/formations");
+const {units: formationUnits, marchLimit, defaultFormation, normalizeFormation, customFormationSlots, attackFormationSlots, builtInAttackNames} = require("../src/shared/formations");
 const {cargoDepotLimits,baseProductionPerHour,unitUpgradeLabReduction,specialUnitCombatBonuses,unitPrice,upgradePrice,unitRequirement,buildingMaxLevel,buildingRequirements,buildingDuration,buildingPrice,unitTrainingDuration,unitUpgradeDetails,armyTravelDuration} = require("../src/shared/unitEconomy");
 const tutorialMissions = require("../shared/tutorialMissions");
 const Database = require("better-sqlite3");
@@ -2563,37 +2563,62 @@ class DatabaseManager {
     const legacyNames = storedNames.attack || storedNames.defense ? {} : storedNames;
     const normalizeSlots = source => Object.fromEntries(Object.entries(source || {})
       .map(([slot, formation]) => [slot, normalizeFormation(formation)]));
-    const attackPresets = normalizeSlots(hasSplitPresets ? stored.attack : legacyPresets);
+    const presets = normalizeSlots(hasSplitPresets ? stored.attack : legacyPresets);
     const defensePresets = normalizeSlots(stored.defense || {});
     const attackNames = hasSplitPresets ? (storedNames.attack || {}) : legacyNames;
     const defenseNames = hasSplitPresets ? (storedNames.defense || {}) : {};
     const defenseSlot = row?.defense_slot || 0;
-    return {presets:attackPresets,names:attackNames,attackPresets,attackNames,defensePresets,defenseNames,defenseSlot};
+    const attackPresets = {...presets};
+    for(const slot of Object.keys(builtInAttackNames)){
+      attackPresets[slot] ??= normalizeFormation(defaultFormation());
+    }
+    const defenseLayout = stored.defenseLayout || null;
+    const attackQuantities = stored.attackQuantities || {};
+    return {presets,names:attackNames,attackPresets,attackNames,attackQuantities,defensePresets,defenseNames,defenseSlot,defenseLayout};
   }
 
-  saveFormation(userId, slot, rows, defenseSlot, name, mode="attack") {
+  saveFormation(userId, slot, rows, defenseSlot, name, mode="attack", quantities, defenseLayout) {
+    const validLayout=layout=>layout&&typeof layout==="object"&&!Array.isArray(layout)
+      &&Object.keys(layout).every(key=>key==="columns"||formationUnits.includes(key))
+      &&formationUnits.every(unit=>Number.isInteger(layout[unit])&&layout[unit]>=1&&layout[unit]<=4);
     return db.transaction(()=>{
       const settings=this.getFormations(userId);
       if(rows!==undefined){
         if(!["attack","defense"].includes(mode)) return {error:"Choose attack or defense formation."};
-        if(!Number.isInteger(slot)||slot<1||slot>5||!rows||typeof rows!=="object"||Array.isArray(rows)
-          || Object.keys(rows).some(key => key !== "columns" && !formationUnits.includes(key))
-          || !formationUnits.every(unit=>Number.isInteger(rows[unit])&&rows[unit]>=1&&rows[unit]<=4)){
-          return {error:"Choose formation slot 1–5 and a valid row for every unit."};
+        const slots=mode==="attack"?attackFormationSlots:customFormationSlots;
+        if(!slots.includes(slot)||!validLayout(rows)){
+          return {error:"Choose a formation slot and a valid row for every unit."};
         }
-        if(typeof name !== "string" || !name.trim() || name.trim().length > 32) return {error:"Enter a formation name up to 32 characters."};
+        if(typeof name!=="string"||(!name.trim()&&!(mode==="attack"&&builtInAttackNames[slot]))||name.trim().length>32) return {error:"Enter a formation name up to 32 characters."};
         const presets = mode === "defense" ? settings.defensePresets : settings.attackPresets;
         const names = mode === "defense" ? settings.defenseNames : settings.attackNames;
         presets[slot]=normalizeFormation(rows);
-        names[slot]=name.trim();
+        if(mode==="attack")settings.presets[slot]=presets[slot];
+        if(name.trim())names[slot]=name.trim();
+        else delete names[slot];
+      }
+      if(quantities!==undefined){
+        if(mode!=="attack"||!attackFormationSlots.includes(slot)||!Object.hasOwn(settings.attackPresets,slot)
+          ||!quantities||typeof quantities!=="object"||Array.isArray(quantities)
+          ||Object.entries(quantities).some(([unit,count])=>!formationUnits.includes(unit)||!Number.isSafeInteger(count)||count<0)
+          ||armyPopulation(quantities)>marchLimit){
+          return {error:"Choose a saved attack formation and quantities within the march population limit."};
+        }
+        settings.attackQuantities[slot]=quantities;
       }
       if(defenseSlot!==undefined){
-        if(!Number.isInteger(defenseSlot)||defenseSlot<0||defenseSlot>5||(defenseSlot!==0&&!settings.defensePresets[defenseSlot])){
+        if(defenseSlot!==0&&(!customFormationSlots.includes(defenseSlot)||!settings.defensePresets[defenseSlot])){
           return {error:"Choose the default defense or a saved defense formation."};
         }
         settings.defenseSlot=defenseSlot;
+        settings.defenseLayout=null;
       }
-      const storedPresets={attack:settings.attackPresets,defense:settings.defensePresets};
+      if(defenseLayout!==undefined){
+        if(!validLayout(defenseLayout))return {error:"Choose a valid defense layout for every unit."};
+        settings.defenseLayout=normalizeFormation(defenseLayout);
+      }
+      const storedPresets={attack:settings.presets,defense:settings.defensePresets,
+        attackQuantities:settings.attackQuantities,defenseLayout:settings.defenseLayout};
       const storedNames={attack:settings.attackNames,defense:settings.defenseNames};
       db.prepare(`INSERT INTO player_formations(user_id,presets,defense_slot,names) VALUES (?,?,?,?)
         ON CONFLICT(user_id) DO UPDATE SET presets=excluded.presets,defense_slot=excluded.defense_slot,names=excluded.names`)
@@ -2769,7 +2794,7 @@ class DatabaseManager {
         continue;
       }
       const defence=this.getFormations(mission.defender_id);
-      const defenseRows=defence.defenseSlot ? defence.defensePresets[defence.defenseSlot] : null;
+      const defenseRows=defence.defenseLayout || defence.defensePresets[defence.defenseSlot];
       const fallback=defaultFormation(true);
       const defenseFormation=Object.entries(defender.army).filter(([,count])=>Number(count)>0).map(([unit,count])=>({
         unit,count,row:defenseRows?.[unit]||fallback[unit]||1,column:defenseRows?.columns?.[unit]

@@ -219,7 +219,7 @@ function settleAttack(db, game, attack, now) {
     const homeArmy = attack.station_id ? JSON.parse(owner?.army || "{}") : current.army;
     const deployed = Object.fromEntries(Object.entries(homeArmy).filter(([unit,count])=>Object.hasOwn(playerTypes,unit)&&count>0));
     const npcGear = equipmentCombatBonuses(snapshot.knight?.equippedItems||{});
-    const defender = humanDefense(game,attack.player_id,deployed,now,npcGear,undefined,owner?.knight_level);
+    const defender = humanDefense(game,attack.player_id,deployed,now,npcGear,undefined,owner?.knight_level,!attack.station_id);
     const stationed = attack.station_id ? [] : allianceDefense.stationed(db,game,attack.player_id,now,npcGear);
     const eligibleSupport = attack.station_id ? stationTroops.filter(row=>row!==owner).slice(0,maxSupport) :
       support.filter(row=>row.arrives_at<=now && row.recall_started_at==null && sameAlliance(db,row.sender_id,attack.player_id)).slice(0,maxSupport-stationed.length);
