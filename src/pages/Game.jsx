@@ -32,7 +32,7 @@ import {importLocalReportReads} from "../shared/reportReads";
 import {gatheringReportNoticeText,isGatheringReportNotice} from "../shared/gatheringReports";
 import useAllianceMessageReads from "../utils/useAllianceMessageReads";
 import {useNotificationReads} from "../utils/useNotificationReads";
-import labyrinthKnightArt from "../images/cyber-knight-expanded.jpg";
+import labyrinthKnightArt from "../images/cyber-knight-leaving-earth.jpg";
 import labyrinthMonsterArt from "../images/labyrinth-monster.svg";
 import labyrinthCavernArt from "../images/labyrinth-cavern.svg";
 import AVATARS from "../shared/avatarCatalog";
@@ -553,7 +553,7 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
               <strong>Cyber Knight</strong>
               <div style={{background:"#162136",border:"1px solid #3bb3e6",borderRadius:8,overflow:"hidden",margin:"8px auto",maxWidth:320,height:20}}><div style={{width:Math.max(0,100*(labyrinthBattle?.knightHp??labyrinth.knight?.maxHp??1)/(labyrinthBattle?.knight?.maxHp||labyrinth.knight?.maxHp||1))+"%",height:"100%",background:"linear-gradient(90deg,#15934b,#53ef91)",transition:"width .5s"}}/></div>
               <div>{Number(labyrinthBattle?.knightHp??labyrinth.knight?.maxHp??0).toLocaleString(locale)} / {Number(labyrinthBattle?.knight?.maxHp||labyrinth.knight?.maxHp||0).toLocaleString(locale)} {t("HP","живот")}</div>
-              <img src={labyrinthKnightArt} alt={t("Cyber Knight in plasma armor with blaster","Cyber Knight с плазмена броня и бластер")} style={{width:"min(100%,320px)",height:300,objectFit:"contain",objectPosition:"center",borderRadius:12,maskImage:"linear-gradient(to bottom,#000 70%,transparent 100%)",filter:"drop-shadow(0 0 18px #13b5fc)",animation:labyrinthImpact?"labyrinthHeroStrike .65s ease-out":"none"}} key={"knight"+labyrinthImpact}/>
+              <img src={labyrinthKnightArt} alt={t("Cyber Knight in armor","Cyber Knight в броня")} style={{width:"min(100%,320px)",height:300,objectFit:"contain",objectPosition:"center",borderRadius:12,maskImage:"linear-gradient(to bottom,#000 70%,transparent 100%)",filter:"drop-shadow(0 0 18px #13b5fc)",animation:labyrinthImpact?"labyrinthHeroStrike .65s ease-out":"none"}} key={"knight"+labyrinthImpact}/>
             </div>
             <div style={{textAlign:"center"}}>
               <strong>{label(displayedMonster?.name)}</strong>

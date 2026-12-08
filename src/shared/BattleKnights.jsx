@@ -4,7 +4,7 @@ import React from "react";
 import {useLanguage} from "../language";
 import {PlasmaGearIcon} from "../pages/CyberKnightPanel";
 import {protocolLabels} from "./cyberKnightEquipment";
-import cyberKnight from "../images/cyber-knight-expanded.jpg";
+import cyberKnight from "../images/cyber-knight-leaving-earth.jpg";
 import "./BattleKnights.css";
 
 const left = ["HELMET","ARMOR","BOOTS"];
