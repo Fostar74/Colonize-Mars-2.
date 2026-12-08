@@ -21,22 +21,22 @@ function reservedForAttack(db, recipient) {
   )`).get(recipient,recipient).n || 0;
 }
 
-function formation(game, ownerId, army, defaults=defaultFormation(true)) {
+function formation(game, ownerId, army, defaults=defaultFormation(true), home=true) {
   const presets=game.getFormations(ownerId);
-  const rows=presets.defensePresets?.[presets.defenseSlot] || {};
+  const rows=(home&&presets.defenseLayout) || presets.defensePresets?.[presets.defenseSlot] || {};
   return Object.entries(army).filter(([,count])=>count>0).map(([unit,count])=>({
     unit,count,row:rows[unit]||defaults[unit]||1,column:rows.columns?.[unit],
   }));
 }
 
-function humanDefense(game, ownerId, army, at, enemyGear={}, defaults, knightLevel) {
+function humanDefense(game, ownerId, army, at, enemyGear={}, defaults, knightLevel, home=true) {
   const level=knightLevel ?? (game.knightOnReinforcement?.(ownerId)?0:game.knightLevelForReport?.(ownerId)??1);
   const current=game.syncGame(ownerId,at);
   const equipped=level?game.getUserEquipment(ownerId)?.equippedItems||{}:{};
   const gear=equipmentCombatBonuses(equipped);
   const protocols=game.protocolCombatBonuses(ownerId,gear,enemyGear);
   const alliance=current?.allianceBonuses||{};
-  return {ownerId,army,formation:formation(game,ownerId,army,defaults),equipped,gear,knight:level?{kind:"cyber",level,equipped}:false,bonuses:{
+  return {ownerId,army,formation:formation(game,ownerId,army,defaults,home),equipped,gear,knight:level?{kind:"cyber",level,equipped}:false,bonuses:{
     ...protocols,protocolTrace:protocols,unitUpgrades:current?.unitUpgrades,unitResearch:alliance.units,
     allAttack:Number(alliance.attack)||0,allHealth:protocols.allHealth+(Number(alliance.health)||0),
     unitEffects:gear.unitEffects,enemyDebuffs:gear.enemyDebuffs,
@@ -57,7 +57,7 @@ function stationed(db,game,recipient,at,enemyGear={},limit=maxSupport) {
 }
 
 function supportDefense(game,ownerId,army,at,enemyGear,snapshot,knightLevel) {
-  const force=humanDefense(game,ownerId,army,at,enemyGear,undefined,knightLevel===null?(game.knightLevelForReport?.(ownerId)??1):knightLevel);
+  const force=humanDefense(game,ownerId,army,at,enemyGear,undefined,knightLevel===null?(game.knightLevelForReport?.(ownerId)??1):knightLevel,false);
   if(snapshot)force.formation=formationWithArmy(JSON.parse(snapshot).groups,army)??force.formation;
   return force;
 }

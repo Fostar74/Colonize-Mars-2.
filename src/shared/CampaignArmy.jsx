@@ -3,8 +3,9 @@ import {useLanguage} from "../language";
 import {units,cellsPerRow} from "./formations";
 import {ReportTroopTile} from "./TroopRoster";
 import UnitArtwork from "./UnitArtwork";
+import {categories} from "./unitEconomy";
 import {armyPopulation} from "./unitProfiles";
-import {adjustUnit,armySize,campaignCargo,proportionalArmy} from "./campaignArmy";
+import {adjustUnit,armySize,campaignCargo,proportionalArmy,selectCategory,unitSelectionMax} from "./campaignArmy";
 import "./CampaignArmy.css";
 
 const fmt=(value,locale)=>Number(value||0).toLocaleString(locale);
@@ -49,43 +50,55 @@ export function CampaignFormation({formation,reportLosses}) {
   </div>;
 }
 
-export default function CampaignArmy({available,selected,onChange,limit,initialPercentage=0}) {
+export default function CampaignArmy({available,selected,onChange,limit}) {
   const {t,label,locale}=useLanguage();
-  const [percentage,setPercentage]=useState(initialPercentage);
-  const [selectedUnit,setSelectedUnit]=useState(()=>units.find(unit=>available[unit]>0)||units[0]);
-  const [adjusted,setAdjusted]=useState(false);
-  const selectionLimit=limit.basis==="population"?{...limit,max:null}:limit;
+  const [slider,setSlider]=useState(null);
   const choose=value=>{
-    setPercentage(value);
-    setAdjusted(false);
-    onChange(proportionalArmy(available,value,selectionLimit));
-  };
-  const adjust=value=>{
-    setAdjusted(true);
-    onChange(adjustUnit(selected,available,selectedUnit,value,selectionLimit));
+    const army=proportionalArmy(available,value,limit);
+    setSlider({army,value});
+    onChange(army);
   };
   const population=armyPopulation(selected);
   const capacity=limit.basis==="population"&&limit.max!==null?limit.max-population:null;
+  const maximum=Math.min(limit.max??Infinity,armySize(available,limit.basis));
+  const percentage=slider?.army===selected?slider.value:maximum?Math.min(100,Math.round(100*armySize(selected,limit.basis)/maximum)):0;
+  const categoryLabels={
+    Ground:["Ground","Наземни"], Ranged:["Ranged","Далекобойни"], Mobile:["Mobile","Мобилни"],
+    "Heavy Systems":["Heavy machines","Тежки машини"], Elite:["Elite","Елитни"],
+  };
   return <section className="campaign-selector">
     <div className="campaign-stats" aria-live="polite">
       <span>{t("Available home army population","Налична популация на армията в базата")} <strong>{fmt(armyPopulation(available),locale)}</strong></span>
       <span>{t("Selected population","Избрана популация")} <strong>{fmt(population,locale)}{limit.max!==null&&limit.basis==="population"&&" / "+fmt(limit.max,locale)}</strong></span>
-      {capacity!==null&&<span>{capacity<0?t("Population to remove","Популация за премахване"):t("Remaining capacity","Оставащ капацитет")} <strong>{fmt(Math.abs(capacity),locale)}</strong></span>}
+      {capacity!==null&&<span>{t("Remaining capacity","Оставащ капацитет")} <strong>{fmt(capacity,locale)}</strong></span>}
       {limit.basis==="troops"&&<span>{t("Troops","Войници")} <strong>{fmt(armySize(selected,"troops"),locale)} / {fmt(limit.max,locale)}</strong></span>}
-      {limit.max===null&&<span>{t("Population limit","Лимит на популацията")} <strong>{t("None","Няма")}</strong></span>}
       <span>{t("Cargo capacity","Товароносимост")} <strong>{fmt(campaignCargo(selected),locale)}</strong></span>
     </div>
-    <label className="campaign-slider">{t("Select a percentage of the entire army","Избери процент от цялата армия")} <strong>{percentage}%</strong>
-      {adjusted&&<small> · {t("Manually adjusted","Ръчно коригирана")}</small>}
+    <label className="campaign-slider">{t("Percentage of march maximum","Процент от максимума за похода")} <strong>{percentage}%</strong>
       <input type="range" min="0" max="100" step="1" value={percentage} onChange={event=>choose(Number(event.target.value))} />
     </label>
     <div className="campaign-actions">
-      {[[25,"¼"],[50,"½"],[75,"¾"],[100,t("ALL","ВСИЧКИ")],[0,t("CLEAR","ИЗЧИСТИ")]].map(([value,text])=><button key={value} type="button" onClick={()=>choose(value)}>{text}</button>)}
+      {[[25,"¼"],[50,"½"],[75,"¾"],[100,t("MAX","МАКС")],[0,t("CLEAR","ИЗЧИСТИ")]].map(([value,text])=><button key={value} type="button" onClick={()=>choose(value)}>{text}</button>)}
     </div>
-    <CampaignUnits army={selected} available={available} selectedUnit={selectedUnit} onSelect={setSelectedUnit}/>
-    <label className="campaign-adjust">{label(selectedUnit)} · {t("Selected quantity","Избрано количество")}
-      <input type="number" min="0" max={Number(available[selectedUnit]||0)} value={selected[selectedUnit]||0}
-        onChange={event=>adjust(event.target.value)}/>
-    </label>
+    <div className="campaign-actions" role="group" aria-label={t("Select all by category","Избери всички по категория")}>
+      {Object.entries(categories).map(([category,members])=><button key={category} type="button"
+        onClick={()=>onChange(selectCategory(selected,available,members,limit))}>{t(...categoryLabels[category])}</button>)}
+    </div>
+    <div className="campaign-units" aria-label={t("Army units","Военни единици")} tabIndex={0}>
+      {units.map(unit=>{
+        const name=label(unit);
+        const max=unitSelectionMax(selected,available,unit,limit);
+        const change=event=>onChange(adjustUnit(selected,available,unit,event.target.value,limit));
+        return <article key={unit} className="campaign-unit">
+          <UnitArtwork unit={unit}/>
+          <strong>{name}</strong>
+          <span>{t("Available","Налични")} {fmt(available[unit],locale)}</span>
+          <input type="range" aria-label={name+" · "+t("Quantity slider","Плъзгач за количество")}
+            min="0" max={max} step="1" value={selected[unit]||0} disabled={!max} onChange={change}/>
+          <input type="number" aria-label={name+" · "+t("Selected quantity","Избрано количество")}
+            min="0" max={max} step="1" value={selected[unit]||0} disabled={!max} onChange={change}/>
+        </article>;
+      })}
+    </div>
   </section>;
 }

@@ -3,7 +3,7 @@ const assert=require("node:assert/strict");
 const {units,defaultFormation,normalizeFormation}=require("../src/shared/formations");
 const {cargoCapacity}=require("../src/shared/unitEconomy");
 const {armyPopulation}=require("../src/shared/unitProfiles");
-const {adjustUnit,armySize,campaignCargo,campaignFormation,campaignLimit,proportionalArmy,campaignTravel}=require("../src/shared/campaignArmy");
+const {adjustUnit,armySize,campaignCargo,campaignFormation,campaignLimit,proportionalArmy,restoreArmy,campaignTravel}=require("../src/shared/campaignArmy");
 
 test("the slider allocates all 17 available units proportionally at each shortcut and at 17%",()=>{
   assert.equal(units.length,17);
@@ -35,6 +35,18 @@ test("campaign limits retain their existing basis and cap proportional and indiv
     assert.equal(adjustUnit(edited,army,units[0],-1,limit)[units[0]],0);
   }
   assert.ok(armyPopulation(proportionalArmy(army,100,campaignLimit("Support",{})))<=50000);
+});
+
+test("saved quantities are restored using only the saved unit types, stock and cap",()=>{
+  const limit={max:27,basis:"population"};
+  const available={"AI General":1,"Gene Warrior":200,"Railgunner":3,"Explorer Trooper":5000};
+  const saved={"AI General":6,"Gene Warrior":3,"Railgunner":9};
+  const restored=restoreArmy(saved,available,limit);
+  assert.equal(armyPopulation(restored),23);
+  assert.ok((restored["AI General"]||0)<=1);
+  assert.deepEqual(restoreArmy(saved,available,{...limit,max:50000}),{"AI General":1,"Gene Warrior":3,"Railgunner":3});
+  assert.equal(restored.Railgunner,3);
+  assert.equal(restored["Explorer Trooper"],undefined);
 });
 
 test("formation and travel previews preserve preset positions, default combat rows and invasion timing",()=>{
@@ -70,6 +82,30 @@ test("one multi-unit support march reserves one slot, snapshots its formation an
     const [sender,receiver]=["CampaignSender","CampaignReceiver"].map(name=>game.createUser(name+"@example.test",name,"fixture").userId);
     game.runtime(sender);
     game.runtime(receiver);
+    const legacy=normalizeFormation(defaultFormation());
+    sql.prepare("INSERT INTO player_formations(user_id,presets,names) VALUES (?,?,?)")
+      .run(sender,JSON.stringify({1:legacy}),JSON.stringify({1:"Legacy"}));
+    const initial=game.getFormations(sender);
+    assert.deepEqual(Object.keys(initial.attackPresets),["1","6","7","8"]);
+    assert.deepEqual(Object.keys(game.getFormations(receiver).attackPresets),["6","7","8"]);
+    assert.deepEqual(initial.presets,{1:legacy});
+    game.saveFormation(sender,6,undefined,undefined,undefined,"attack",{"AI General":123});
+    game.saveFormation(sender,7,undefined,undefined,undefined,"attack",{"Gene Warrior":45});
+    assert.ok(game.saveFormation(sender,6,undefined,undefined,undefined,"attack",{"AI General":5001}).error);
+    const layout=normalizeFormation(defaultFormation(true));
+    game.saveFormation(sender,6,layout,undefined,"Modified", "attack");
+    game.saveFormation(sender,undefined,undefined,undefined,undefined,undefined,undefined,layout);
+    const settings=game.getFormations(sender);
+    assert.deepEqual(settings.attackQuantities,{6:{"AI General":123},7:{"Gene Warrior":45}});
+    assert.equal(settings.attackNames[1],"Legacy");
+    assert.deepEqual(settings.attackPresets[1],legacy);
+    assert.deepEqual(settings.attackPresets[6],layout);
+    const {formation}=require("../database/allianceDefense");
+    const home={"Railgunner":60000};
+    assert.deepEqual(formation(game,sender,home),campaignFormation(home,layout,true));
+    assert.equal(formation(game,sender,home,undefined,false)[0].column,undefined);
+    game.saveFormation(sender,undefined,undefined,0);
+    assert.equal(game.getFormations(sender).defenseLayout,null);
     assert.equal(game.createAlliance(sender,"Campaign Fleet").error,undefined);
     const alliance=game.allianceState(sender).alliance.id;
     sql.prepare("INSERT INTO alliance_members(user_id,alliance_id) VALUES (?,?)").run(receiver,alliance);

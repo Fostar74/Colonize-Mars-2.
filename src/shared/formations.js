@@ -3,6 +3,14 @@ const {categories} = require("./unitEconomy");
 const units = Object.values(categories).flat();
 const cellsPerRow = 7;
 const marchLimit = 50000;
+const customFormationSlots = [1,2,3,4,5];
+const attackFormationTypes = {mothership:6,alien:7,castle:8};
+const builtInAttackNames = {
+  6:["Mothership Attack","Атака на кораба майка"],
+  7:["Alien Base Attack","Атака на извънземна база"],
+  8:["PvP Attack","PvP атака"],
+};
+const attackFormationSlots = [...customFormationSlots,...Object.values(attackFormationTypes)];
 
 function defaultFormation(defense = false) {
   const rows = defense
@@ -37,4 +45,4 @@ function normalizeFormation(formation) {
   return { ...result, columns };
 }
 
-module.exports = {units, marchLimit, cellsPerRow, defaultFormation, normalizeFormation};
+module.exports = {units, marchLimit, cellsPerRow, defaultFormation, normalizeFormation, customFormationSlots, attackFormationSlots, attackFormationTypes, builtInAttackNames};
