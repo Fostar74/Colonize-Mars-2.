@@ -5,7 +5,7 @@ import craftingCosts from "../shared/craftingCosts";
 import {rarityUnlockLevel,protocolLabels,protocolRanges,unitRanges} from "../shared/cyberKnightEquipment";
 import GameProgressManager from "../utils/gameProgress";
 import NovaPanel from "./NovaPanel";
-import cyberKnight from "../images/cyber-knight-leaving-earth.jpg";
+import cyberKnight from "../images/cyber-knight-continues.jpg";
 
 export function PlasmaGearIcon({slot}) {
   const common={fill:"none",stroke:"currentColor",strokeWidth:2.4,strokeLinecap:"round",strokeLinejoin:"round"};

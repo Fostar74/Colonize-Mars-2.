@@ -32,7 +32,7 @@ import {importLocalReportReads} from "../shared/reportReads";
 import {gatheringReportNoticeText,isGatheringReportNotice} from "../shared/gatheringReports";
 import useAllianceMessageReads from "../utils/useAllianceMessageReads";
 import {useNotificationReads} from "../utils/useNotificationReads";
-import labyrinthKnightArt from "../images/cyber-knight-leaving-earth.jpg";
+import labyrinthKnightArt from "../images/cyber-knight-continues.jpg";
 import labyrinthMonsterArt from "../images/labyrinth-monster.svg";
 import labyrinthCavernArt from "../images/labyrinth-cavern.svg";
 import AVATARS from "../shared/avatarCatalog";
