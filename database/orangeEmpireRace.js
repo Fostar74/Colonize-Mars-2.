@@ -1,11 +1,8 @@
-const {dayMs,periodAt}=require("../src/shared/hiddenFortress");
-const {marchLimit,defaultFormation}=require("../src/shared/formations");
+const {periodAt}=require("../src/shared/hiddenFortress");
 const spaceStations=require("../src/shared/spaceStations");
-const tactics=require("./orangeEmpireTactics");
 const rules=require("./earthStationRules");
 const earth=require("./earthChapter");
-const missions=require("./alienMissionRules");
-const {xpForKills}=require("./combatXp");
+const {trainingMs}=require("./alienMissionRules");
 
 function migrate(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS orange_empire_crystal_wallets (
@@ -43,7 +40,7 @@ function settleHospital(state,now) {
   const queue=state.alienHospital||[];
   let changed=false;
   for(const entry of queue){
-    const pending=Math.min(entry.count,Math.max(0,Math.ceil((entry.end-now)/missions.trainingMs(entry.unit))));
+    const pending=Math.min(entry.count,Math.max(0,Math.ceil((entry.end-now)/trainingMs(entry.unit))));
     if(pending===entry.count)continue;
     state.army[entry.unit]=(state.army[entry.unit]||0)+entry.count-pending;
     entry.count=pending;
@@ -53,68 +50,12 @@ function settleHospital(state,now) {
   return changed;
 }
 
-function admit(state,wounds,now) {
-  if(!Object.keys(wounds).length)return;
-  state.alienHospital ||= [];
-  let end=Math.max(now,state.alienHospital.at(-1)?.end||0);
-  for(const [unit,count] of Object.entries(wounds)){
-    end+=count*missions.trainingMs(unit);
-    state.alienHospital.push({unit,count,end});
-  }
-}
-
-function runMissions(db,game,now) {
-  const {day}=periodAt(now);
-  const slot=Math.floor((now-day)/(dayMs/missions.dailyLimit));
-  const used=db.prepare("SELECT slot FROM orange_empire_alien_missions WHERE commander_id=? AND day=?");
-  const busy=db.prepare(`SELECT 1 FROM orange_empire_attacks WHERE commander_id=? AND returned_at IS NULL
-    AND (returns_at IS NULL OR returns_at>?) LIMIT 1`);
-  const insert=db.prepare("INSERT INTO orange_empire_alien_missions(commander_id,day,slot,level,started_at,result) VALUES (?,?,?,?,?,'{}')");
-  const saveReport=db.prepare("UPDATE orange_empire_alien_missions SET result=? WHERE id=?");
+function settleHospitals(db,now) {
   const saveState=db.prepare("UPDATE orange_empire_commanders SET state=? WHERE id=?");
-  const bank=db.prepare("SELECT red_balance FROM orange_empire_crystal_bank WHERE alliance_id=?").get(rules.orangeId);
-  const formation=defaultFormation();
-  for(const row of db.prepare("SELECT id,state FROM orange_empire_commanders ORDER BY id").all()){
+  for(const row of db.prepare(`SELECT id,state FROM orange_empire_commanders
+    WHERE json_array_length(state,'$.alienHospital')>0`).all()){
     const state=JSON.parse(row.state);
-    const recovered=settleHospital(state,now);
-    const slots=used.all(row.id,day);
-    if(!state.knight?.level||busy.get(row.id,now)||slots.some(played=>played.slot===slot)||slots.length>=missions.dailyLimit){
-      if(recovered)saveState.run(JSON.stringify(state),row.id);
-      continue;
-    }
-    const army=tactics.balancedArmy(state.army,marchLimit,true);
-    if(!Object.keys(army).length){
-      if(recovered)saveState.run(JSON.stringify(state),row.id);
-      continue;
-    }
-    const highest=state.alienHighestDefeated||0;
-    const level=highest>=19&&Number(bank?.red_balance||0)>=100?19:Math.min(20,highest+1);
-    const missionId=Number(insert.run(row.id,day,slot,level,now).lastInsertRowid);
-    const groups=Object.entries(army).map(([unit,count])=>({unit,count,row:formation[unit]}));
-    const result=game.fightOrangeAlienBase(state,level,army,groups);
-    const wounded=missions.woundedTroops(army,result.survivors);
-    for(const [unit,count] of Object.entries(army)){
-      state.army[unit]-=count-Number(result.survivors?.[unit]||0);
-    }
-    admit(state,wounded,now);
-    state.alienPrestige=(state.alienPrestige||0)+1;
-    let crystals={green:0,red:0},reward=null;
-    if(result.victory){
-      state.alienHighestDefeated=Math.max(highest,level);
-      state.alienVictories=(state.alienVictories||0)+1;
-      state.xp=Math.min(Number.MAX_SAFE_INTEGER,Number(state.xp||0)+level*1000);
-      crystals=missions.crystalReward(level);
-      earn(db,row.id,crystals);
-      (state.alienGearInventory ||= []).push(missions.equipmentReward(level,"orange-alien-"+missionId));
-      reward=missions.secondaryReward(level,missionId);
-      if(reward.type==="crafting")state.alienCraftingPoints=(state.alienCraftingPoints||0)+reward.amount;
-      if(reward.type==="resources")for(const resource of ["Gold","Iron","Water","Solar"])state.resources[resource]=(state.resources[resource]||0)+reward.amount;
-      if(reward.type==="army")state.army[reward.unit]=(state.army[reward.unit]||0)+reward.amount;
-    }else{
-      state.xp=Math.min(Number.MAX_SAFE_INTEGER,Number(state.xp||0)+xpForKills(result.creditedKills?.attacker));
-    }
-    saveState.run(JSON.stringify(state),row.id);
-    saveReport.run(JSON.stringify({victory:result.victory,army,survivors:result.survivors,wounded,crystals,reward}),missionId);
+    if(settleHospital(state,now))saveState.run(JSON.stringify(state),row.id);
   }
 }
 
@@ -153,13 +94,13 @@ function build(db,now) {
     .run(now,rules.orangeId);
 }
 
-function tick(db,game,now) {
+function tick(db,now) {
   if(process.env.ORANGE_EMPIRE_ENABLED!=="true")return;
   db.transaction(()=>{
     rules.finishWall(db,"orange_empire_station",now);
     earth.completeSpaceships(db,now);
     if(!db.prepare("SELECT 1 FROM orange_empire_alliance WHERE id=?").get(rules.orangeId))return;
-    runMissions(db,game,now);
+    settleHospitals(db,now);
     db.prepare(`INSERT INTO orange_empire_crystal_bank
       SELECT ?,COALESCE(SUM(green),0),COALESCE(SUM(red),0) FROM orange_empire_crystal_wallets HAVING SUM(green)>0 OR SUM(red)>0
       ON CONFLICT(alliance_id) DO UPDATE SET green_balance=green_balance+excluded.green_balance,red_balance=red_balance+excluded.red_balance`)
