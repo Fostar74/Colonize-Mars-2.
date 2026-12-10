@@ -226,12 +226,15 @@
   overflow:auto; overscroll-behavior:contain; box-sizing:border-box; z-index:2000;
 }
 .earth-incoming-attacks {
-  flex:none; position:relative; z-index:10001; padding:5px 8px; background:#5d2029; color:white;
+  flex:none; padding:5px 8px; background:#5d2029; color:white;
   border-block:1px solid #ff7373; font-size:.85rem;
+  max-height:min(36dvh, 185px); overflow:auto;
 }
-.earth-incoming-attacks > div { display:flex; gap:4px 10px; align-items:center; flex-wrap:wrap; padding-block:2px; }
-.earth-incoming-attacks button { max-width:100%; overflow-wrap:anywhere; text-align:left; }
- .earth-chapter:has(.earth-incoming-attacks) :is(.popup,.earth-settings) {
-  top:var(--incoming-bottom,120px); max-height:calc(100dvh - var(--incoming-bottom,120px) - 18px);
+.earth-incoming-attacks > div {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; padding-block:2px;
 }
-.earth-incoming-attacks { max-height:min(36dvh, 185px); overflow:auto; }
+.earth-incoming-attack-details { display:flex; gap:4px 10px; align-items:center; flex-wrap:wrap; min-width:0; }
+.earth-incoming-attack-details button { max-width:100%; overflow-wrap:anywhere; text-align:left; }
+.earth-incoming-attacks button.earth-incoming-attack-dismiss {
+  display:grid; place-items:center; min-width:44px; min-height:44px; padding:0; font-size:1.35rem;
+}
