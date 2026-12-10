@@ -55,6 +55,17 @@ const saveHospitalAlertIds = (userId,ids) => {
   try { localStorage.setItem(hospitalReadStorageKey(userId),JSON.stringify([...new Set(ids.map(String))])); } catch {}
 };
 
+const attackBannerKey = attack => attack.faction+":"+attack.id+":"+attack.launched_at;
+
+function readDismissedAttackBanners(storageKey) {
+  try {
+    const keys=JSON.parse(localStorage.getItem(storageKey)||"[]");
+    return new Set(Array.isArray(keys)?keys:[]);
+  } catch {
+    return new Set();
+  }
+}
+
 function MarketPanel() {
   const [limits,setLimits]=useState({transaction:0,daily:0});
   const {locale,t,label}=useLanguage();
@@ -647,16 +658,12 @@ function Game() {
   const [questTab,setQuestTab]=useState("main");
   const [showReports,setShowReports]=useState(false);
   const [reportsTab,setReportsTab]=useState("military");
-  const [activePersonalAttacks,setActivePersonalAttacks]=useState(0);
   const [reportUnread,setReportUnread]=useState(null);
   const [hospitalWoundedCount,setHospitalWoundedCount]=useState(0);
   const [hospitalEntries,setHospitalEntries]=useState([]);
-  const [incomingAlert,setIncomingAlert]=useState(false);
-  const incomingPanel=useRef(null);
   const [alliedAttacks,setAlliedAttacks]=useState([]);
   const [attackClockOffset,setAttackClockOffset]=useState(0);
   const [shieldImpact,setShieldImpact]=useState(0);
-  const knownHostileAttacks=useRef(new Set());
   const reportRevision=useRef(0);
   const handleReportsRead=useCallback(summary=>{
     reportRevision.current++;
@@ -737,22 +744,17 @@ function Game() {
     const tab=reportUnread?.unreadKeys?.some(key=>key.startsWith("scout:"))?"espionage":!reportBadge&&economyBadge?(reportUnread.unreadKeys.some(key=>key.startsWith("gathering:"))?"economy":"trade"):"military";
     setReportsTab(tab);
     setShowReports(true);
-    setIncomingAlert(false);
   };
   const toastNotice=toastNotifications.find(item=>!messageNotifications.includes(item))||toastNotifications[0];
   const activeNotice=notifications.find(item=>item.kind==="saturday_invasion_started") || toastNotice;
   const eventNotification=activeNotice?.kind==="saturday_invasion_started" ? activeNotice : null;
-  const showIncomingAlert=incomingAlert&&activePersonalAttacks>0;
-  const activeNoticeId=showIncomingAlert ? null : activeNotice?.id;
+  const activeNoticeId=activeNotice?.id;
   const persistentMessage=activeNotice?.kind==="player_message"||activeNotice?.kind==="game_message";
   useEffect(()=>{
-    if(!showIncomingAlert&&(activeNoticeId==null||persistentMessage))return;
-    const timer=window.setTimeout(()=>{
-      if(showIncomingAlert)setIncomingAlert(false);
-      else dismissNotification(activeNoticeId);
-    },5000);
+    if(activeNoticeId==null||persistentMessage)return;
+    const timer=window.setTimeout(()=>dismissNotification(activeNoticeId),5000);
     return ()=>window.clearTimeout(timer);
-  },[activeNoticeId,dismissNotification,showIncomingAlert,persistentMessage]);
+  },[activeNoticeId,dismissNotification,persistentMessage]);
   useEffect(()=>{
     let active=true;
     const checkBuildVersion=async()=>{
@@ -801,13 +803,7 @@ function Game() {
         if(!firstReport&&impacts.some(id=>!seenImpacts.has(id)))setShieldImpact(Date.now());
         for(const id of impacts)seenImpacts.add(id);
         firstReport=false;
-        const personal=attacks.filter(attack=>String(attack.player_id)===String(userId))
-          .map(attack=>attack.faction+":"+attack.id);
-        setActivePersonalAttacks(personal.length);
         if(revision===reportRevision.current)setReportUnread(data.reportUnread);
-        if(personal.some(id=>!knownHostileAttacks.current.has(id)))setIncomingAlert(true);
-        if(!personal.length)setIncomingAlert(false);
-        knownHostileAttacks.current=new Set(personal);
       }catch{}
     };
     const refreshHospitalAlerts=async()=>{
@@ -1052,18 +1048,14 @@ function Game() {
     else setMessageRecipient("");
   };
 
-  useEffect(()=>{
-    const banner=incomingPanel.current;
-    if(!banner)return;
-    const chapter=banner.parentElement;
-    const measure=()=>chapter.style.setProperty("--incoming-bottom",Math.ceil(banner.getBoundingClientRect().bottom)+"px");
-    measure();
-    const observer=new ResizeObserver(measure);
-    observer.observe(chapter);
-    observer.observe(banner);
-    window.addEventListener("resize",measure);
-    return()=>{observer.disconnect();window.removeEventListener("resize",measure);chapter.style.removeProperty("--incoming-bottom");};
-  },[alliedAttacks.length]);
+  const attackBannerStorageKey="colonize-mars-dismissed-attack-banners:"+notificationUserId;
+  const [dismissedAttackBanners,setDismissedAttackBanners]=useState(()=>readDismissedAttackBanners(attackBannerStorageKey));
+  const visibleAttackBanners=alliedAttacks.filter(attack=>!dismissedAttackBanners.has(attackBannerKey(attack)));
+  const dismissAttackBanner=attack=>{
+    const next=new Set([...readDismissedAttackBanners(attackBannerStorageKey),...dismissedAttackBanners,attackBannerKey(attack)]);
+    setDismissedAttackBanners(next);
+    try { localStorage.setItem(attackBannerStorageKey,JSON.stringify([...next])); } catch {}
+  };
   const questRewardCount=mainRewards.length+sideQuestUnread;
 
   return (
@@ -1083,13 +1075,17 @@ function Game() {
         <div className="utc-clock" aria-label={t("Server time in UTC","Сървърно време UTC")}><span>{t("Server time","Сървърно време")}</span><strong>{utcClock} UTC</strong></div>
       </div>
 
-      {alliedAttacks.length>0&&<aside ref={incomingPanel} aria-label={t("Incoming alliance attacks","Входящи атаки срещу алианса")}
+      {visibleAttackBanners.length>0&&<aside aria-label={t("Incoming alliance attacks","Входящи атаки срещу алианса")}
         className="earth-incoming-attacks">
-        {alliedAttacks.map(attack=><div key={attack.faction+attack.id}>
-          <button type="button" onClick={()=>{sessionStorage.setItem("mapReportTarget",JSON.stringify({x:attack.x,y:attack.y}));navigate("/map");}}>
-            {incomingAttacker(attack,t)+" → "+attack.username+" · "+attack.x+":"+attack.y}
-          </button>
-          <IncomingAttackTiming arrival={attack.arrives_at} offset={attackClockOffset} population={attack.population}/>
+        {visibleAttackBanners.map(attack=><div key={attackBannerKey(attack)}>
+          <div className="earth-incoming-attack-details">
+            <button type="button" onClick={()=>{sessionStorage.setItem("mapReportTarget",JSON.stringify({x:attack.x,y:attack.y}));navigate("/map");}}>
+              {incomingAttacker(attack,t)+" → "+attack.username+" · "+attack.x+":"+attack.y}
+            </button>
+            <IncomingAttackTiming arrival={attack.arrives_at} offset={attackClockOffset} population={attack.population}/>
+          </div>
+          <button type="button" className="earth-incoming-attack-dismiss"
+            aria-label={t("Dismiss attack banner","Скрий лентата за атака")} onClick={()=>dismissAttackBanner(attack)}>×</button>
         </div>)}
       </aside>}
 
@@ -1250,19 +1246,18 @@ function Game() {
         </div>
       </div>}
 
-      {showIncomingAlert&&<div className="message-notification-alert incoming-attack-alert" role="alert"><span className="incoming-attack-lamp" />{t("Incoming attack is on the way. A report will be ready after battle.","Към теб идва атака. Доклад ще има след битката.")}<button aria-label={t("Dismiss","Затвори")} onClick={()=>setIncomingAlert(false)}>×</button></div>}
-      {!showIncomingAlert&&eventNotification&&<div className="message-notification-alert event-start-alert" role="alert">
+      {eventNotification&&<div className="message-notification-alert event-start-alert" role="alert">
         <span aria-hidden="true">🚨</span>
         <span>{t("The Saturday Alien Invasion has started for your alliance:","Съботната извънземна инвазия започна за алианса:")} <strong>{eventNotification.allianceName}</strong> · {t("First attack arrives in 1 minute.","Първата атака пристига след 1 минута.")}</span>
         <button type="button" onClick={()=>{dismissNotification(eventNotification.id);setShowEvents(true);}}>{t("View event","Виж събитието")}</button>
         <button type="button" aria-label={t("Dismiss","Затвори")} onClick={()=>dismissNotification(eventNotification.id)}>×</button>
       </div>}
-      {!showIncomingAlert&&!eventNotification&&!toastNotifications.length&&gatheringNotice&&!showReports&&<div className="message-notification-alert">
+      {!eventNotification&&!toastNotifications.length&&gatheringNotice&&!showReports&&<div className="message-notification-alert">
         <span role="status">{gatheringNotice.kind==="trade_message"?t("A trade report is ready.","Има нов търговски доклад."):gatheringReportNoticeText(gatheringNotice,{t,label:localLabel,locale})}</span>
         <button type="button" onClick={()=>openBlueNotification(gatheringNotice)}>{t("View report","Виж доклада")}</button>
         <button type="button" aria-label={t("Dismiss","Затвори")} onClick={()=>dismissNotification(gatheringNotice.id)}>×</button>
       </div>}
-      {!showIncomingAlert&&!eventNotification&&toastNotifications.length>0&&<div className="message-notification-alert">
+      {!eventNotification&&toastNotifications.length>0&&<div className="message-notification-alert">
         <span aria-hidden="true">✉️</span>
         <span role="status">{toastNotice.kind==="espionage_report"?t("Your espionage report is ready.","Докладът ти от шпионаж е готов."):toastNotice.kind==="side_quest_unlocked"?t("A new side quest is available.","Отключена е нова странична мисия."):toastNotice.kind==="alliance_mine_started"?t("Your alliance placed a mine. Send an army to help construct it.","Алиансът ти постави мина. Изпрати армия, за да помогнеш със строежа."):toastNotice.kind==="alliance_mine_completed"?t("Alliance mine construction is complete. Gathering is open.","Алиансната мина е построена. Можеш да започнеш добив."):toastNotice.kind==="game_message"?t("New system message is available.","Имаш ново системно съобщение."):(toastNotice.allianceName?t("New message from your alliance leadership.","Ново съобщение от ръководството на алианса."):t("You have a new player message.","Имаш ново лично съобщение."))}</span>
         <button type="button" onClick={()=>openBlueNotification(toastNotice)}>{toastNotice.kind==="espionage_report"?t("View report","Виж доклада"):toastNotice.kind==="side_quest_unlocked"?t("View quests","Виж мисиите"):toastNotice.kind.startsWith("alliance_mine_")?t("View alliance","Виж алианса"):t("View messages","Виж съобщенията")}</button>

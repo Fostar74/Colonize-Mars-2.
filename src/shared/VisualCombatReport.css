@@ -34,7 +34,6 @@
 .combat-full .battle-report-header .battle-knights { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .combat-protocols { display:flex; flex-wrap:wrap; }
 .combat-protocols .battle-protocol-tier { background:#20394d; }
-.earth-chapter:has(.earth-incoming-attacks) .combat-inbox-overlay { padding-top:max(12px,var(--incoming-bottom,120px)) !important; }
 .combat-inbox-overlay { grid-template-rows:minmax(0,1fr); box-sizing:border-box; }
 .combat-inbox-panel { display:flex; flex-direction:column; max-height:100%; min-height:0; }
 .combat-inbox-scroll { min-height:0; overflow:auto; overscroll-behavior:contain; }
@@ -45,6 +44,5 @@
 .combat-inbox-pages button[aria-current="page"] { background:#245777; color:white; }
 .combat-full .battle-knights > section { min-width:0; overflow-wrap:anywhere; }
 
-.earth-chapter:has(.earth-incoming-attacks) .combat-inbox-incoming { display:none; }
 .ship-report-summary { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .8rem; padding:.65rem; }
 .ship-report-formation,.visual-combat-report > .troop-roster,.combat-main > .troop-roster { margin:.45rem .65rem; }

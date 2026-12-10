@@ -290,7 +290,6 @@
 .reports-badge.reports-badge-economy { background:#1872c7; }
 .reports-badge { display:inline-grid; place-items:center; min-width:20px; height:20px; margin-left:6px; border-radius:50%; background:#f00; color:#fff; font-size:13px; font-weight:800; }
 @keyframes reportsLamp { 0%,100% { box-shadow:0 0 0 rgba(255,0,0,0); } 50% { box-shadow:0 0 14px 5px rgba(255,0,0,.85); } }
-.incoming-attack-lamp { width:15px; height:15px; flex:none; border-radius:50%; background:#f00; box-shadow:0 0 18px #f00; animation:reportsLamp .8s infinite; }
 
 @media(max-width:700px) {
   .top-resource-bar { flex-wrap: wrap; justify-content: flex-start; gap: 2px; padding: 5px 7px; }
@@ -333,7 +332,6 @@
   color:#11364c;
   pointer-events:auto;
 }
-.message-notification-alert.incoming-attack-alert { border-color:#f44; background:#241010; }
 .message-notification-alert.event-start-alert { border-color:#5ad5ff; background:#102536; }
 @media(max-width:600px) {
   .message-notification-alert {
