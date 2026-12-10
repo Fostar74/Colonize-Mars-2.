@@ -8,7 +8,7 @@ const {periodAt,weekMs}=require("../src/shared/hiddenFortress");
 const rules=require("../database/earthStationRules");
 const race=require("../database/orangeEmpireRace");
 
-test("Orange Empire earns normal rewards and races under the same station costs and timers",()=>{
+test("Orange Empire settles old mission wounds and races under the same station costs and timers",()=>{
   const dir=mkdtempSync(join(tmpdir(),"earth-race-291-"));
   process.env.DATABASE_PATH=join(dir,"game.sqlite");
   process.env.ORANGE_EMPIRE_ENABLED="true";
@@ -58,35 +58,28 @@ test("Orange Empire earns normal rewards and races under the same station costs 
     assert.deepEqual(sql.prepare("SELECT balance,total_earned FROM player_green_crystals WHERE user_id=?").get(human),{balance:0,total_earned:280});
 
     const save=sql.prepare("UPDATE orange_empire_commanders SET state=? WHERE id=?");
-    for(const row of sql.prepare("SELECT id,state FROM orange_empire_commanders").all()){
-      const state=JSON.parse(row.state);
-      state.army=row.id<=4?{"Explorer Trooper":row.id===4?1:2000}:{};
-      state.alienHighestDefeated=row.id===1?8:row.id===2?19:0;
-      save.run(JSON.stringify(state),row.id);
-    }
     const get=id=>JSON.parse(sql.prepare("SELECT state FROM orange_empire_commanders WHERE id=?").get(id).state);
-    const originalFight=game.fightOrangeAlienBase.bind(game);
-    const battles=[];
-    game.fightOrangeAlienBase=(state,level,army,formation)=>{
-      battles.push(level);
-      if(level===1)return originalFight(state,level,army,formation);
-      return {victory:true,survivors:{"Explorer Trooper":1900}};
-    };
+    const state=get(1);
+    state.army={"Explorer Trooper":1900};
+    state.alienHighestDefeated=8;
+    state.alienHospital=[{unit:"Explorer Trooper",count:30,end:now}];
+    save.run(JSON.stringify(state),1);
+    sql.prepare(`INSERT INTO orange_empire_alien_missions(commander_id,day,slot,level,started_at,result)
+      VALUES (1,?,0,8,?,'{"victory":true}')`).run(now-weekMs,now-weekMs);
+    const reports=()=>sql.prepare("SELECT * FROM orange_empire_alien_missions").all();
+    const history=reports();
     game.advanceOrangeEmpireRace(now);
-    assert.deepEqual(battles,[9,20,1,1]);
-    assert.equal(get(1).army["Explorer Trooper"],1900);
-    assert.equal(get(1).alienHospital[0].count,30);
-    assert.equal(get(3).alienHighestDefeated,1);
-    assert.equal(get(4).alienHighestDefeated,0);
-    assert.equal(get(4).army["Explorer Trooper"],0);
-    const current=()=>race.progress(sql);
-    assert.equal(current().green,1);
-    assert.equal(current().red,1);
     game.advanceOrangeEmpireRace(now+1000);
-    assert.equal(battles.length,4);
+    assert.deepEqual(reports(),history);
+    assert.equal(get(1).army["Explorer Trooper"],1930);
+    assert.deepEqual(get(1).alienHospital,[]);
+    assert.equal(get(1).alienHighestDefeated,8);
+    const current=()=>race.progress(sql);
+    assert.equal(current().green,0);
+    assert.equal(current().red,0);
 
     // Controlled funding below and above the exact human unlock threshold.
-    sql.prepare("UPDATE orange_empire_crystal_bank SET green_balance=9999,red_balance=100").run();
+    sql.prepare("INSERT INTO orange_empire_crystal_bank VALUES ('orange-empire',9999,100)").run();
     game.advanceOrangeEmpireRace(now+1000);
     assert.equal(current().stationId,null);
     race.earn(sql,10,{green:100,red:0});

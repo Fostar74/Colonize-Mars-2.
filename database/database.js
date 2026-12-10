@@ -2427,13 +2427,6 @@ class DatabaseManager {
       (own,opponent)=>this.protocolCombatBonuses(userId,own,opponent),{allHealth,...military});
   }
 
-  fightOrangeAlienBase(state,level,army,formation) {
-    const catalog=new Map(this.talentCatalog().map(({name,values})=>[name,values]));
-    return this.fightAlienBaseFor(level,army,formation,state.knight.equippedItems,state.knight.level,
-      (own,opponent)=>combatProtocolBonuses(name=>equippedProtocolValue(catalog.get(name)?.[(state.protocols?.[name]||0)-1]||0,name,own,opponent)),
-      {unitUpgrades:state.upgrades});
-  }
-
   fightAlienBaseFor(level,army,formation,equipped,knightLevel,protocolsFor,{allHealth=0,profileVersion=combatProfileVersion,...military}={}) {
     const defense=this.getAlienDefense(level);
     const gear=equipmentCombatBonuses(equipped);
@@ -5122,7 +5115,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     }, now);
   }
 
-  advanceOrangeEmpireRace(now=Date.now()) { orangeRace.tick(db,this,now); }
+  advanceOrangeEmpireRace(now=Date.now()) { orangeRace.tick(db,now); }
 
   scheduleOrangeEmpireGathering(now=Date.now()) {
     if (process.env.ORANGE_EMPIRE_ENABLED !== "true") return;
