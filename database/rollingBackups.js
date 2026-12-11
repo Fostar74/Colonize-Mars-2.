@@ -5,7 +5,7 @@ const os = require("node:os");
 const SQLite = require("better-sqlite3");
 
 const dailyInterval = 86400000;
-const limit = 96 * 1024 * 1024;
+const limit = 128 * 1024 * 1024;
 const prefix = "rolling-v1";
 const magic = Buffer.from("CMR1");
 const hash = data => crypto.createHash("sha256").update(data).digest("hex");
