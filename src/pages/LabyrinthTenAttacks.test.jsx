@@ -11,7 +11,7 @@ const status={unlocked:true,room:51,stage:6,chamber:1,missionsToday:1,missionsPe
 const battle={room:51,battleId:"battle-1",startedAt:1234,round:4,knightHp:30000,monsterHp:51000,monsterMaxHp:51000,combatVersion:3,knight,monster,log:[]};
 const response=(data,ok=true)=>({ok,json:async()=>data});
 
-async function openBattle(language,sendStrike){
+async function openBattle(language,sendStrike,total=10){
   localStorage.setItem("colonize-mars-language",language);
   sessionStorage.setItem("userId","1");
   const actions=[];
@@ -26,7 +26,7 @@ async function openBattle(language,sendStrike){
   render(<LanguageProvider><MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><EventsPanel/></MemoryRouter></LanguageProvider>);
   fireEvent.click(await screen.findByRole("button",{name:language==="bg"?/Продължи битката/:/Continue battle/}));
   const dialog=within(screen.getByRole("dialog"));
-  const button=dialog.getByRole("button",{name:language==="bg"?"10 атаки":"10 attacks"});
+  const button=dialog.getByRole("button",{name:total+(language==="bg"?" атаки":" attacks")});
   return {dialog,button,actions};
 }
 const roundResult=count=>({status,battle:{...battle,round:battle.round+count,knightHp:battle.knightHp-count,monsterHp:battle.monsterHp-count*1000}});
@@ -56,6 +56,24 @@ test.each(["en","bg"])("awaits and chains exactly 10 strikes in %s; blocks dupli
   })));
   expect(dialog.getByRole("status").textContent).toMatch(/10\/10/);
   expect(dialog.getByRole("button",{name:/15/}).disabled).toBe(false);
+});
+
+test("100 attacks sends ten guarded batches and locks the other attack controls",async()=>{
+  let release;
+  const first=new Promise(resolve=>{release=resolve;});
+  const {dialog,button,actions}=await openBattle("bg",count=>count===1?first:response({
+    ...roundResult(count),battle:{...roundResult(count).battle,round:4+count*10}
+  }),100);
+  const ten=dialog.getByRole("button",{name:"10 атаки"});
+  act(()=>{button.click();button.click();ten.click();});
+  expect(actions).toHaveLength(1);
+  expect(ten.disabled).toBe(true);
+  expect(dialog.getByRole("status").textContent).toMatch(/0\/100/);
+  await act(async()=>release(response({...roundResult(1),battle:{...roundResult(1).battle,round:14}})));
+  expect(actions).toEqual(Array.from({length:10},(_,i)=>({
+    userId:1,action:"strike",strikes:10,expectedBattle:{battleId:"battle-1",startedAt:1234,room:51,round:4+i*10}
+  })));
+  expect(dialog.getByRole("status").textContent).toMatch(/100\/100/);
 });
 
 test.each([["victory","VICTORY!"],["defeat","DEFEAT"],["missing","3/10 attacks completed."]])(
