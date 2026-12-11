@@ -25,13 +25,14 @@ function createStorage(env=process.env) {
       if(put)args.push("--upload-file",upload);
       for(const [name,value] of Object.entries(conditions))args.push("--header",name+": "+value);
       args.push(endpoint+"/"+R2_BUCKET+"/"+key);
+      const method=put?"PUT":"GET";
       const status=await new Promise((resolve,reject)=>{
         const child=spawn("curl",args,{stdio:["pipe","pipe","ignore"]});
         let status="";
         child.stdout.on("data",chunk=>{status+=chunk;});
         child.stdin.on("error",()=>{});
-        child.on("error",()=>reject(new Error("R2 request could not start")));
-        child.on("close",code=>code===0?resolve(status):reject(new Error("R2 transfer failed")));
+        child.on("error",()=>reject(new Error(`R2 ${method} could not start`)));
+        child.on("close",code=>code===0?resolve(status):reject(new Error(`R2 ${method} transfer failed (curl ${code})`)));
         child.stdin.end('user = "'+R2_ACCESS_KEY_ID+":"+R2_SECRET_ACCESS_KEY+'"\n');
       });
       if(!put&&status==="404")return null;
