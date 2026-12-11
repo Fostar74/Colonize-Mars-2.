@@ -36,8 +36,22 @@ async function main() {
 }
 
 main().catch(error=>{
-  // Only controlled messages are reported. Library errors may contain paths and runtime details.
-  console.error("Rolling R2 backup failed",error.message?.match(/^R2 request failed \(\d{3}\)$/)?.[0]||"check configuration, R2 access and SQLite integrity");
+  // Only report known messages and error codes. Runtime errors may contain secrets.
+  const safeMessages=new Set([
+    "Existing R2 settings are missing or invalid",
+    "Backup encryption secret missing or invalid",
+    "Existing persistent SQLite database unavailable",
+    "Invalid backup pointer",
+    "Backup size exceeds the verified storage bound",
+    "SQLite integrity check failed",
+    "Ciphertext verification failed",
+    "Snapshot hash verification failed",
+    "Backup pointer verification failed",
+  ]);
+  const message=error.message;
+  const safeCode=/^(SQLITE_[A-Z_]+|ENOENT|ENOSPC|EACCES|ENOMEM|ERR_OSSL_[A-Z_]+)$/.exec(error.code||"")?.[0];
+  const safeTransfer=/^R2 (?:request failed \(\d{3}\)|(?:GET|PUT) (?:could not start|transfer failed \(curl \d+\)))$/.test(message);
+  console.error("Rolling R2 backup failed",safeMessages.has(message)||safeTransfer?message:safeCode||"check configuration, R2 access and SQLite integrity");
   process.exitCode=1;
 }).finally(()=>{
   if(process.connected)process.disconnect();
