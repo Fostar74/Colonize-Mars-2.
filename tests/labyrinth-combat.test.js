@@ -176,17 +176,19 @@ test("automatic batches persist a live battle beyond round 100 and match manual 
     let guarded=game.labyrinthBattle(guardedId,"start");
     let individual=game.labyrinthBattle(individualId,"start");
     const expectation=({battleId,startedAt,room,round})=>({battleId,startedAt,room,round});
-    for(let i=0;i<10;i++){
-      const expectedBattle=expectation(guarded.battle);
-      guarded=game.labyrinthBattle(guardedId,"strike",{expectedBattle});
-      individual=game.labyrinthBattle(individualId,"strike");
-      assert.deepEqual(guarded.battle.log,individual.battle.log);
-      assert.equal(guarded.battle.knightHp,individual.battle.knightHp);
-      assert.equal(guarded.battle.monsterHp,individual.battle.monsterHp);
-      const duplicate=game.labyrinthBattle(guardedId,"strike",{expectedBattle});
-      assert.match(duplicate.error,/battle changed/);
-      assert.equal(duplicate.battle.round,i+1);
-    }
+    const expectedBattle=expectation(guarded.battle);
+    assert.match(game.labyrinthBattle(guardedId,"strike",{strikes:10}).error,/Invalid strike batch/);
+    assert.match(game.labyrinthBattle(guardedId,"strike",{expectedBattle,strikes:11}).error,/Invalid strike batch/);
+    guarded=game.labyrinthBattle(guardedId,"strike",{expectedBattle,strikes:10});
+    for(let i=0;i<10;i++)individual=game.labyrinthBattle(individualId,"strike");
+    assert.equal(guarded.battle.round,10);
+    assert.equal(guarded.status.missionsToday,1);
+    assert.deepEqual(guarded.battle.log,individual.battle.log);
+    assert.equal(guarded.battle.knightHp,individual.battle.knightHp);
+    assert.equal(guarded.battle.monsterHp,individual.battle.monsterHp);
+    const duplicate=game.labyrinthBattle(guardedId,"strike",{expectedBattle,strikes:10});
+    assert.match(duplicate.error,/battle changed/);
+    assert.equal(duplicate.battle.round,10);
     const previous=expectation(guarded.battle);
     game.labyrinthBattle(guardedId,"retreat");
     assert.equal(game.labyrinthBattle(guardedId,"strike",{expectedBattle:previous}).battle,null);

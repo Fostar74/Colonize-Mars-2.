@@ -3880,6 +3880,10 @@ Rewards are distributed per participating player, not once per alliance. / На�
       let active;try{active=JSON.parse(row.combat_active||"null");}catch(e){active=null;}
       if(action==="status")return {battle:active,status};
       const expected=options.expectedBattle;
+      const {strikes}=options;
+      if(strikes!==undefined&&(action!=="strike"||expected===undefined||!Number.isInteger(strikes)||strikes<1||strikes>10)){
+        return {error:"Invalid strike batch."};
+      }
       if(action==="strike"&&expected!==undefined&&(!active||!expected||
         expected.battleId!==active.battleId||expected.startedAt!==active.startedAt||
         expected.room!==active.room||expected.round!==active.round)){
@@ -3918,7 +3922,12 @@ Rewards are distributed per participating player, not once per alliance. / На�
           outcome=strikeAutomatically(active);
           if(outcome.error||outcome.victory||outcome.defeat)break;
         }
-      }else outcome=strike(active,action==="strike"?"attack":action);
+      }else{
+        for(let step=0;step<(strikes??1);step++){
+          outcome=strike(active,action==="strike"?"attack":action);
+          if(outcome.error||outcome.victory||outcome.defeat)break;
+        }
+      }
       if(outcome.error)return {error:outcome.error};
       const {victory,defeat}=outcome;
       if(!victory&&!defeat){

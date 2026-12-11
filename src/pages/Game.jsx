@@ -390,9 +390,9 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
     }
     return "/labyrinth-monsters/floor-"+String(stage).padStart(2,"0")+".webp";
   })();
-  const requestLabyrinthAction=async(action,room,expectedBattle)=>{
+  const requestLabyrinthAction=async(action,room,expectedBattle,strikes)=>{
     const response=await fetch(api+"/events/labyrinth/battle",{method:"POST",headers,
-      body:JSON.stringify({userId:Number(userId),action,room,expectedBattle})});
+      body:JSON.stringify({userId:Number(userId),action,room,expectedBattle,strikes})});
     const result=await response.json();
     if(result.status){
       setLabyrinthBattle(result.battle||null);
@@ -420,24 +420,25 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
     }catch(error){setLabyrinthNotice(error.message);}
     finally{endLabyrinthWork(revision);}
   };
-  const attackTenTimes=async()=>{
+  const attackRepeatedly=async(total,strikes)=>{
     if(!labyrinthBattle||labyrinthBattle.knightHp<=0||labyrinthBattle.monsterHp<=0)return;
     const revision=beginLabyrinthWork();
     if(!revision)return;
     let battle=labyrinthBattle,completed=0;
-    setLabyrinthBatchProgress(0);
+    setLabyrinthBatchProgress({completed,total});
     try{
-      while(completed<10&&labyrinthWork.current===revision&&battle&&battle.knightHp>0&&battle.monsterHp>0){
+      while(completed<total&&labyrinthWork.current===revision&&battle&&battle.knightHp>0&&battle.monsterHp>0){
         const {battleId,startedAt,room,round}=battle;
-        const result=await requestLabyrinthAction("strike",undefined,{battleId,startedAt,room,round});
+        const result=await requestLabyrinthAction("strike",undefined,{battleId,startedAt,room,round},strikes);
         if(labyrinthWork.current!==revision)return;
-        setLabyrinthBatchProgress(++completed);
         setLabyrinthImpact(n=>n+1);
         if(result.victory||result.defeat){showLabyrinthResult(result);return;}
+        completed+=strikes??1;
+        setLabyrinthBatchProgress({completed,total});
         battle=result.battle;
       }
       if(labyrinthWork.current===revision)setLabyrinthNotice(t(
-        completed+"/10 attacks completed.","Изпълнени атаки: "+completed+"/10."
+        completed+"/"+total+" attacks completed.","Изпълнени атаки: "+completed+"/"+total+"."
       ));
     }catch(error){
       if(labyrinthWork.current===revision)setLabyrinthNotice(error.message);
@@ -594,7 +595,8 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
         {labyrinth.medicineFound?<p style={{color:"#f8b7d8",fontWeight:800}}>🧪 {t("You found Nova's medicine!","Откри лекарството за Nova!")}</p>:<>
           {labyrinthBattle?<div style={{display:"flex",gap:12,flexWrap:"wrap",marginBottom:12}}>
             <button type="button" disabled={labyrinthBusy} onClick={()=>labyrinthCombat("strike")} style={{padding:"14px 28px",fontWeight:900,fontSize:18,background:"#b65b18",color:"white",borderRadius:10}}>⚔️ {t("ATTACK","АТАКУВАЙ")} · {t("Round","Рунд")} {labyrinthBattle.round+1}</button>
-            <button type="button" disabled={labyrinthBusy} onClick={attackTenTimes} style={{padding:"14px 22px",fontWeight:900,background:"#91501c",color:"white",borderRadius:10}}>{t("10 attacks","10 атаки")}</button>
+            <button type="button" disabled={labyrinthBusy} onClick={()=>attackRepeatedly(10)} style={{padding:"14px 22px",fontWeight:900,background:"#91501c",color:"white",borderRadius:10}}>{t("10 attacks","10 атаки")}</button>
+            <button type="button" disabled={labyrinthBusy} onClick={()=>attackRepeatedly(100,10)} style={{padding:"14px 22px",fontWeight:900,background:"#91501c",color:"white",borderRadius:10}}>{t("100 attacks","100 атаки")}</button>
             {labyrinthBattle.automaticId&&<button type="button" disabled={labyrinthBusy} onClick={()=>replayClearedLabyrinthRoom(labyrinthBattle.room,labyrinthBattle.automaticId)}>{t("Resume automatic battle","Продължи автоматичната битка")}</button>}
             {labyrinthBattle.combatVersion>=3&&<>
               <button type="button" disabled={labyrinthBusy||labyrinthBattle.criticalUsed} onClick={()=>labyrinthCombat("critical")} style={{padding:"14px 22px",fontWeight:900,background:"#c43c2e",color:"white",borderRadius:10}}>💥 {t("Critical Hit","Критичен удар")}{labyrinthBattle.criticalUsed?" ✓":""}</button>
@@ -613,7 +615,7 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
           </div>}
         </>}
         <p>💚 {labyrinth.dailyRewardClaimed?t("Today's green crystal collected.","Днешният зелен кристал е получен."):t("Your first battle today awards a green crystal.","Първата битка за деня носи зелен кристал.")}</p>
-        {labyrinthBatchProgress!==null&&<p role="status">{t("Attacks completed","Изпълнени атаки")} · {labyrinthBatchProgress}/10</p>}
+        {labyrinthBatchProgress!==null&&<p role="status">{t("Attacks completed","Изпълнени атаки")} · {labyrinthBatchProgress.completed}/{labyrinthBatchProgress.total}</p>}
         {labyrinthNotice&&<p role="status" style={{fontWeight:700,color:"#f2d58f"}}>{label(labyrinthNotice)}</p>}
         {(labyrinth.combatLog||[]).length>0&&<details><summary>{t("Last battle · turn-by-turn report","Последна битка · доклад по рундове")}</summary><div style={{maxHeight:260,overflowY:"auto"}}>{labyrinth.combatLog.map((entry,i)=><p key={i} style={{margin:"4px 0",fontSize:12}}>{(entry.round??entry.turn)!=null&&<>{t("Round","Рунд")} {entry.round??entry.turn} · </>}{entry.actor==="knight"?"Cyber Knight":t("Monster","Чудовище")}: {entry.action==="regen"
           ? <>{t("Regeneration","Регенерация")} +{Number(entry.heal).toLocaleString(locale)}</>
