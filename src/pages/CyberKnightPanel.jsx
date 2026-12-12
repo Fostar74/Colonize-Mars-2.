@@ -21,7 +21,7 @@ export function PlasmaGearIcon({slot}) {
 }
 
 function CyberKnightPanel({ onClose }) {
-  const { t , label: localLabel, language} = useLanguage();
+  const { t , label: localLabel} = useLanguage();
   const [view, setView] = useState("knight");
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [equippedItems, setEquippedItems] = useState({});
@@ -40,7 +40,7 @@ function CyberKnightPanel({ onClose }) {
   ];
   const rarityClasses={Common:"common",Uncommon:"uncommon",Rare:"rare",Epic:"epic",Legendary:"legendary"};
   const effectText=effect=>{
-    const target=protocolLabels[effect.target]?.[language==="bg"?1:0]||localLabel(effect.target),value=Number(effect.value)||0;
+    const target=protocolLabels[effect.target]?t(...protocolLabels[effect.target]):localLabel(effect.target),value=Number(effect.value)||0;
     if(effect.kind==="unitAttack")return t("Attack of","Атака на")+" "+target+": +"+value;
     if(effect.kind==="unitHealth")return t("Health of","Живот на")+" "+target+": +"+value;
     if(effect.kind==="enemyUnitAttack")return t("Enemy attack of","Атака на противниковия")+" "+target+": −"+value;
@@ -181,7 +181,7 @@ function CyberKnightPanel({ onClose }) {
         </div>
 
         <nav className="cyber-character-tabs" aria-label={t("Characters", "Герои")}>
-          <button type="button" aria-pressed={view === "knight"} onClick={() => setView("knight")}>Cyber Knight</button>
+          <button type="button" aria-pressed={view === "knight"} onClick={() => setView("knight")}>{localLabel("Cyber Knight")}</button>
           <button type="button" aria-pressed={view === "nova"} onClick={() => setView("nova")}>NOVA</button>
         </nav>
         <div className="cyber-panel-body">

@@ -1,5 +1,5 @@
 import {gamingUsername,usernameMessage} from "../shared/playerUsername";
-import { useLanguage } from "../language";
+import { LanguageOptions, useLanguage } from "../language";
 import React, { useEffect, useState } from "react";
 import {useLocation, useNavigate} from "react-router-dom";
 import "./LoginRegister.css";
@@ -22,7 +22,7 @@ const dailyResetCountdown = () => {
 };
 
 function LoginRegister() {
-  const { t, label: localLabel } = useLanguage();
+  const { t, label: localLabel, language, choose, applyPlayerLanguage } = useLanguage();
   const navigate = useNavigate();
   const {state} = useLocation();
   const [recoveryAvailable, setRecoveryAvailable] = useState(false);
@@ -124,6 +124,7 @@ function LoginRegister() {
         sessionStorage.setItem("structures", JSON.stringify(gameProgress.structures));
         if (gameStats) sessionStorage.setItem("gameStats", JSON.stringify(gameStats));
         sessionStorage.setItem("authToken", data.token);
+        applyPlayerLanguage(data.userId);
         navigate("/game", {replace:true});
       } else {
         setMessage("Your base could not be loaded. Please try logging in again.");
@@ -138,6 +139,9 @@ function LoginRegister() {
 
   return (
     <main className="login-page" style={{ backgroundImage: "linear-gradient(120deg, rgba(3, 8, 17, .96), rgba(5, 15, 29, .9))" }}>
+      <label>{t("Language","Език")}{" "}
+        <select value={language} onChange={event=>choose(event.target.value)}><LanguageOptions /></select>
+      </label>
       <div className="landing-layout">
         <section className="landing-story" aria-label={t("Game introduction", "Представяне на играта")}>
           <div className="landing-brand">

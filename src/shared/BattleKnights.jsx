@@ -20,7 +20,7 @@ export default function BattleKnights({knights,alienUnitNames}) {
   if (knights && !Object.values(knights).some(Boolean)) return null;
   if (!knights) return <p>{t("Knight equipment was not recorded for this battle.","За тази битка няма запис на екипировката на рицарите.")}</p>;
   const effectText = (effect,knight) => {
-    const target=protocolLabels[effect.target]?.[language==="bg"?1:0]||alienUnitLabel(effect.target,
+    const target=protocolLabels[effect.target]?t(...protocolLabels[effect.target]):alienUnitLabel(effect.target,
       ((knight.kind==="alien-inferno"&&["unitAttack","unitHealth"].includes(effect.kind))||
        (knight.kind==="cyber"&&["enemyUnitAttack","enemyUnitHealth"].includes(effect.kind)))?alienUnitNames:null,language,label);
     const value=Number(effect.value)||0;

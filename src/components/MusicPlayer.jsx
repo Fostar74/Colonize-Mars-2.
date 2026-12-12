@@ -14,7 +14,7 @@ const ALBUMS = [
 ];
 
 export default function MusicPlayer() {
-  const { t } = useLanguage();
+  const { t,label } = useLanguage();
   const { pathname } = useLocation();
   const audioRef = useRef(null);
   const [playing, setPlaying] = useState(false);
@@ -94,7 +94,7 @@ export default function MusicPlayer() {
           {openAlbums[index]?"›":"‹"}
         </button>
       </div>)}
-      {error && <span role="status" style={{maxWidth:240,marginRight:12,padding:"6px 9px",borderRadius:7,background:"#281414",color:"#fff",fontSize:12}}>{error}</span>}
+      {error && <span role="status" style={{maxWidth:240,marginRight:12,padding:"6px 9px",borderRadius:7,background:"#281414",color:"#fff",fontSize:12}}>{label(error)}</span>}
       {TRACKS.map((track,index) => <div key={track.src}
         style={{display:"flex",alignItems:"center",justifyContent:"flex-end",maxWidth:"90vw"}}>
         {openTracks[index] && <button type="button" onClick={() => playTrack(index)}

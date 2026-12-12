@@ -1,6 +1,7 @@
 const {getMothershipSite}=require("./mapObjects");
 const {legacyShipSite}=require("../src/shared/mothershipSite");
 const labels=require("../src/labelsBg");
+const {russianLabel,russianTradeBody}=require("../src/shared/russianLocalization");
 const {hideLegacyNames}=require("./playerPrivacy");
 const {unprotectedResources}=require("./pvpLoot");
 
@@ -87,9 +88,10 @@ function snapshot(db,game,userId,type,id,language,structured=false){
     // Keep legacy email-derived names private in immutable report references.
     return hideLegacyNames(()=>game.legacyPublicNames())(battle);
   }
-  const t=(en,bg)=>language==="bg"?bg:en;
-  const label=value=>language==="bg"?(Object.hasOwn(labels,value)?labels[value]:value):value;
-  const num=value=>Number(value).toLocaleString(language==="bg"?"bg-BG":"en-US",{maximumFractionDigits:4});
+  const russian=language==="ru"?require("../src/labelsRu.json"):null;
+  const t=(en,bg)=>language==="bg"?bg:russianLabel(en,russian);
+  const label=value=>language==="bg"?(Object.hasOwn(labels,value)?labels[value]:value):russianLabel(value,russian);
+  const num=value=>Number(value).toLocaleString(language==="bg"?"bg-BG":language==="ru"?"ru-RU":"en-US",{maximumFractionDigits:4});
   const text=[t(...titles[type])+" #"+id];
   if(timestamp!=null)text.push(new Date(timestamp).toISOString().replace("T"," ").replace("Z"," UTC"));
   if(row.attacker||row.defender)text.push([row.attacker,row.defender].filter(Boolean).join(" → "));
@@ -99,7 +101,10 @@ function snapshot(db,game,userId,type,id,language,structured=false){
   else if(result.cancelled)text.push(t("Cancelled","Отменено"));
   else if(typeof result.victory==="boolean")text.push(type==="invasion"?(result.victory?t("Defense held","Защитата устоя"):t("Defense defeated","Защитата е победена")):
     result.victory?t("Attacker victory","Победа на нападателя"):t("Defense held","Защитата устоя"));
-  const unit=value=>result.alienDefense?.unitNames?.[value]?.[language==="bg"?1:0]||label(value);
+  const unit=value=>{
+    const name=result.alienDefense?.unitNames?.[value]?.[language==="bg"?1:0];
+    return language==="ru"?label(name||value):name||label(value);
+  };
   const list=(title,values)=>{if(values!=null)text.push(title+": "+(Object.entries(values).map(([key,n])=>unit(key)+" × "+num(n)).join(", ")||"0"));};
   const value=(title,n)=>{if(n!=null)text.push(title+" "+num(n));};
   const positions=groups=>{
@@ -185,7 +190,7 @@ function snapshot(db,game,userId,type,id,language,structured=false){
   if(tradeBody){
     const separator=" / Получена търговия";
     const index=tradeBody.indexOf(separator);
-    text.push(index<0?tradeBody:language==="bg"?tradeBody.slice(index+3):tradeBody.slice(0,index));
+    text.push(language==="ru"?russianTradeBody(tradeBody):index<0?tradeBody:language==="bg"?tradeBody.slice(index+3):tradeBody.slice(0,index));
   }
   return hideLegacyNames(()=>game.legacyPublicNames())(text.join("\n"));
 }

@@ -10,7 +10,7 @@ import ChangeUsername from "../shared/ChangeUsername";
 import InvasionReports from "../shared/InvasionReports";
 import ResourceTransferForm,{canSendResources} from "../shared/ResourceTransferForm";
 import { createPortal } from "react-dom";
-import { useLanguage } from "../language";
+import { LanguageOptions, useLanguage } from "../language";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import StructurePanel from "./StructurePanel";
@@ -510,7 +510,7 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
       <button type="button" onClick={()=>navigate("/map?campaign=1")}>{t("Open command ship campaign","Отвори кампанията срещу кораба")}</button>
     </div>}
     <details style={{margin:"12px 0",padding:12,border:"1px solid #e77d25",borderRadius:8}}>
-      <summary>🟠 Orange Empire</summary>
+      <summary>{t("🟠 Orange Empire","🟠 Orange Empire")}</summary>
       <OrangeEmpireRules />
     </details>
     <div style={{marginTop:18,padding:20,border:"1px solid #6576b3",borderRadius:14,background:"linear-gradient(120deg,#111729,#39243c)",textAlign:"center"}}>
@@ -562,7 +562,7 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
           </div>}
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,alignItems:"end"}}>
             <div style={{textAlign:"center"}}>
-              <strong>Cyber Knight</strong>
+              <strong>{t("Cyber Knight","Cyber Knight")}</strong>
               <div style={{background:"#162136",border:"1px solid #3bb3e6",borderRadius:8,overflow:"hidden",margin:"8px auto",maxWidth:320,height:20}}><div style={{width:Math.max(0,100*(labyrinthBattle?.knightHp??labyrinth.knight?.maxHp??1)/(labyrinthBattle?.knight?.maxHp||labyrinth.knight?.maxHp||1))+"%",height:"100%",background:"linear-gradient(90deg,#15934b,#53ef91)",transition:"width .5s"}}/></div>
               <div>{Number(labyrinthBattle?.knightHp??labyrinth.knight?.maxHp??0).toLocaleString(locale)} / {Number(labyrinthBattle?.knight?.maxHp||labyrinth.knight?.maxHp||0).toLocaleString(locale)} {t("HP","живот")}</div>
               <img src={labyrinthKnightArt} alt={t("Cyber Knight in armor","Cyber Knight в броня")} style={{width:"min(100%,320px)",height:300,objectFit:"contain",objectPosition:"center",borderRadius:12,maskImage:"linear-gradient(to bottom,#000 70%,transparent 100%)",filter:"drop-shadow(0 0 18px #13b5fc)",animation:labyrinthImpact?"labyrinthHeroStrike .65s ease-out":"none"}} key={"knight"+labyrinthImpact}/>
@@ -1071,7 +1071,7 @@ function Game() {
 
       <div className="castle-top-bar">
         <button className={"castle-name-btn"+(activeHelpCount>0?" has-building-help":"")} aria-label={activeHelpCount>0?t("Headquarters. "+activeHelpCount+" active construction help requests.","Щаб. "+activeHelpCount+" активни заявки за помощ.") :t("Headquarters","Щаб")} title={activeHelpCount>0?t(activeHelpCount+" active construction help requests","Активни заявки за строителна помощ: "+activeHelpCount):undefined} onClick={() => {setQuestTarget(null);setShowPopup(true);}}>
-          {language === "bg" ? castleName.replace("Headquarter","Щаб") : castleName}
+          {language==="ru"?castleName.replace("Headquarter",localLabel("Headquarter")):language === "bg" ? castleName.replace("Headquarter","Щаб") : castleName}
           {activeHelpCount>0&&<span className="hq-help-badge" aria-label={String(activeHelpCount)}>{activeHelpCount>9?"9+":activeHelpCount}</span>}
         </button>
         <div className="utc-clock" aria-label={t("Server time in UTC","Сървърно време UTC")}><span>{t("Server time","Сървърно време")}</span><strong>{utcClock} UTC</strong></div>
@@ -1131,8 +1131,7 @@ function Game() {
           <div style={{position:"sticky",top:0,zIndex:2,display:"flex",justifyContent:"flex-end",background:"#111820",padding:6}}><button type="button" aria-label={t("Close","Затвори")} onClick={()=>{setOptionsVisible(false);setShowAvatarPicker(false);}} style={{background:"#b71926",color:"white",fontWeight:700,minWidth:44,minHeight:36}}>X</button></div>
           <label>{t("Language","Език")}{" "}
             <select value={language} onChange={event=>choose(event.target.value)}>
-              <option value="bg" lang="bg">Български</option>
-              <option value="en" lang="en">English</option>
+              <LanguageOptions />
             </select>
           </label>{" "}
           <ChangeUsername api={api} eligible={canChangeUsername} onChanged={()=>setCanChangeUsername(false)} />

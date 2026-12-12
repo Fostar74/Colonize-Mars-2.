@@ -14,7 +14,7 @@ import {battleEventText} from "./localizedMessages";
 const total=army=>Object.values(army||{}).reduce((sum,count)=>sum+count,0);
 
 export function InvasionWaveReport({result}) {
-  const {t,label,locale,language}=useLanguage();
+  const {t,label,locale}=useLanguage();
   const number=value=>Number(value).toLocaleString(locale,{maximumFractionDigits:2});
   if(result.cancelled)return <p>{t("Attack cancelled","Атаката е отменена")}</p>;
   if(!result.owners)return <>
@@ -57,7 +57,7 @@ export function InvasionWaveReport({result}) {
         <p>{t("Regenerated","Възстановени в боя")} · {army.regenerated==null?"—":number(total(army.regenerated))}</p>
       </section>)}
       <p>{t("Protocol levels","Нива на протоколите")} · {Object.entries(owner.protocolTiers||{})
-        .filter(([,tier])=>tier>0).map(([key,tier])=>(protocolLabels[key]?.[language==="bg"?1:0]||label(key))+" "+tier).join(" · ")||"0"}</p>
+        .filter(([,tier])=>tier>0).map(([key,tier])=>(protocolLabels[key]?t(...protocolLabels[key]):label(key))+" "+tier).join(" · ")||"0"}</p>
       {owner.bonuses&&<details><summary>{t("Applied military and alliance bonuses","Приложени военни и алиансни бонуси")}</summary>
         <p>{t("Alliance-wide attack and health bonuses","Алиансни бонуси към атака и живот")} · {number(owner.bonuses.allAttack||0)}% / {number(owner.bonuses.allHealth||0)}%</p>
         {Object.entries(owner.bonuses.unitUpgrades||{}).filter(([,levels])=>levels.attack||levels.defense).map(([unit,levels])=><p key={unit}>{label(unit)} · {t("Attack level","Ниво атака")} {levels.attack||0} · {t("Defense level","Ниво защита")} {levels.defense||0}</p>)}

@@ -1,6 +1,7 @@
 import React from "react";
 import {fireEvent,render,screen} from "@testing-library/react";
 import {LanguageProvider,localizedLabel,useLanguage} from "../language";
+import russian from "../labelsRu.json";
 import {battleEventText,localizedMessageBody} from "./localizedMessages";
 
 const renderMessage = (body,kind,language) =>
@@ -66,4 +67,33 @@ test("reports actual Neural Command desertion in both languages",()=>{
   const shared="⚔️ Battle report / Боен доклад #9\nAttacker survivors / Оцелели нападатели: 10\nRound 2 / Рунд 2 · Defender desertion / Дезертирали защитници: Railgunner: 3";
   expect(renderMessage(shared,"private","en")).toContain("Round 2 · Defender desertion: Railgunner: 3");
   expect(renderMessage(shared,"private","bg")).toContain("Рунд 2 · Дезертирали защитници: Релсов стрелец: 3");
+});
+
+test("loads Russian on demand, preserves player text, and saves the account preference",async()=>{
+  const Harness=()=>{
+    const {choose,label,locale,t}=useLanguage();
+    return <><button onClick={()=>choose("ru")}>RU</button>
+      <p>{label("Requires Training Center level 3.")}</p>
+      <p>{t("Double Alien Base Reward","Двойна награда")}</p><p>{locale}</p></>;
+  };
+  localStorage.setItem("colonize-mars-language","en");
+  sessionStorage.setItem("userId","334");
+  const app=render(<LanguageProvider><Harness /></LanguageProvider>);
+  try{
+    fireEvent.click(screen.getByText("RU"));
+    expect(await screen.findByText("Требуется: Учебный центр, уровень 3.")).toBeTruthy();
+    expect(screen.getByText("Двойная награда за атаку на базу пришельцев")).toBeTruthy();
+    expect(screen.getByText("ru-RU")).toBeTruthy();
+    expect(document.documentElement.lang).toBe("ru");
+    expect(localStorage.getItem("colonize-mars-language:334")).toBe("ru");
+    const label=text=>localizedLabel(text,"ru",russian);
+    const trade="Trade received from Solar: 10 Gold. Resources were added to your base. / Получена търговия от Solar: 10 злато. Ресурсите са добавени към базата ти.";
+    expect(localizedMessageBody(trade,"trade","ru",label)).toContain("от игрока Solar: золото — 10");
+    expect(localizedMessageBody("Gold / Злато","private","ru",label)).toBe("Gold / Злато");
+  }finally{
+    app.unmount();
+    localStorage.removeItem("colonize-mars-language:334");
+    localStorage.removeItem("colonize-mars-language");
+    sessionStorage.removeItem("userId");
+  }
 });

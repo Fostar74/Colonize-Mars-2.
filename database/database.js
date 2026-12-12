@@ -1537,7 +1537,7 @@ class DatabaseManager {
   }
 
   sendReportSnapshot(userId,type,id,scope,recipientName,language,destinationId) {
-    if(!["en","bg"].includes(language)||!["alliance","private"].includes(scope))
+    if(!["en","bg","ru"].includes(language)||!["alliance","private"].includes(scope))
       return {error:"Invalid report or destination."};
     return db.transaction(()=>{
       const preview=this.previewReportShare(userId,type,id,language);
