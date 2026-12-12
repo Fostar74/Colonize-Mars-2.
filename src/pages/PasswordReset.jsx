@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from "react";
 import {Link, useLocation, useNavigate} from "react-router-dom";
-import {useLanguage} from "../language";
+import {LanguageOptions,useLanguage} from "../language";
 import "./LoginRegister.css";
 
 export default function PasswordReset() {
@@ -64,9 +64,9 @@ export default function PasswordReset() {
 
   return <main className="login-page" style={{backgroundColor: "#081425"}}>
     <section className="login-panel" style={{width: "min(100%, 28rem)", boxSizing: "border-box", margin: "auto"}}>
-      <button type="button" onClick={() => choose(language === "en" ? "bg" : "en")} lang={language === "en" ? "bg" : "en"}>
-        {language === "en" ? "Български" : "English"}
-      </button>
+      <label>{t("Language","Език")}{" "}
+        <select value={language} onChange={event=>choose(event.target.value)}><LanguageOptions /></select>
+      </label>
       <h1>{t("Reset password", "Смяна на парола")}</h1>
       <p role="status">{messages[status || (!token && !search ? "invalid-link" : "")]}</p>
       {token && status !== "success" && <form className="login-form" onSubmit={submit}>

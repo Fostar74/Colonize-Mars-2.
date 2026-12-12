@@ -12,7 +12,7 @@ export default function ReportShare({api,userId,type,id,forward=false}) {
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
   const headers=()=>({Authorization:"Bearer "+sessionStorage.getItem("authToken")});
-  const lang=language==="bg"?"bg":"en";
+  const lang=language;
   useEffect(()=>{
     if(!open)return;
     const controller=new AbortController();

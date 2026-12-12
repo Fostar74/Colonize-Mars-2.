@@ -1266,7 +1266,7 @@ function Map() {
           background:"#102333",color:"#edf7ff",border:"1px solid #8dbbd0",borderRadius:8,padding:12}}>
         <button type="button" aria-label={t("Close","Затвори")} onClick={()=>setLandmarkEntrance(null)} style={{float:"right"}}>×</button>
         <h3 style={{margin:"0 28px 6px 0"}}>{landmarkEntrance==="crater"?t("Underground Labyrinth","Подземен лабиринт"):t("The Hidden Fortress","Скритата крепост")}</h3>
-        <p style={{margin:"6px 0"}}>Cyber Knight · {t("Level","Ниво")} {landmarkEntrance==="crater"?7:10}</p>
+        <p style={{margin:"6px 0"}}>{localLabel("Cyber Knight")} · {t("Level","Ниво")} {landmarkEntrance==="crater"?7:10}</p>
         <button type="button" onClick={()=>navigate(landmarkEntrance==="crater"?"/game?labyrinth=1":"/hidden-fortress")}>
           {t("Open entrance","Отвори входа")}
         </button>

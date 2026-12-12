@@ -1,4 +1,5 @@
 import labelsBg from "./labelsBg";
+import {russianLabel} from "./shared/russianLocalization";
 import {protocolLabels} from "./shared/cyberKnightEquipment";
 import React, {createContext, useCallback, useContext, useEffect, useState} from "react";
 const protocolAliases={...protocolLabels,"Rapid Deployment":["Hyperdrive Navigation","Хипердвигателна навигация"],"Resource Management":["Quantum Logistics","Квантова логистика"],"Mining Operations":["Deep Core Extraction","Дълбочинен добив"],"Advanced Recon":["Quantum Intelligence","Квантово разузнаване"],"Accelerated Training":["Accelerated Training","Ускорено обучение"]};
@@ -22,8 +23,15 @@ const spaceBaseMessages = {
   "Reach Plasma Wall level 20 to unlock the Spaceport.": "Reach Plasma Wall level 20 to unlock the Space Base.",
   "The Spaceport has already been completed.": "The Space Base has already been completed.",
 };
-export function localizedLabel(value,language) {
+export function localizedLabel(value,language,russian) {
   if (typeof value!=="string") return value;
+  if(language==="ru"){
+    const alias=protocolAliases[value]?.[0];
+    const translated=russianLabel(alias||value,russian);
+    if(translated!==(alias||value))return translated;
+    const reward=value.match(/^(.+) × ([\d,]+)$/);
+    return reward?russianLabel(reward[1],russian)+" × "+Number(reward[2].replace(/,/g,"")).toLocaleString("ru-RU"):value;
+  }
   if (Object.hasOwn(protocolAliases,value)) return protocolAliases[value][language==="bg"?1:0];
   if (language!=="bg") return Object.hasOwn(spaceBaseMessages,value) ? spaceBaseMessages[value] : value;
   if (Object.hasOwn(labelsBg,value)) return labelsBg[value];
@@ -39,33 +47,67 @@ export function localizedLabel(value,language) {
 const LanguageContext = createContext(null);
 const storageKey = "colonize-mars-language";
 
+const languages = {"bg":"Български","en":"English","ru":"Русский"};
+const locales = {"bg":"bg-BG","en":"en-US","ru":"ru-RU"};
+const validLanguage = value => Object.hasOwn(languages,value);
+const playerKey = userId => storageKey+":"+userId;
+
+export function LanguageOptions() {
+  return Object.entries(languages).map(([code,name])=><option key={code} value={code} lang={code}>{name}</option>);
+}
+
 export function LanguageProvider({children}) {
-  const [language, setLanguage] = useState(() => {
-    const saved = localStorage.getItem(storageKey);
-    return saved === "en" || saved === "bg" ? saved : null;
+  const [language,setLanguage] = useState(()=>{
+    const userId=sessionStorage.getItem("userId");
+    const saved=userId&&localStorage.getItem(playerKey(userId));
+    const device=localStorage.getItem(storageKey);
+    return validLanguage(saved)?saved:validLanguage(device)?device:null;
   });
+  const [russian,setRussian]=useState(null);
+  const [loadError,setLoadError]=useState(false);
 
-  useEffect(() => {
-    if (language) document.documentElement.lang = language;
-  }, [language]);
+  useEffect(()=>{
+    if(language)document.documentElement.lang=language;
+  },[language]);
 
-  const choose = value => {
-    localStorage.setItem(storageKey, value);
+  useEffect(()=>{
+    if(language!=="ru"||russian||loadError)return;
+    let active=true;
+    import("./labelsRu.json").then(module=>{if(active)setRussian(module.default);})
+      .catch(()=>{if(active)setLoadError(true);});
+    return ()=>{active=false;};
+  },[language,russian,loadError]);
+
+  const choose=value=>{
+    if(!validLanguage(value))return;
+    const userId=sessionStorage.getItem("userId");
+    if(userId)localStorage.setItem(playerKey(userId),value);
+    localStorage.setItem(storageKey,value);
+    setLoadError(false);
     setLanguage(value);
   };
+  const applyPlayerLanguage=userId=>{
+    const saved=localStorage.getItem(playerKey(userId));
+    if(validLanguage(saved))setLanguage(saved);
+    else if(language)localStorage.setItem(playerKey(userId),language);
+  };
 
-  if (!language) return <main style={{textAlign:"center",padding:32}}>
+  if(!language||(loadError&&language==="ru"))return <main style={{textAlign:"center",padding:32}}>
     <h1>Colonize Mars</h1>
-    <p><span lang="bg">Избери език</span> / <span lang="en">Choose a language</span></p>
-    <button lang="bg" onClick={() => choose("bg")}>Български</button>{" "}
-    <button lang="en" onClick={() => choose("en")}>English</button>
+    {loadError&&<p lang="ru" role="alert">Не удалось загрузить русский язык. Попробуйте ещё раз.</p>}
+    <p><span lang="bg">Избери език</span> / <span lang="en">Choose a language</span> / <span lang="ru">Выберите язык</span></p>
+    {Object.entries(languages).map(([code,name])=><React.Fragment key={code}>
+      <button lang={code} onClick={()=>choose(code)}>{name}</button>{" "}
+    </React.Fragment>)}
   </main>;
+  if(language==="ru"&&!russian)return <main lang="ru" role="status" style={{textAlign:"center",padding:32}}>Загрузка русского языка…</main>;
 
-  return <LanguageContext.Provider value={{language,choose}}>{children}</LanguageContext.Provider>;
+  return <LanguageContext.Provider value={{language,choose,applyPlayerLanguage,russian}}>{children}</LanguageContext.Provider>;
 }
 
 export function useLanguage() {
-  const {language,choose} = useContext(LanguageContext);
-  const label = useCallback(value=>localizedLabel(value,language),[language]);
-  return {language,choose,label,locale:language==="bg"?"bg-BG":"en-US",t:(english,bulgarian) => language === "bg" ? bulgarian : english};
+  const {language,choose,applyPlayerLanguage,russian}=useContext(LanguageContext);
+  const label=useCallback(value=>localizedLabel(value,language,russian),[language,russian]);
+  return {language,choose,applyPlayerLanguage,label,locale:locales[language],
+    t:(english,bulgarian)=>language==="bg"?bulgarian:language==="ru"?(Array.isArray(english)?english.map(label):label(english)):english};
 }

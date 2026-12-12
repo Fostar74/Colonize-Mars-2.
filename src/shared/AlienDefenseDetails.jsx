@@ -20,7 +20,7 @@ const fields = {
 };
 
 export default function AlienDefenseDetails({defense}) {
-  const {language,locale,t} = useLanguage();
+  const {locale,t} = useLanguage();
   if (!defense) return null;
   const {military,protocolTiers,effectiveProtocols} = defense;
   return <section>
@@ -31,7 +31,7 @@ export default function AlienDefenseDetails({defense}) {
     <h4>{t("Commander protocols","Командирски протоколи")}</h4>
     {Object.keys(protocolTiers).length ? <ul>{Object.entries(protocolTiers).map(([name,tier]) => {
       const bonus = effectiveProtocols[fields[name]];
-      return <li key={name}>{protocolLabels[name][language==="bg"?1:0]} · {t("Level","Ниво")} {tier}
+      return <li key={name}>{t(...protocolLabels[name])} · {t("Level","Ниво")} {tier}
         {bonus!=null && " · "+Number(bonus).toLocaleString(locale)+"%"}</li>;
     })}</ul> : <p>{t("None","Няма")}</p>}
   </section>;

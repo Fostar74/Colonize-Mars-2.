@@ -6,7 +6,7 @@ import "./GameFAQ.css";
 export default function GameFAQ({cardGrid}) {
   const {t} = useLanguage();
   return <section className="game-faq">
-    <h2>FAQ</h2>
+    <h2>{t("FAQ","FAQ")}</h2>
     <details>
       <summary>{t("Which Earth and alien units are equivalent?", "Кои земни и извънземни единици си съответстват?")}</summary>
       <AlienUnitFAQ cardGrid={cardGrid} />

@@ -1,3 +1,5 @@
+import {russianTradeBody} from "./russianLocalization";
+
 // Recognize stored game templates at display time. Ordinary player text stays intact.
 const battleHead = "⚔️ Battle report / Боен доклад #";
 const alienHead = "⚔️ Alien base report / Доклад за извънземна база #";
@@ -20,8 +22,10 @@ const systemFields = {
 
 export function localizedMessageBody(body, kind, language, label) {
   const bg = language === "bg";
-  const select = (en, translation) => bg ? translation : en;
+  const ru=language==="ru";
+  const select = (en, translation) => bg ? translation : ru ? label(en) : en;
   if (kind === "trade") {
+    if(ru)return russianTradeBody(body);
     const marker = " / Получена търговия от ";
     const index = body.indexOf(marker);
     return body.startsWith("Trade received from ") && index >= 0
@@ -45,14 +49,15 @@ export function localizedMessageBody(body, kind, language, label) {
         (_,round,en,bgLabel,units)=>select("Round","Рунд")+" "+round+" · "+select(en,bgLabel)+": "+units.split(", ").map(
           unit=>unit.replace(/^(.*): (\d+)$/,(_,name,count)=>label(name)+": "+count)).join(", "))
         .replace(/^(Victory \/ Победа|Defeat \/ Поражение) · Rounds \/ Рундове:/,
-        (_,outcome)=>outcome.split(" / ")[bg?1:0]+" · "+select("Rounds","Рундове")+":")
+        (_,outcome)=>select(...outcome.split(" / "))+" · "+select("Rounds","Рундове")+":")
         .replace(/^Scouts \/ Разузнавачи: (\d+) · Survivors \/ Оцелели:/,
           (_,count)=>select("Scouts","Разузнавачи")+": "+count+" · "+select("Survivors","Оцелели")+":");
     }).join("\n");
   }
-  if (kind !== "system" || !(body.startsWith(shipHead) || body.startsWith(invasionHead))) return body;
+  if (kind !== "system") return body;
+  if (!(body.startsWith(shipHead) || body.startsWith(invasionHead))) return ru ? label(body) : body;
   return body.split("\n").map(line=>{
-    if (line===shipHead || line===invasionHead) return line.split(" / ")[bg?1:0];
+    if (line===shipHead || line===invasionHead) return select(...line.split(" / "));
     for (const [en,translation] of Object.entries(systemFields)) {
       const separator = en+" / ";
       if (!line.startsWith(separator)) continue;
@@ -62,15 +67,16 @@ export function localizedMessageBody(body, kind, language, label) {
     }
     if (/^\d+\. /.test(line)) {
       const shipRanking = line.match(/^(\d+\. .+ — [\d,.\s]+ damage · \d+ attacks) \/ (\d+\. .+ — [\d,.\s]+ щети · \d+ атаки)$/);
-      if (shipRanking) return select(shipRanking[1],shipRanking[2]);
+      if (shipRanking) return ru ? shipRanking[1].replace(/ — ([\d,.\s]+) damage · (\d+) attacks$/,(_,damage,count)=>" — "+label(damage+" damage · "+count+" attacks")) : select(shipRanking[1],shipRanking[2]);
       return line.replace(/ points \/ точки$/,select(" points"," точки"));
     }
     if (line.includes(" Added to Inventory / Добавени в Инвентара.")) {
       const [reward,translation] = line.split(" / ");
+      if(ru)return reward.replace(/\b(Gold|Iron|Water|Solar)\b/g,resource=>label(resource))+". "+label("Added to Inventory.");
       return select(reward+" Added to Inventory.",translation.replace(/ Added to Inventory$/,"")+" Добавени в Инвентара.");
     }
-    if (line.startsWith("Top 10: ")) return select("Top 10","Първите 10")+": "+line.slice(8).split(" / ")[bg?1:0];
-    return line.includes(" / ") ? line.split(" / ")[bg?1:0] : line;
+    if (line.startsWith("Top 10: ")) return select("Top 10","Първите 10")+": "+select(...line.slice(8).split(" / "));
+    return line.includes(" / ") ? select(...line.split(" / ")) : ru ? label(line) : line;
   }).join("\n");
 }
 
