@@ -8,6 +8,7 @@ const products = {
   production_10: {cost:500, effect:"production", percent:10, label:"Base resource production +10% (8h)", bg:"Производство на ресурси в базата +10% (8 ч.)"},
   production_25: {cost:1000, effect:"production", percent:25, label:"Base resource production +25% (8h)", bg:"Производство на ресурси в базата +25% (8 ч.)"},
   alien_attempt: {cost:1000, effect:"alien", label:"One additional Alien Base mission", bg:"Една допълнителна мисия срещу извънземна база"},
+  alien_double_reward: {cost:10000, label:"Double Alien Base Reward", bg:"Двойна награда от извънземна база"},
   labyrinth_attempt: {cost:1000, effect:"labyrinth", label:"One additional Labyrinth battle", bg:"Една допълнителна битка в Лабиринта"},
   rename_commander: {cost:20000, label:"Rename Commander", bg:"Смяна на име"},
   protocol_reset: {cost:50000, label:"Protocol Reset", bg:"Нулиране на протоколите"},

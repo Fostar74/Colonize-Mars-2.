@@ -21,6 +21,9 @@ const marketItems=[
   {id:"attack",label:"Army Attack +10% (1h)",description:"Increases army attack for one hour.",bulgarianLabel:"Атака на армията +10% (1 ч.)",bulgarianDescription:"Увеличава атаката на армията за един час.",icon:marketItemIcon},
   {id:"health",label:"Army Health +10% (1h)",description:"Increases army health for one hour.",bulgarianLabel:"Живот на армията +10% (1 ч.)",bulgarianDescription:"Увеличава живота на армията за един час.",icon:marketItemIcon},
   {id:"protection",label:"Plasma Shield (24h)",description:"Surrounds your base with a protective plasma bubble for 24 hours.",bulgarianLabel:"Плазмен щит (24 ч.)",bulgarianDescription:"Обгръща базата ти със защитен плазмен балон за 24 часа.",icon:marketItemIcon},
+  {id:"alien_double_reward",label:marketProducts.alien_double_reward.label,bulgarianLabel:marketProducts.alien_double_reward.bg,icon:marketItemIcon,
+    description:"Select it when sending an Alien Base attack. One item doubles all earned rewards and is consumed even on defeat.",
+    bulgarianDescription:"Избери го при изпращане на атака срещу извънземна база. Един предмет удвоява всички спечелени награди и се изразходва дори при загуба."},
   ...Object.entries(marketProducts).filter(([,item])=>item.effect).map(([id,item])=>({
     id,label:item.label,bulgarianLabel:item.bg,icon:marketItemIcon,single:item.effect!=="alien",
     description:item.percent
@@ -125,6 +128,10 @@ export default function Inventory(){
       </div>
       {!Object.values(reserve.items||{}).some(count=>count>0)&&<p>{t("No alliance market items in inventory.","Нямаш предмети от алиансния пазар в инвентара.")}</p>}
       {selectedItem&&(()=>{const item=marketItems.find(entry=>entry.id===selectedItem),count=Number(reserve.items?.[selectedItem]||0);if(!item||count<1)return null;
+        if(item.id==="alien_double_reward")return <section style={{...card,marginTop:14}}>
+          <h3>{t(item.label,item.bulgarianLabel)}</h3>
+          <p>{t(item.description,item.bulgarianDescription)}</p>
+        </section>;
         if(item.id==="rename_commander")return <section style={{...card,marginTop:14,border:"1px solid #83e6ff"}}>
           <h3>{t(item.label,item.bulgarianLabel)}</h3>
           <ChangeUsername api={api} eligible consumeItem onCancel={()=>setSelectedItem(null)} onChanged={result=>{

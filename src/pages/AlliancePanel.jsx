@@ -290,12 +290,12 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
     {Number.isSafeInteger(Number(exchangeAmount))&&Number(exchangeAmount)>0&&Number(exchangeAmount)%5===0&&<p>{t("You receive","Получаваш")}: {Number(exchangeAmount)*0.8} {localLabel(exchangeTo)} · {t("Alliance donation","Дарение за алианса")}: {Number(exchangeAmount)*0.2} {localLabel(exchangeFrom)}</p>}
     <h4>{t("Alliance Market","Пазар на алианса")}</h4>
     <div className="alliance-market-grid">{Object.entries(marketProducts).map(([item,{label,bg,cost}])=><article className="alliance-market-card" key={item}>
-      <MarketArt name={"market-"+(item==="rename_commander"?"protocol_reset":item)}/>
+      <MarketArt name={"market-"+(item==="rename_commander"?"protocol_reset":item==="alien_double_reward"?"alien_attempt":item)}/>
       <strong>{t(label,bg)}</strong>
       <span>{cost.toLocaleString(locale)} {t("AP","АТ")}</span>
       <button disabled={busy||(state.economy?.points||0)<cost} onClick={()=>action("market/buy",{item})}>{localLabel("Buy")}</button>
     </article>)}</div>
-    <p style={{fontSize:12}}>{t("Purchased items must be activated from Inventory. For production and external gathering, only the strongest active bonus applies.","Купените предмети се активират от инвентара. За производството и добива от външни мини действа само най-силният активен бонус.")}</p>
+    <p style={{fontSize:12}}>{t("Activate items from Inventory or select Double Alien Base Reward when sending an Alien Base attack. For production and external gathering, only the strongest active bonus applies.","Активирай предметите от инвентара или избери двойната награда при изпращане на атака срещу извънземна база. За производството и добива от външни мини действа само най-силният активен бонус.")}</p>
     {(state.economy?.buffs||[]).filter(buff=>Object.hasOwn(marketProducts,buff.kind)).map(buff=><p key={buff.kind}>
       {t(marketProducts[buff.kind].label,marketProducts[buff.kind].bg)} {t("active until","активен до")} {new Date(buff.expires_at).toLocaleString(locale)}
     </p>)}
