@@ -13,6 +13,7 @@ const {recoveryEnabled, initializeRecovery, reserveEmailReset, redeemRecoveryTok
 const migrateAllianceMines = require("./allianceMineSchema");
 const {hour, constructionTarget, constructionApUnit, firstTime, gatheringStart, cargoFullAt, settleWork} = require("./allianceMineWork");
 const marketProducts = require("../src/shared/allianceMarket");
+const {extendedLoginReward} = require("../src/shared/extendedLoginRewards");
 const {boostedDuration} = require("./marketBoosts");
 const {labyrinthMonster,createBattle,strike,strikeAutomatically} = require("./labyrinthCombat");
 const {replenishMissingMines,releaseMine,refillIdleMines} = require("./externalMines");
@@ -291,7 +292,17 @@ function initializeDatabase() {
     }
     db.exec("CREATE TABLE IF NOT EXISTS tutorial_claims (user_id INTEGER NOT NULL REFERENCES users(id), mission_id INTEGER NOT NULL, claimed_at DATETIME DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id, mission_id))");
     db.exec("CREATE TABLE IF NOT EXISTS alien_campaign (user_id INTEGER PRIMARY KEY REFERENCES users(id), highest_defeated INTEGER NOT NULL DEFAULT 0)");
-    db.exec("CREATE TABLE IF NOT EXISTS daily_login_claims (user_id INTEGER NOT NULL REFERENCES users(id), day INTEGER NOT NULL CHECK(day BETWEEN 1 AND 30), claimed_date TEXT NOT NULL, claimed_at DATETIME DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id, day), UNIQUE(user_id, claimed_date))");
+    const loginClaimSchema="CREATE TABLE IF NOT EXISTS daily_login_claims (user_id INTEGER NOT NULL REFERENCES users(id), day INTEGER NOT NULL CHECK(day >= 1), claimed_date TEXT NOT NULL, claimed_at DATETIME DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id, day), UNIQUE(user_id, claimed_date))";
+    const loginClaims=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='daily_login_claims'").get();
+    if(/day\s+between\s+1\s+and\s+30/i.test(loginClaims?.sql||"")){
+      db.transaction(()=>{
+        db.exec("ALTER TABLE daily_login_claims RENAME TO daily_login_claims_30");
+        db.exec(loginClaimSchema);
+        db.exec(`INSERT INTO daily_login_claims(user_id,day,claimed_date,claimed_at)
+          SELECT user_id,day,claimed_date,claimed_at FROM daily_login_claims_30;
+          DROP TABLE daily_login_claims_30`);
+      }).immediate();
+    }else db.exec(loginClaimSchema);
     db.exec("CREATE TABLE IF NOT EXISTS inventory_reserves (user_id INTEGER PRIMARY KEY REFERENCES users(id), resources TEXT NOT NULL, army TEXT NOT NULL, items TEXT NOT NULL DEFAULT '{}')");
     if (!db.prepare("PRAGMA table_info(inventory_reserves)").all().some(column => column.name === "items")) db.exec("ALTER TABLE inventory_reserves ADD COLUMN items TEXT NOT NULL DEFAULT '{}'");
     db.exec(`CREATE TABLE IF NOT EXISTS alien_base_defenses (
@@ -2071,6 +2082,7 @@ class DatabaseManager {
   }
   useInventoryItem(userId,item,amount,requestId){
     const catalog={landing:"token",attack:"buff",health:"buff",protection:"buff",protocol_reset:"reset"};
+    if(item==="alien_double_reward")return {error:"Select this item when sending an Alien Base attack."};
     if(item==="rename_commander"||item!=="landing"&&!Object.hasOwn(marketProducts,item))return {error:"This item cannot be used."};
     const {effect,percent,tokens}=marketProducts[item]||{};
     const bulkAlien=effect==="alien";
@@ -4052,7 +4064,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const {army,knight}=this.getAlienDefense(level);
       return {level,army,details:this.alienDefenseDetails(level,knight).snapshot};
     });
-    return {alienDefenses:Object.fromEntries(defenses.map(({level,details})=>[level,details])),scoutMissions,playerScoutMissions:this.getPlayerScoutMissions(userId,reportHistory?-1:30),playerMissions,invasionRoutes,supportRoutes,reinforcements,reinforcementSlots,invasionRecipients,rapidDeployment:this.protocolBonus(userId,"Rapid Deployment"),stations:this.getAlienStationStatus(userId),formations:this.getFormations(userId),allianceMineMarch:this.getAllianceMineMarch(userId),tradeModuleLevel:Math.min(3,Number(current.structures["Cargo Depot"]||0)),knightBusy,highestDefeated,nextLevel,defenders:this.getAlienArmy(nextLevel),garrisons:Object.fromEntries(defenses.map(({level,army})=>[level,army])),remaining:Math.max(0,alienMissionRules.dailyLimit-used)+Number(knight.bonus_missions||0),bonusMissions:Number(knight.bonus_missions||0),prestige:Number(knight.prestige||0),used,missions,knightLevel:knight.knight_level,victories:knight.victories,gatheringReports,mothershipEvent};
+    const doubleRewardItems=db.prepare("SELECT json_extract(items,'$.alien_double_reward') FROM inventory_reserves WHERE user_id=?").pluck().get(userId);
+    return {doubleRewardItems:Number(doubleRewardItems||0),alienDefenses:Object.fromEntries(defenses.map(({level,details})=>[level,details])),scoutMissions,playerScoutMissions:this.getPlayerScoutMissions(userId,reportHistory?-1:30),playerMissions,invasionRoutes,supportRoutes,reinforcements,reinforcementSlots,invasionRecipients,rapidDeployment:this.protocolBonus(userId,"Rapid Deployment"),stations:this.getAlienStationStatus(userId),formations:this.getFormations(userId),allianceMineMarch:this.getAllianceMineMarch(userId),tradeModuleLevel:Math.min(3,Number(current.structures["Cargo Depot"]||0)),knightBusy,highestDefeated,nextLevel,defenders:this.getAlienArmy(nextLevel),garrisons:Object.fromEntries(defenses.map(({level,army})=>[level,army])),remaining:Math.max(0,alienMissionRules.dailyLimit-used)+Number(knight.bonus_missions||0),bonusMissions:Number(knight.bonus_missions||0),prestige:Number(knight.prestige||0),used,missions,knightLevel:knight.knight_level,victories:knight.victories,gatheringReports,mothershipEvent};
   }
 
   getAlienStationStatus(userId){
@@ -4274,7 +4287,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
     })();
   }
 
-  attackAlienBase(userId,level,selectedArmy,formation,includeCyberKnight,targetCoords) {
+  attackAlienBase(userId,level,selectedArmy,formation,includeCyberKnight,targetCoords,useDoubleReward=false) {
+    if(typeof useDoubleReward!=="boolean")return {error:"Invalid Alien Base reward selection."};
     if(includeCyberKnight!==true)return {error:"Add Cyber Knight before launching the attack."};
     if(!Number.isInteger(level)||level<1||level>20)return {error:"Invalid alien base level."};
     const target=targetCoords===undefined ? undefined : alienBases.find(base=>base.level===level&&base.x===targetCoords?.x&&base.y===targetCoords?.y);
@@ -4309,6 +4323,12 @@ Rewards are distributed per participating player, not once per alliance. / На�
         }
         if(Object.keys({...selected,...tally}).some(u=>(selected[u]||0)!==(tally[u]||0)))return {error:"Formation does not match selected troops."};
       }
+      if(useDoubleReward){
+        const inventory=this.getInventory(userId);
+        if(!(inventory.items.alien_double_reward>0))return {error:"You do not have a Double Alien Base Reward item."};
+        inventory.items.alien_double_reward--;
+        db.prepare("UPDATE inventory_reserves SET items=? WHERE user_id=?").run(JSON.stringify(inventory.items),userId);
+      }
       for(const [unit,n] of Object.entries(selected))current.army[unit]-=n;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
       const now=Date.now();
@@ -4323,10 +4343,10 @@ Rewards are distributed per participating player, not once per alliance. / На�
       };
       const origin={x:current.castle.x,y:current.castle.y};
       const allianceId=db.prepare("SELECT alliance_id FROM alliance_members WHERE user_id=?").get(userId)?.alliance_id||null;
-      const mission=db.prepare("INSERT INTO alien_missions(user_id,level,army,launched_at,arrives_at) VALUES (?,?,?,?,?)").run(userId,level,JSON.stringify({combatProfileVersion,units:selected,formation:battleFormation,cyberKnightLevel:campaign.knightLevel,allianceCombat,unitUpgrades:current.unitUpgrades,allianceId,origin,target}),now,arrivesAt);
+      const mission=db.prepare("INSERT INTO alien_missions(user_id,level,army,launched_at,arrives_at) VALUES (?,?,?,?,?)").run(userId,level,JSON.stringify({combatProfileVersion,units:selected,formation:battleFormation,cyberKnightLevel:campaign.knightLevel,allianceCombat,unitUpgrades:current.unitUpgrades,allianceId,origin,target,...(useDoubleReward?{rewardMultiplier:2}:{})}),now,arrivesAt);
       if(campaign.used>=alienMissionRules.dailyLimit&&Number(campaign.bonusMissions||0)>0)db.prepare("UPDATE alien_rewards SET bonus_missions=MAX(0,bonus_missions-1) WHERE user_id=?").run(userId);
       return {missionId:Number(mission.lastInsertRowid),level,launchedAt:now,arrivesAt,origin,target,remaining:campaign.remaining-1};
-    })();
+    }).immediate();
     if(!launched.error){
       this.resolveAlienMissions(userId);
     }
@@ -4340,6 +4360,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const due=db.prepare("SELECT * FROM alien_missions WHERE user_id=? AND resolved_at IS NULL AND arrives_at<=? ORDER BY id").all(userId,now);
       for(const mission of due){
         const armyData=JSON.parse(mission.army);
+        const multiplier=armyData.rewardMultiplier===2?2:1;
         const equipped=this.getUserEquipment(userId)?.equippedItems||{};
         const result=this.fightAlienBase(userId,mission.level,armyData.units,armyData.formation,equipped,{
           allHealth:armyData.allianceCombat?.health || 0,
@@ -4358,15 +4379,22 @@ Rewards are distributed per participating player, not once per alliance. / На�
         };
         const wounded=alienMissionRules.woundedTroops(armyData.units,result.survivors);
         result.wounded=wounded;
-        result.xpEarned=result.victory?0:awardHuman(db,userId,xpForKills(result.creditedKills?.attacker));
+        if(multiplier===2)result.rewardMultiplier=2;
+        result.xpEarned=result.victory?0:awardHuman(db,userId,xpForKills(result.creditedKills?.attacker)*multiplier);
         if(Object.keys(wounded).length)this.recordHospitalWounds(userId,"alien-base",mission.id,wounded,"waiting",null,mission.arrives_at);
         if(result.victory){
           // Alien Base equipment is awarded only for a victory.
           const item=alienMissionRules.equipmentReward(mission.level,"alien-"+mission.id);
           const old=this.getUserEquipment(userId);
-          this.saveUserEquipment(userId,old?.equippedItems||{},[...(old?.gearInventory||[]),item],old?.craftingPoints||{});
+          const items=[item];
+          if(multiplier===2){
+            result.bonusEquipmentReward={...item,id:item.id+"-bonus"};
+            items.push(result.bonusEquipmentReward);
+          }
+          this.saveUserEquipment(userId,old?.equippedItems||{},[...(old?.gearInventory||[]),...items],old?.craftingPoints||{});
           result.equipmentReward=item;
-          const {green:greenCrystals,red:redCrystals}=alienMissionRules.crystalReward(mission.level);
+          const crystals=alienMissionRules.crystalReward(mission.level);
+          const greenCrystals=crystals.green*multiplier,redCrystals=crystals.red*multiplier;
           if(greenCrystals){
             db.prepare("INSERT INTO player_green_crystals(user_id,balance,total_earned) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance,total_earned=total_earned+excluded.total_earned").run(userId,greenCrystals,greenCrystals);
             result.greenCrystals=greenCrystals;
@@ -4375,11 +4403,12 @@ Rewards are distributed per participating player, not once per alliance. / На�
             db.prepare("INSERT INTO player_red_crystals(user_id,balance,total_earned) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance,total_earned=total_earned+excluded.total_earned").run(userId,redCrystals,redCrystals);
             result.redCrystals=redCrystals;
           }
-          result.xpEarned=this.awardPlayerXp(userId,mission.level*1000);
+          result.xpEarned=this.awardPlayerXp(userId,mission.level*1000*multiplier);
           db.prepare("INSERT INTO alien_campaign(user_id,highest_defeated) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET highest_defeated=MAX(highest_defeated,excluded.highest_defeated)").run(userId,mission.level);
           db.prepare("INSERT OR IGNORE INTO alien_rewards(user_id) VALUES (?)").run(userId);
           db.prepare("UPDATE alien_rewards SET victories=victories+1 WHERE user_id=?").run(userId);
           const reward=alienMissionRules.secondaryReward(mission.level,mission.id);
+          reward.amount*=multiplier;
           if(reward.type==="crafting"){
             const old=this.getUserEquipment(userId);
             const points={...(old?.craftingPoints||{})};
@@ -4501,6 +4530,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
   }
 
   dailyLoginReward(day) {
+    if(day>30)return extendedLoginReward(day);
     const multiplier = 5;
     if (day % 7 === 0) return {type:"equipment",label:"Cyber Knight Armor",amount:multiplier,item:{id:"login-armor-"+day,name:"Cyber Knight Armor",slot:"ARMOR",rarity:"Rare",level:1,stats:["+5 Defense"]}};
     if (day % 5 === 0) return {type:"army",label:"Explorer Trooper",amount:(5+day)*multiplier};
@@ -4509,11 +4539,16 @@ Rewards are distributed per participating player, not once per alliance. / На�
 
   getDailyLogin(userId) {
     if (!this.findUserById(userId)) return null;
-    const rows=db.prepare("SELECT day,claimed_date FROM daily_login_claims WHERE user_id=? ORDER BY day").all(userId);
     const today=new Date().toISOString().slice(0,10);
-    const nextDay=rows.length+1;
-    return {today,nextDay,claimedToday:rows.some(row=>row.claimed_date===today),
-      days:Array.from({length:30},(_,i)=>({day:i+1,reward:this.dailyLoginReward(i+1),claimed:rows.some(row=>row.day===i+1)}))};
+    const lastDay=db.prepare("SELECT COALESCE(MAX(day),0) FROM daily_login_claims WHERE user_id=?").pluck().get(userId);
+    const claimedToday=Boolean(db.prepare("SELECT 1 FROM daily_login_claims WHERE user_id=? AND claimed_date=?").get(userId,today));
+    const nextDay=lastDay+1;
+    const firstDay=Math.floor(((claimedToday?lastDay:nextDay)-1)/30)*30+1;
+    const claimed=new Set(db.prepare("SELECT day FROM daily_login_claims WHERE user_id=? AND day BETWEEN ? AND ?").pluck().all(userId,firstDay,firstDay+29));
+    return {today,nextDay,claimedToday,days:Array.from({length:30},(_,i)=>{
+      const day=firstDay+i;
+      return {day,reward:this.dailyLoginReward(day),claimed:claimed.has(day)};
+    })};
   }
 
   claimDailyLogin(userId) {
@@ -4521,16 +4556,27 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const state=this.getDailyLogin(userId);
       if (!state) return {error:"Player not found."};
       if (state.claimedToday) return {error:"Today's login reward has already been claimed."};
-      if (state.nextDay>30) return {error:"All 30 login rewards have been claimed."};
       const progress=this.syncGame(userId);
       if (!progress) return {error:"Player progress not found."};
       const day=state.nextDay, reward=this.dailyLoginReward(day);
-      const today=new Date().toISOString().slice(0,10);
-      db.prepare("INSERT INTO daily_login_claims(user_id,day,claimed_date) VALUES (?,?,?)").run(userId,day,today);
+      db.prepare("INSERT INTO daily_login_claims(user_id,day,claimed_date) VALUES (?,?,?)").run(userId,day,state.today);
       if (reward.type==="resources") {
         for(const key of ["Gold","Iron","Water","Solar"]) this.addInventoryReward(userId,"resources",key,reward.amount);
       } else if(reward.type==="army") {
         this.addInventoryReward(userId,"army",reward.label,reward.amount);
+      } else if(reward.type==="item") {
+        const {items}=this.getInventory(userId);
+        items[reward.key]=(Number(items[reward.key])||0)+reward.amount;
+        db.prepare("UPDATE inventory_reserves SET items=? WHERE user_id=?").run(JSON.stringify(items),userId);
+      } else if(reward.type==="green"||reward.type==="red") {
+        const table=reward.type==="green"?"player_green_crystals":"player_red_crystals";
+        db.prepare(`INSERT INTO ${table}(user_id,balance,total_earned) VALUES (?,?,?)
+          ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance,total_earned=total_earned+excluded.total_earned`).run(userId,reward.amount,reward.amount);
+      } else if(reward.type==="crafting") {
+        const gear=this.getUserEquipment(userId);
+        const points={...(gear?.craftingPoints||{})};
+        points.Universal=(Number(points.Universal)||0)+reward.amount;
+        this.saveUserEquipment(userId,gear?.equippedItems||{},gear?.gearInventory||[],points);
       } else {
         const existing=this.getUserEquipment(userId);
         const inventory=existing?.gearInventory||[];
@@ -4540,7 +4586,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
         this.saveUserEquipment(userId,existing?.equippedItems||{},inventory,existing?.craftingPoints||{});
       }
       return {day,reward,success:true};
-    })();
+    }).immediate();
   }
 
   getGameProgress(userId) {

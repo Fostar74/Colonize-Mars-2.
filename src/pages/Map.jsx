@@ -114,6 +114,7 @@ function Map() {
 
   const [selectedTarget, setSelectedTarget] = useState(null);
   const [marchDraft, setMarchDraft] = useState(null);
+  const sendingMarch=useRef(false);
   const [mapMines,setMapMines]=useState([]);
   const [allianceMines,setAllianceMines]=useState([]);
   const [allianceMine,setAllianceMine]=useState(null);
@@ -800,6 +801,7 @@ function Map() {
     }
   };
   const prepareMarch = async () => {
+    if(sendingMarch.current)return;
     const isEspionage=marchDraft?.type==="Espionage"&&marchDraft?.target?.type==="castle";
     const isAlienAttack=marchDraft?.type==="Attack"&&marchDraft?.target?.type==="alien";
     const isMothershipAttack=marchDraft?.type==="Attack"&&marchDraft?.target?.type==="mothership";
@@ -817,6 +819,7 @@ function Map() {
     const selected=Object.fromEntries(Object.entries(marchUnits).filter(([,n])=>n>0));
     if(!isEspionage&&!Object.keys(selected).length){setMarchNotice("Choose at least one unit.");return;}
     if(isEspionage&&(!Number.isSafeInteger(Number(marchUnits["Rover Scout"]))||Number(marchUnits["Rover Scout"])<1||Number(marchUnits["Rover Scout"])>Number(availableArmy["Rover Scout"]||0))){setMarchNotice(t("Select available Rover Scouts.","Избери налични разузнавателни роувъри."));return;}
+    sendingMarch.current=true;
     try{
       setMarchLoading(true);
       if(isAllianceMine){
@@ -834,7 +837,7 @@ function Map() {
         : isGathering
         ? {userId:sessionStorage.getItem("userId"),mineId:marchDraft.target.id,units:selected}
         : isAlienAttack
-        ? {userId:sessionStorage.getItem("userId"),level:marchDraft.target.level,army:selected,formation,includeCyberKnight:knightAdded,target:{x:marchDraft.target.x,y:marchDraft.target.y}}
+        ? {userId:sessionStorage.getItem("userId"),level:marchDraft.target.level,army:selected,formation,includeCyberKnight:knightAdded,useDoubleReward:marchDraft.useDoubleReward===true,target:{x:marchDraft.target.x,y:marchDraft.target.y}}
         : isMothershipAttack ? {userId:sessionStorage.getItem("userId"),army:selected,formation,includeCyberKnight:knightAdded}
         : isStationDefense ? {userId:sessionStorage.getItem("userId"),stationId:marchDraft.target.stationId,army:selected,includeCyberKnight:knightAdded}
         : {userId:sessionStorage.getItem("userId"),army:selected,formation,includeCyberKnight:knightAdded,target:{username:marchDraft.target.username,x:marchDraft.target.x,y:marchDraft.target.y}};
@@ -899,7 +902,7 @@ function Map() {
       }
       setSelectedTarget(null);
       setMarchDraft(null);
-      }catch(e){setMarchNotice(e.message);}finally{setMarchLoading(false);}
+      }catch(e){setMarchNotice(e.message);}finally{sendingMarch.current=false;setMarchLoading(false);}
   };
   const recallMineArmy=async mine=>{
     setMineRecallId(Number(mine.id));setMineNotice("");
@@ -1612,6 +1615,12 @@ function Map() {
                 </details>
               </div>;
             })()}
+            {marchDraft.type==="Attack"&&marchDraft.target.type==="alien"&&(campaign.doubleRewardItems>0||marchDraft.useDoubleReward)&&
+              <p><label><input type="checkbox" checked={marchDraft.useDoubleReward===true}
+                disabled={marchLoading||(!campaign.doubleRewardItems&&!marchDraft.useDoubleReward)}
+                onChange={event=>{const useDoubleReward=event.target.checked;setMarchDraft(draft=>({...draft,useDoubleReward}));}}/>
+                {" "}{t("Use Double Alien Base Reward","Използвай двойна награда от извънземна база")} ({campaign.doubleRewardItems||0})
+              </label><br/><small>{t("Consumes one item when the attack is sent, even if you lose.","Изразходва един предмет при изпращане на атаката, дори при загуба.")}</small></p>}
             <p>{t("Travel duration","Продължителност на пътуването")} · {formatDuration(travelMs)} · {t("Estimated arrival","Очаквано пристигане")} · {new Date(clock+travelMs).toLocaleTimeString(locale)}</p>
             <div className="campaign-actions">
               <button type="button" disabled={marchLoading||!selectedSize||overCampaignLimit||(knightAdded&&campaign.knightBusy)||
@@ -1766,7 +1775,7 @@ function Map() {
             {m.cyberKnightLevel&&<p>{t("Commander: Cyber Knight Lv","Командир: Cyber Knight ниво")} {m.cyberKnightLevel}</p>}
             {m.result&&<><p>{t("Rounds:","Рундове:")} {m.result.rounds} {t("· Remaining alien defenders:","· Оставащи извънземни защитници:")} {m.result.defendersRemaining}</p>
               <p>⭐ {t("Experience earned (XP):","Получен опит (XP):")} <strong>{m.result.xpEarned==null?t("Not recorded","Няма данни"):Number(m.result.xpEarned).toLocaleString(locale)}</strong></p>
-              {m.result.equipmentReward&&<><p>🎁 {t("Cyber Knight gear received:","Получена екипировка за Cyber Knight:")} <strong>{t("Plasma","Плазмен")+" "+localLabel(m.result.equipmentReward.slot)}</strong> · {localLabel(m.result.equipmentReward.rarity)} · {"★".repeat(Number(m.result.equipmentReward.stars)||1)}</p>{(m.result.equipmentReward.effects||[]).length>0&&<ul>{m.result.equipmentReward.effects.map((effect,index)=><li key={index}>{effect.kind==="unitAttack"?t("Attack of","Атака на")+" "+localLabel(effect.target)+": +":effect.kind==="unitHealth"?t("Health of","Живот на")+" "+localLabel(effect.target)+": +":effect.kind==="enemyUnitAttack"?t("Enemy attack of","Атака на противниковия")+" "+localLabel(effect.target)+": −":effect.kind==="enemyUnitHealth"?t("Enemy health of","Живот на противниковия")+" "+localLabel(effect.target)+": −":effect.kind==="protocolBoost"?t("Combat protocol","Боен протокол")+" "+localLabel(effect.target)+": +":t("Opponent combat protocol","Противников боен протокол")+" "+localLabel(effect.target)+": −"}{Number(effect.value)||0}%</li>)}</ul>}</>}
+              {m.result.equipmentReward&&<><p>🎁 {t("Cyber Knight gear received:","Получена екипировка за Cyber Knight:")} <strong>{t("Plasma","Плазмен")+" "+localLabel(m.result.equipmentReward.slot)}</strong> · {localLabel(m.result.equipmentReward.rarity)} · {"★".repeat(Number(m.result.equipmentReward.stars)||1)}{m.result.bonusEquipmentReward&&" ×2"}</p>{(m.result.equipmentReward.effects||[]).length>0&&<ul>{m.result.equipmentReward.effects.map((effect,index)=><li key={index}>{effect.kind==="unitAttack"?t("Attack of","Атака на")+" "+localLabel(effect.target)+": +":effect.kind==="unitHealth"?t("Health of","Живот на")+" "+localLabel(effect.target)+": +":effect.kind==="enemyUnitAttack"?t("Enemy attack of","Атака на противниковия")+" "+localLabel(effect.target)+": −":effect.kind==="enemyUnitHealth"?t("Enemy health of","Живот на противниковия")+" "+localLabel(effect.target)+": −":effect.kind==="protocolBoost"?t("Combat protocol","Боен протокол")+" "+localLabel(effect.target)+": +":t("Opponent combat protocol","Противников боен протокол")+" "+localLabel(effect.target)+": −"}{Number(effect.value)||0}%</li>)}</ul>}</>}
               {m.result.reward&&<p>🎁 {t("Additional reward:","Допълнителна награда:")} {m.result.reward?.item?.name||(m.result.reward?.type==="crafting"?`${m.result.reward.amount} ${t("Universal Forge points","универсални точки за изковаване")}`:m.result.reward?.type==="resources"?`${m.result.reward.amount} ${t("of each resource","от всеки ресурс")}`:m.result.reward?.type==="army"?`${m.result.reward.amount} ${localLabel(m.result.reward.unit)}`:"—")}</p>}
               {m.result.greenCrystals>0&&<p>💚 {t("Green crystals earned:","Спечелени зелени кристали:")} {Number(m.result.greenCrystals).toLocaleString(locale)}</p>}
               {m.result.redCrystals>0&&<p>🔴 {t("Red crystals earned:","Спечелени червени кристали:")} {Number(m.result.redCrystals).toLocaleString(locale)}</p>}

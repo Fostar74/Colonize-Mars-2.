@@ -1,3 +1,4 @@
+import marketProducts from "../shared/allianceMarket";
 import QuestNavigation from "../shared/QuestNavigation";
 import {unitRequirement} from "../shared/unitEconomy";
 import { useLanguage } from "../language";
@@ -157,24 +158,34 @@ const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenPr
       const response=await fetch(base+"/daily-login/claim",{method:"POST",headers:headers(),body:JSON.stringify({userId})});
       const data=await response.json();
       if(!response.ok) throw new Error(data.message||"Could not claim reward");
-      setLoginMessage("Day "+data.day+" reward collected!");
+      setLoginMessage(t("Day "+data.day+" reward collected!","Наградата за ден "+data.day+" е получена!"));
       window.dispatchEvent(new Event("game-progress-updated"));
       await refresh();
     } catch(error) {setLoginMessage(error.message);}
     finally {setLoginBusy(false);}
   };
+  const loginRewardText = reward => {
+    const amount=reward.amount.toLocaleString(locale);
+    if(reward.type==="resources")return amount+t(" each: Gold, Iron, Water, Solar"," от всеки ресурс: злато, желязо, вода и слънчева енергия");
+    if(reward.type==="equipment")return amount+" × "+localLabel(reward.label)+" ("+localLabel(reward.item.rarity)+")";
+    if(reward.type==="item")return amount+" × "+t(marketProducts[reward.key].label,marketProducts[reward.key].bg);
+    if(reward.type==="crafting")return amount+" × "+t("Universal Forge","Универсална ковачница");
+    if(reward.type==="green")return amount+" "+t("Green crystals","Зелени кристали");
+    if(reward.type==="red")return amount+" "+t("Red crystals","Червени кристали");
+    return amount+" "+localLabel(reward.label);
+  };
   const renderLoginRewards = () => (
     <div className="quest-section">
-      <h3>{t("30-Day Login Rewards","30-дневни награди за вход")}</h3>
+      <h3>{t("Daily Login Rewards","Дневни награди за вход")}</h3>
       <p>{t("Collect one reward per UTC calendar day. Each player has their own Cyber Knight and equipment inventory.","Вземай по една награда на календарен ден по UTC. Всеки играч има собствен Cyber Knight и екипировка.")}</p>
       {loginMessage && <p role="status">{localLabel(loginMessage)}</p>}
       {!loginRewards ? <p>{t("Loading daily rewards...","Зареждане на дневните награди…")}</p> : <>
-        <p>{loginRewards.claimedToday?t("Today's reward collected. Come back tomorrow!","Днешната награда е взета. Върни се утре!"):loginRewards.nextDay<=30?t("Day "+loginRewards.nextDay+" is ready to claim.","Наградата за ден "+loginRewards.nextDay+" е достъпна."):t("All 30 rewards collected!","Всички 30 награди са получени!")}</p>
+        <p>{loginRewards.claimedToday?t("Today's reward collected. Come back tomorrow!","Днешната награда е взета. Върни се утре!"):t("Day "+loginRewards.nextDay+" is ready to claim.","Наградата за ден "+loginRewards.nextDay+" е достъпна.")}</p>
         <div className="login-calendar">
           {loginRewards.days.map(d=>(
             <div key={d.day} className="login-day" style={{opacity:d.claimed?0.6:1,padding:10}}>
               <strong>{t("Day","Ден")} {d.day}</strong>
-              <div>{d.reward.type==="resources"?d.reward.amount+t(" each: Gold, Iron, Water, Solar"," от всеки ресурс: злато, желязо, вода и слънчева енергия"):d.reward.type==="army"?d.reward.amount+" "+localLabel(d.reward.label):(d.reward.amount || 1)+" × "+localLabel(d.reward.label)+" ("+localLabel("Rare")+")"}</div>
+              <div>{loginRewardText(d.reward)}</div>
               <div>{d.claimed?localLabel("✓ Collected"):d.day===loginRewards.nextDay&&!loginRewards.claimedToday?localLabel("Available"):t("Locked","Заключена")}</div>
               {d.day===loginRewards.nextDay&&!loginRewards.claimedToday&&<button disabled={loginBusy} onClick={claimLoginReward}>{loginBusy?localLabel("Claiming..."):localLabel("Claim reward")}</button>}
             </div>

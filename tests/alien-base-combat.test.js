@@ -129,23 +129,43 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     const setArmy=sql.prepare("UPDATE game_runtime SET army=? WHERE user_id=?");
     const setDefense=sql.prepare("UPDATE alien_base_defenses SET snapshot=? WHERE level=?");
     const report=sql.prepare("SELECT result FROM alien_missions WHERE id=?");
+    assert.equal(game.createAlliance(user,"Alien Test Fleet").error,undefined);
+    sql.prepare("INSERT INTO alliance_wallets(user_id,points) VALUES (?,20000) ON CONFLICT(user_id) DO UPDATE SET points=excluded.points").run(user);
+    for(let copies=1;copies<=2;copies++){
+      const purchase=game.buyAllianceMarket(user,"alien_double_reward");
+      assert.equal(purchase.inventory.items.alien_double_reward,copies);
+      assert.equal(purchase.economy.points,20000-copies*10000);
+    }
+    assert.match(game.useInventoryItem(user,"alien_double_reward",1).error,/when sending/);
+    assert.match(game.attackAlienBase(user,20,{},null,true,undefined,true).error,/at least one/);
+    assert.equal(game.getInventory(user).items.alien_double_reward,2);
     for (const level of [9,20]) {
       const fixture=game.getAlienDefense(level);
       // Force a victory with isolated data to exercise the production reward path.
       fixture.army=level===20?{"Alien Overlord":1}:{"Explorer Trooper":1};
       setDefense.run(JSON.stringify(fixture),level);
       setArmy.run('{"Railgunner":50000}',user);
-      const march=game.attackAlienBase(user,level,{Railgunner:50000},[{unit:"Railgunner",count:50000,row:1}],true);
+      const boosted=level===20;
+      const march=game.attackAlienBase(user,level,{Railgunner:50000},[{unit:"Railgunner",count:50000,row:1}],true,undefined,boosted);
       assert.ok(march.missionId,march.error);
       const raw=report.get(march.missionId).result, stored=JSON.parse(raw);
       assert.equal(stored.victory,true);
       assert.deepEqual(stored.knights.defender,fixture.knight);
       assert.deepEqual(stored.alienDefense.unitNames,unitNames);
-      assert.equal(stored.xpEarned,level*1000);
+      assert.equal(stored.xpEarned,level*1000*(boosted?2:1));
+      const baseReward=require("../database/alienMissionRules").secondaryReward(level,march.missionId);
+      assert.equal(stored.reward.amount,baseReward.amount*(boosted?2:1));
+      if(boosted){
+        assert.equal(stored.rewardMultiplier,2);
+        assert.notEqual(stored.bonusEquipmentReward.id,stored.equipmentReward.id);
+        assert.equal(game.getUserEquipment(user).gearInventory.filter(item=>
+          [stored.equipmentReward.id,stored.bonusEquipmentReward.id].includes(item.id)).length,2);
+        assert.equal(game.getInventory(user).items.alien_double_reward,1);
+      }
       assert.equal(stored.equipmentReward.level,1);
       assert.equal(stored.equipmentReward.rarity,"Common");
       assert.equal(stored.equipmentReward.stars,level===20?5:3);
-      assert.equal(level===20?stored.redCrystals:stored.greenCrystals,1);
+      assert.equal(level===20?stored.redCrystals:stored.greenCrystals,boosted?2:1);
       setDefense.run(JSON.stringify(generateDefense(level)),level);
       assert.ok(game.shareBattleReport(user,"alien",march.missionId,"private","AlienReader").success);
       const message=game.listMessages(reader,"private").messages[0];
@@ -159,13 +179,15 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     setDefense.run(JSON.stringify(defeated),20);
     setArmy.run('{"Railgunner":100}',user);
     const beforeXp=sql.prepare("SELECT xp FROM player_talents WHERE user_id=?").pluck().get(user);
-    const lost=game.attackAlienBase(user,20,{Railgunner:100},[{unit:"Railgunner",count:100,row:1}],true);
+    const lost=game.attackAlienBase(user,20,{Railgunner:100},[{unit:"Railgunner",count:100,row:1}],true,undefined,true);
     assert.ok(lost.missionId,lost.error);
     const defeat=JSON.parse(report.get(lost.missionId).result);
     assert.equal(defeat.victory,false);
     assert.ok(defeat.xpEarned>0);
-    assert.equal(defeat.xpEarned,require("../database/combatXp").xpForKills(defeat.creditedKills.attacker));
+    assert.equal(defeat.xpEarned,2*require("../database/combatXp").xpForKills(defeat.creditedKills.attacker));
     assert.equal(sql.prepare("SELECT xp FROM player_talents WHERE user_id=?").pluck().get(user)-beforeXp,defeat.xpEarned);
+    assert.equal(defeat.rewardMultiplier,2);
+    assert.equal(game.getInventory(user).items.alien_double_reward,0);
     assert.equal(defeat.reward,undefined);
     assert.equal(defeat.equipmentReward,undefined);
     assert.equal(defeat.redCrystals,undefined);

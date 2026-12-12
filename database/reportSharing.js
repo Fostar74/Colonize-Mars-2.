@@ -147,6 +147,7 @@ function snapshot(db,game,userId,type,id,language,structured=false){
   value(t("Green crystals","Зелени кристали"),result.greenCrystals);
   value(t("Red crystals","Червени кристали"),result.redCrystals);
   equipment(result.equipmentReward);
+  equipment(result.bonusEquipmentReward);
   const reward=result.reward;
   if(reward){value(t("Reward","Награда"),reward.amount);equipment(reward.item);}
   for(const owner of result.owners||result.defendingArmies||[]){
