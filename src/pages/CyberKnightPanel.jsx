@@ -2,7 +2,7 @@ import { useLanguage } from "../language";
 import React, { useState, useEffect } from "react";
 import "./CyberKnightPanel.css";
 import craftingCosts from "../shared/craftingCosts";
-import {rarityUnlockLevel,protocolLabels,protocolRanges,unitRanges} from "../shared/cyberKnightEquipment";
+import {equipmentStarCount,compareEquipmentStars,rarityUnlockLevel,protocolLabels,protocolRanges,unitRanges} from "../shared/cyberKnightEquipment";
 import GameProgressManager from "../utils/gameProgress";
 import NovaPanel from "./NovaPanel";
 import cyberKnight from "../images/cyber-knight-continues.jpg";
@@ -66,7 +66,7 @@ function CyberKnightPanel({ onClose }) {
   const [prestige, setPrestige] = useState(0);
   const itemsForSlot = inventory.filter(item =>
     (item.slot || item.type || "").toUpperCase() === selectedSlot && String(item.rarity).toLowerCase() === rarityTab.toLowerCase()
-  ).sort((a,b)=>Number(String(b.id)===String(equippedItems[selectedSlot]?.id))-Number(String(a.id)===String(equippedItems[selectedSlot]?.id)));
+  ).sort((a,b)=>compareEquipmentStars(a,b)||Number(String(b.id)===String(equippedItems[selectedSlot]?.id))-Number(String(a.id)===String(equippedItems[selectedSlot]?.id)));
 
   useEffect(() => {
     loadEquipmentData();
@@ -229,7 +229,7 @@ function CyberKnightPanel({ onClose }) {
                 <div key={item.id||index} className={`item-card rarity-${rarityClasses[item.rarity]||"common"}`}>
                   <div className="item-card-title"><span className="gear-icon-frame"><PlasmaGearIcon slot={item.slot||item.type}/></span><div><span className="rarity-label">{localLabel(item.rarity)}</span><h4>{localLabel(item.slot||item.type)} · {t("Plasma gear","Плазмена екипировка")}</h4></div></div>
                   <p>{t("Item Level:","Ниво на предмета:")} {item.level}</p>
-                  <p>{"★".repeat(Number(item.stars)||({Common:1,Uncommon:2,Rare:3,Epic:4,Legendary:5}[item.rarity]||1))} · {t("Bonus slots:","Слотове за бонуси:")} {item.bonusSlots||1}</p>
+                  <p>{"★".repeat(equipmentStarCount(item))} · {t("Bonus slots:","Слотове за бонуси:")} {item.bonusSlots||1}</p>
                   <p>{t("Each bonus scales with item level. Individual maximum values are shown below for level 50.","Всеки бонус нараства с нивото на предмета. Индивидуалните максимуми за ниво 50 са показани по-долу.")}</p>
                   {knightLevel<(rarityUnlockLevel[item.rarity]||1)&&<p role="status">{t("Unlocks at Cyber Knight level","Отключва се на ниво на Cyber Knight")} {rarityUnlockLevel[item.rarity]}</p>}
                   {Number(item.level??item.levelRequirement??1)>knightLevel&&<p role="status">{t("Requires Cyber Knight level","Изисква Cyber Knight ниво")} {Number(item.level??item.levelRequirement??1)}</p>}

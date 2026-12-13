@@ -23,6 +23,14 @@ function valueForEffect(slot,target,level){
 const effectKindBySlot={HELMET:"unitAttack",ARMOR:"unitHealth",WEAPON:"enemyUnitAttack",SHIELD:"enemyUnitHealth",BOOTS:"protocolBoost",GLOVES:"enemyProtocol"};
 const rarityStars={Common:1,Uncommon:2,Rare:3,Epic:4,Legendary:5};
 
+function equipmentStarCount(item){
+  return Number(item.stars)||rarityStars[item.rarity]||1;
+}
+
+function compareEquipmentStars(a,b){
+  return equipmentStarCount(b)-equipmentStarCount(a);
+}
+
 function starsForAlienMission(level){
   const missionLevel=Number(level)||0;
   if(missionLevel>=20)return 5;
@@ -102,4 +110,4 @@ function equipmentCombatBonuses(equippedItems={}){
   return result;
 }
 
-module.exports={rarityByStars,rarityUnlockLevel,rarityBonusPercent,rarityForEquipmentLevel,starsForAlienMission,combatProtocols,protocolLabels,rollEquipmentBonuses,describeEquipmentEffect,normalizeEquipmentItem,equipmentCombatBonuses,forgeSlotPercent,valueForEffect,unitRanges,protocolRanges};
+module.exports={equipmentStarCount,compareEquipmentStars,rarityByStars,rarityUnlockLevel,rarityBonusPercent,rarityForEquipmentLevel,starsForAlienMission,combatProtocols,protocolLabels,rollEquipmentBonuses,describeEquipmentEffect,normalizeEquipmentItem,equipmentCombatBonuses,forgeSlotPercent,valueForEffect,unitRanges,protocolRanges};

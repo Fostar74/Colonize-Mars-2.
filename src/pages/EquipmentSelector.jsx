@@ -1,5 +1,6 @@
 import { useLanguage } from "../language";
 import React, { useState, useEffect } from "react";
+import {compareEquipmentStars} from "../shared/cyberKnightEquipment";
 import gearData from "../data/gear";
 import GameProgressManager from "../utils/gameProgress";
 import "./CyberKnightPanel.css";
@@ -88,7 +89,7 @@ function EquipmentSelector({ slot, onClose, onEquip }) {
 
   const filteredGear = inventory.filter(
     (item) => String(item.slot || item.type || "").toUpperCase() === slot.toUpperCase() && String(item.rarity || "Common").toLowerCase() === activeTab.toLowerCase()
-  );
+  ).sort(compareEquipmentStars);
 
   const handleDismantle = (item) => {
     if (!window.confirm(t(`Dismantle ${item.name}?`,`Разглоби ${label(item.name)}?`))) return;
