@@ -95,7 +95,16 @@ test("one multi-unit support march reserves one slot, snapshots its formation an
     const layout=normalizeFormation(defaultFormation(true));
     game.saveFormation(sender,6,layout,undefined,"Modified", "attack");
     game.saveFormation(sender,undefined,undefined,undefined,undefined,undefined,undefined,layout);
+    const savePreference=(campaign,slot)=>game.saveFormation(sender,undefined,undefined,undefined,undefined,"attack",undefined,undefined,{campaign,slot});
+    assert.deepEqual(initial.attackPreferences,{});
+    assert.ok(savePreference("defense",6).error);
+    assert.ok(savePreference("alien",5).error);
+    assert.deepEqual(savePreference("alien",1).attackPreferences,{alien:1});
+    assert.deepEqual(savePreference("castle","default").attackPreferences,{alien:1,castle:"default"});
+    assert.deepEqual(savePreference("mothership",6).attackPreferences,{alien:1,castle:"default",mothership:6});
+    assert.deepEqual(game.getFormations(receiver).attackPreferences,{});
     const settings=game.getFormations(sender);
+    assert.deepEqual(settings.attackPreferences,{alien:1,castle:"default",mothership:6});
     assert.deepEqual(settings.attackQuantities,{6:{"AI General":123},7:{"Gene Warrior":45}});
     assert.equal(settings.attackNames[1],"Legacy");
     assert.deepEqual(settings.attackPresets[1],legacy);
@@ -106,6 +115,7 @@ test("one multi-unit support march reserves one slot, snapshots its formation an
     assert.equal(formation(game,sender,home,undefined,false)[0].column,undefined);
     game.saveFormation(sender,undefined,undefined,0);
     assert.equal(game.getFormations(sender).defenseLayout,null);
+    assert.deepEqual(game.getFormations(sender).attackPreferences,settings.attackPreferences);
     assert.equal(game.createAlliance(sender,"Campaign Fleet").error,undefined);
     const alliance=game.allianceState(sender).alliance.id;
     sql.prepare("INSERT INTO alliance_members(user_id,alliance_id) VALUES (?,?)").run(receiver,alliance);

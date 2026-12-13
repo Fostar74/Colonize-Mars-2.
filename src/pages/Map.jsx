@@ -149,6 +149,7 @@ function Map() {
   const [formationMessage,setFormationMessage]=useState("");
   const [formationBusy,setFormationBusy]=useState(false);
   const formationWrite=useRef(0);
+  const attackPreferenceWrite=useRef(null);
   const [clock,setClock]=useState(Date.now);
   const mothershipClockOffset=useRef(0);
   const [campaign, setCampaign] = useState({highestDefeated:0,nextLevel:1});
@@ -704,6 +705,7 @@ function Map() {
     try {
       const base=(process.env.REACT_APP_API_URL || window.location.origin).replace(/\/$/,"");
       const useFormations=type==="Attack"||type==="Support";
+      if(type==="Attack")await attackPreferenceWrite.current;
       const response=await fetch(base+"/get-progress/"+sessionStorage.getItem("userId")+(useFormations?"?formations=1":""),{headers:{Authorization:"Bearer "+sessionStorage.getItem("authToken")},cache:"no-store"});
       if(!response.ok) throw new Error("Could not load your army. Please log in again.");
       const data=await response.json();
@@ -717,8 +719,9 @@ function Map() {
       if(data.formations)setCampaign(old=>({...old,formations:data.formations}));
       const defense=type==="Support";
       const presets=(defense?settings.defensePresets:settings.attackPresets)||{};
-      const preferredSlot=defense?settings.defenseSlot:attackFormationTypes[target.type];
-      const slot=(presets[preferredSlot]?String(preferredSlot):Object.keys(presets)[0])||"default";
+      const remembered=type==="Attack"?settings.attackPreferences?.[target.type]:undefined;
+      const preferredSlot=defense?settings.defenseSlot:Object.hasOwn(presets,remembered)?remembered:attackFormationTypes[target.type];
+      const slot=remembered==="default"?"default":(Object.hasOwn(presets,preferredSlot)?String(preferredSlot):Object.keys(presets)[0])||"default";
       const limit=campaignLimit(type,target);
       const saved=type==="Attack"?settings.attackQuantities?.[slot]:undefined;
       const selection=type==="Espionage"?{"Rover Scout":Math.min(1,Number(available["Rover Scout"]||0))}
@@ -959,7 +962,7 @@ function Map() {
       const result=await response.json();
       if(!response.ok)throw new Error(result.message || "Unable to save formation.");
       setCampaign(old=>({...old,formations:result}));
-      setFormationMessage(payload.quantities?t("Formation quantities saved.","Количествата за формацията са запазени.")
+      if(!payload.attackPreference)setFormationMessage(payload.quantities?t("Formation quantities saved.","Количествата за формацията са запазени.")
         :t("Formation settings saved.","Настройките на формацията са запазени."));
     }catch(error){setFormationMessage(error.message);}
     finally{formationWrite.current++;setFormationBusy(false);}
@@ -1596,6 +1599,10 @@ function Map() {
                     setFormationRows(presets[slot]||defaultFormation(defense));
                     if(!defense)setMarchUnits(restoreArmy(formationSettings.attackQuantities?.[slot]||{},availableArmy,marchConstraint));
                     setFormationMessage("");
+                    if(!defense&&Object.hasOwn(attackFormationTypes,marchDraft.target.type)){
+                      const selection={campaign:marchDraft.target.type,slot:slot==="default"?slot:Number(slot)};
+                      attackPreferenceWrite.current=saveFormation({attackPreference:selection});
+                    }
                   }}>
                     <option value="default">{defense?t("Standard defense","Стандартна защита"):t("Standard attack","Стандартна атака")}</option>
                     {(defense?customFormationSlots:attackFormationSlots).map(slot=><option key={slot} value={slot} disabled={!presets[slot]}>

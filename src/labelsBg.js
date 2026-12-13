@@ -1,4 +1,5 @@
 const labelsBg = {
+  "Choose a saved attack formation.": "Избери запазена формация за атака.",
   "This alliance is at capacity.": "Алиансът е достигнал максималния си брой членове.",
   "An invasion run is already in progress.": "Вече има нашествие в ход.",
   "No invasion test attempts remain.": "Няма останали тестови опити за нашествието.",
