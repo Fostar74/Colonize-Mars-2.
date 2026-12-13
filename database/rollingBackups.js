@@ -12,25 +12,63 @@ const hash = data => crypto.createHash("sha256").update(data).digest("hex");
 const validSlot = slot => ["daily","predeploy"].includes(slot);
 const objectKey = (slot,index) => `${prefix}/${slot}/${index}.sqlite3.enc`;
 
-function encrypt(bytes,passphrase) {
+const chunkSize = 1024 * 1024;
+const headerSize = 48;
+
+async function encryptSnapshot(filename,size,passphrase) {
   const salt=crypto.randomBytes(16),iv=crypto.randomBytes(12);
   const key=crypto.scryptSync(passphrase,salt,32);
   const cipher=crypto.createCipheriv("aes-256-gcm",key,iv);
   cipher.setAAD(magic);
-  const encrypted=cipher.update(bytes);
+  const bytes=Buffer.allocUnsafe(headerSize+size);
+  const plaintextHash=crypto.createHash("sha256");
+  const chunk=Buffer.allocUnsafe(chunkSize);
+  const snapshot=await fs.open(filename,"r");
+  try {
+    for(let offset=0;offset<size;){
+      const {bytesRead}=await snapshot.read(chunk,0,Math.min(chunk.length,size-offset),offset);
+      if(!bytesRead)throw new Error("Snapshot ended before its verified size");
+      const input=chunk.subarray(0,bytesRead);
+      plaintextHash.update(input);
+      cipher.update(input).copy(bytes,headerSize+offset);
+      offset+=bytesRead;
+    }
+  } finally {
+    await snapshot.close();
+  }
   cipher.final();
-  return Buffer.concat([magic,salt,iv,cipher.getAuthTag(),encrypted]);
+  magic.copy(bytes,0);
+  salt.copy(bytes,4);
+  iv.copy(bytes,20);
+  cipher.getAuthTag().copy(bytes,32);
+  return {bytes,sqliteHash:plaintextHash.digest("hex")};
 }
 
-function decrypt(bytes,passphrase) {
-  if(bytes.length<48||!bytes.subarray(0,4).equals(magic))throw new Error("Invalid encrypted snapshot");
+async function decryptSnapshot(bytes,passphrase,filename,sqliteHash) {
+  if(bytes.length<headerSize||!bytes.subarray(0,4).equals(magic))throw new Error("Invalid encrypted snapshot");
   const key=crypto.scryptSync(passphrase,bytes.subarray(4,20),32);
   const decipher=crypto.createDecipheriv("aes-256-gcm",key,bytes.subarray(20,32));
   decipher.setAAD(magic);
-  decipher.setAuthTag(bytes.subarray(32,48));
-  const decrypted=decipher.update(bytes.subarray(48));
-  decipher.final(); // Authenticate before returning any plaintext.
-  return decrypted;
+  decipher.setAuthTag(bytes.subarray(32,headerSize));
+  const plaintextHash=crypto.createHash("sha256");
+  const file=await fs.open(filename,"wx",0o600);
+  try {
+    try {
+      for(let offset=headerSize;offset<bytes.length;offset+=chunkSize){
+        const chunk=decipher.update(bytes.subarray(offset,offset+chunkSize));
+        plaintextHash.update(chunk);
+        await file.writeFile(chunk);
+      }
+      decipher.final();
+      if(plaintextHash.digest("hex")!==sqliteHash)throw new Error("Snapshot hash verification failed");
+    } finally {
+      await file.close();
+    }
+    integrity(filename);
+  } catch(error) {
+    await fs.rm(filename,{force:true});
+    throw error;
+  }
 }
 
 function integrity(filename) {
@@ -76,23 +114,17 @@ async function runRollingBackup({source,storage,passphrase,slot,now=Date.now()})
     const size=(await fs.stat(snapshot)).size;
     if(size<1||size>limit)throw new Error("Backup size exceeds the verified storage bound");
     integrity(snapshot);
-    let plain=await fs.readFile(snapshot);
-    let ciphertext=encrypt(plain,passphrase);
+    let encrypted=await encryptSnapshot(snapshot,size,passphrase);
     const index=current?1-current.index:0;
     const key=objectKey(slot,index);
-    const pointer={version:1,slot,index,createdAt:now,ciphertextHash:hash(ciphertext),sqliteHash:hash(plain)};
+    const pointer={version:1,slot,index,createdAt:now,ciphertextHash:hash(encrypted.bytes),sqliteHash:encrypted.sqliteHash};
 
     // Write only the inactive object in this slot. The published copy remains untouched.
-    plain=null;
-    await storage.put(key,ciphertext);
-    ciphertext=null;
+    await storage.put(key,encrypted.bytes);
+    encrypted=null;
     const fetched=await storage.get(key);
     if(!fetched||hash(fetched.bytes)!==pointer.ciphertextHash)throw new Error("Ciphertext verification failed");
-    const recovered=decrypt(fetched.bytes,passphrase);
-    if(hash(recovered)!==pointer.sqliteHash)throw new Error("Snapshot hash verification failed");
-    const restored=path.join(folder,"restored.sqlite");
-    await fs.writeFile(restored,recovered,{mode:0o600});
-    integrity(restored);
+    await decryptSnapshot(fetched.bytes,passphrase,path.join(folder,"restored.sqlite"),pointer.sqliteHash);
     await storage.put(pointerKey,Buffer.from(JSON.stringify(pointer)),currentObject?{"If-Match":currentObject.etag}:{"If-None-Match":"*"});
     const published=decodePointer(await storage.get(pointerKey),slot);
     if(published?.ciphertextHash!==pointer.ciphertextHash)throw new Error("Backup pointer verification failed");
@@ -108,14 +140,13 @@ async function restoreRollingBackup({storage,passphrase,slot,destination}) {
   if(!pointer)throw new Error("No verified backup");
   const object=await storage.get(objectKey(slot,pointer.index));
   if(!object||hash(object.bytes)!==pointer.ciphertextHash)throw new Error("Ciphertext verification failed");
-  const plain=decrypt(object.bytes,passphrase);
-  if(hash(plain)!==pointer.sqliteHash)throw new Error("Snapshot hash verification failed");
-  await fs.writeFile(destination,plain,{flag:"wx",mode:0o600});
+  const folder=await fs.mkdtemp(path.join(path.dirname(destination),".cm-r2-restore-"));
   try {
-    integrity(destination);
-  } catch(error) {
-    await fs.rm(destination,{force:true});
-    throw error;
+    const verified=path.join(folder,"verified.sqlite");
+    await decryptSnapshot(object.bytes,passphrase,verified,pointer.sqliteHash);
+    await fs.link(verified,destination);
+  } finally {
+    await fs.rm(folder,{force:true,recursive:true});
   }
   return {createdAt:pointer.createdAt,integrity:"ok"};
 }
