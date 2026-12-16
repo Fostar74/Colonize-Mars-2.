@@ -194,16 +194,6 @@
   touch-action: manipulation;
 }
 
-#optionsMenu {
-  position: fixed;
-  bottom: 60px;
-  right: 10px;
-  background: rgba(0, 0, 0, 0.85);
-  color: white;
-  padding: 10px;
-  border: 1px solid #555;
-  z-index: 1000;
-}
 
 .popup {
   position: fixed;
@@ -379,7 +369,6 @@
     text-align: center;
     text-shadow: 0 1px 3px #000, 0 0 5px #000;
   }
-  #optionsMenu { bottom: calc(105px + env(safe-area-inset-bottom)); }
 }
 @media (hover: none) and (pointer: coarse) and (max-width: 600px) and (orientation: portrait) {
   .top-resource-bar {

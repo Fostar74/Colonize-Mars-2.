@@ -24,6 +24,7 @@ import PlayerTalents from "./PlayerTalents";
 import Inventory from "./Inventory";
 import ReportsPanel from "./ReportsPanel";
 import InformationPanel from "./InformationPanel";
+import SettingsDialog from "./SettingsDialog";
 
 import "./Game.css";
 import EarthBase from "./EarthBase";
@@ -1123,28 +1124,29 @@ function Game() {
         <button className={messageNotifications.length?"messages-nav-button messages-unread":""} onClick={()=>{setMessageRecipient("");for(const item of messageNotifications)dismissNotification(item.id);}}>{t("Messages","Съобщения")}{messageNotifications.length>0&&<span className="messages-badge">{messageNotifications.length}</span>}</button>
         <button className={reportBadge>0?"reports-nav-button reports-unread":""} onClick={openReports}>{t("Reports","Доклади")}{reportBadge>0&&<span className="reports-badge" title={t("Unread military and espionage reports","Непрочетени военни доклади и шпионажи")}>{reportBadge}</span>}{economyBadge>0&&<span className="reports-badge reports-badge-economy" title={t("Unread economic reports","Непрочетени икономически доклади")}>{economyBadge}</span>}</button>
         <button onClick={() => setShowInventory(true)}>{t("Inventory","Инвентар")}</button>
-        <button onClick={() => setOptionsVisible(!optionsVisible)}>{t("Options","Настройки")}</button>
+        <button aria-haspopup="dialog" onClick={() => setOptionsVisible(true)}>{t("Settings","Настройки")}</button>
       </div>
 
       {optionsVisible && (
-        <div id="optionsMenu" className="earth-settings">
-          <div style={{position:"sticky",top:0,zIndex:2,display:"flex",justifyContent:"flex-end",background:"#111820",padding:6}}><button type="button" aria-label={t("Close","Затвори")} onClick={()=>{setOptionsVisible(false);setShowAvatarPicker(false);}} style={{background:"#b71926",color:"white",fontWeight:700,minWidth:44,minHeight:36}}>X</button></div>
-          <label>{t("Language","Език")}{" "}
+        <SettingsDialog suspended={showInformation} onClose={()=>{setOptionsVisible(false);setShowAvatarPicker(false);}}>
+          <label className="settings-row settings-language">
+            <span>{t("Language","Език")}</span>
             <select value={language} onChange={event=>choose(event.target.value)}>
               <LanguageOptions />
             </select>
-          </label>{" "}
-          <ChangeUsername api={api} eligible={canChangeUsername} onChanged={()=>setCanChangeUsername(false)} />
-          {earthDefender&&<p>{t("Defender of the Earth","Защитник на Земята")}</p>}
-          <button type="button" onClick={()=>{setShowAvatarPicker(value=>!value);setAvatarNotice("");}}>{t("Player avatar","Аватар на играча")} · <PlayerAvatar player={{id:sessionStorage.getItem("userId"),avatarId,avatarVersion,staffTest:ownStaffTest}} size={26} /></button>{" "}
-          <button type="button" onClick={()=>setShowInformation(true)}>{t("Information","Информация")}</button>{" "}
-          <button onClick={logout}>{t("Log Out","Изход")}</button>
-          {showAvatarPicker&&<section aria-label={t("Choose an avatar","Избери аватар")} style={{marginTop:12,padding:12,background:"#111820",border:"1px solid #59768a",borderRadius:10,width:"min(92vw, 560px)",boxSizing:"border-box"}}>
-            <h3 style={{marginTop:0}}>{t("Choose your Mars avatar","Избери своя марсиански аватар")}</h3>
-            <label style={{display:"block",marginBottom:8}}>
+          </label>
+          <button className="settings-row" type="button" aria-expanded={showAvatarPicker}
+            aria-controls={showAvatarPicker?"settings-avatars":undefined}
+            onClick={()=>{setShowAvatarPicker(value=>!value);setAvatarNotice("");}}>
+            <span>{t("Player avatar","Аватар на играча")}</span>
+            <PlayerAvatar player={{id:sessionStorage.getItem("userId"),avatarId,avatarVersion,staffTest:ownStaffTest}} size={32} />
+          </button>
+          {showAvatarPicker&&<section id="settings-avatars" className="settings-avatar-picker" aria-label={t("Choose an avatar","Избери аватар")}>
+            <h3>{t("Choose your Mars avatar","Избери своя марсиански аватар")}</h3>
+            <label>
               {avatarVersion?t("Change custom avatar","Смени качения аватар"):t("Upload avatar","Качи аватар")}
               <input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-                disabled={avatarSaving} style={{display:"block",maxWidth:"100%"}}
+                disabled={avatarSaving}
                 onChange={event=>{
                   const file=event.target.files?.[0];
                   event.target.value="";
@@ -1156,15 +1158,22 @@ function Game() {
               {t("Remove custom avatar","Премахни качения аватар")}
             </button>}
             <h4>{avatarVersion?t("Choose a fallback avatar","Избери резервен аватар"):t("Choose a preset avatar","Избери готов аватар")}</h4>
-            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(105px,1fr))",gap:8}}>
-              {AVATARS.map(avatar=><button key={avatar.id} type="button" disabled={avatarSaving} aria-pressed={avatarId===avatar.id} onClick={()=>saveAvatar(avatar)} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:5,padding:"9px 6px",borderRadius:10,border:avatarId===avatar.id?"2px solid #43c8b3":"1px solid #547188",background:avatarId===avatar.id?"#174c53":"#1c3143",color:"white",cursor:"pointer"}}>
-                <span aria-hidden="true" style={{width:50,height:50,borderRadius:"50%",display:"grid",placeItems:"center",fontSize:29,background:"radial-gradient(circle at 35% 30%,#718a9c,#263443 72%)"}}>{avatar.icon}</span>
+            <div className="settings-avatar-grid">
+              {AVATARS.map(avatar=><button key={avatar.id} type="button" disabled={avatarSaving} aria-pressed={avatarId===avatar.id}
+                onClick={()=>saveAvatar(avatar)}>
+                <span className="settings-avatar-icon" aria-hidden="true">{avatar.icon}</span>
                 <span>{t(avatar.role,avatar.roleBg)}</span>
               </button>)}
             </div>
             {avatarNotice&&<p role="status">{localLabel(avatarNotice)}</p>}
           </section>}
-        </div>
+          <button className="settings-row" type="button" onClick={()=>setShowInformation(true)}>
+            <span>{t("Information","Информация")}</span><span aria-hidden="true">›</span>
+          </button>
+          <ChangeUsername api={api} eligible={canChangeUsername} onChanged={()=>setCanChangeUsername(false)} />
+          {earthDefender&&<p>{t("Defender of the Earth","Защитник на Земята")}</p>}
+          <button className="settings-row settings-logout" type="button" onClick={logout}>{t("Log Out","Изход")}</button>
+        </SettingsDialog>
       )}
 
       {showPopup && !showUpgradeCenter && (

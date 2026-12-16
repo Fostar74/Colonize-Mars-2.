@@ -220,11 +220,6 @@
 .earth-chapter > .top-resource-bar { padding-top: max(6px, env(safe-area-inset-top)); }
 .earth-chapter > .bottom-bar { position:relative; margin-top:auto; }
 .earth-chapter > .earth-base { flex:1 1 auto; min-height:0; overflow:auto; margin-block:5px; }
-.earth-chapter .earth-settings {
-  inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) auto auto;
-  width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  overflow:auto; overscroll-behavior:contain; box-sizing:border-box; z-index:2000;
-}
 .earth-incoming-attacks {
   flex:none; padding:5px 8px; background:#5d2029; color:white;
   border-block:1px solid #ff7373; font-size:.85rem;
