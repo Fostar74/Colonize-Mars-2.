@@ -23,6 +23,7 @@ test("alliance mine, protocol reset, and protected resources use persistent tran
     const newPlayer = username => game.createUser(username+"@example.test",username,"unused-test-hash");
     const leader = newPlayer("Leader");
     const member = newPlayer("Member");
+    const deputy = newPlayer("Deputy");
     const enemy = newPlayer("Enemy");
     const troop = "Explorer Trooper";
     const setArmy = (userId, units) => {
@@ -35,7 +36,32 @@ test("alliance mine, protocol reset, and protected resources use persistent tran
     assert.equal(createAlliance.error,undefined);
     const allianceId = game.allianceState(leader.userId).alliance.id;
     sql.prepare("INSERT INTO alliance_members(user_id,alliance_id) VALUES (?,?)").run(member.userId,allianceId);
+    sql.prepare("INSERT INTO alliance_members(user_id,alliance_id,role) VALUES (?,?,'Co-Leader')").run(deputy.userId,allianceId);
     assert.match(game.placeAllianceMine(member.userId,40,40,"Gold").error,/leader/);
+    assert.equal(game.allianceState(member.userId).allianceMine.canPlace,false);
+    assert.equal(game.allianceState(leader.userId).allianceMine.canPlace,true);
+    assert.equal(game.allianceState(deputy.userId).allianceMine.canPlace,true);
+    assert.ok(game.allianceState(deputy.userId).members.every(row=>row.activity));
+    assert.ok(game.allianceState(member.userId).members.every(row=>!row.activity));
+    assert.ok(game.allianceRole(deputy.userId,member.userId,"General").members.some(row=>row.id===member.userId&&row.role==="General"));
+    assert.ok(game.allianceRole(deputy.userId,member.userId,"Co-Leader").error);
+    assert.ok(game.allianceRole(deputy.userId,leader.userId,"Member").error);
+    assert.ok(game.allianceRole(deputy.userId,deputy.userId,"Member").error);
+    assert.ok(game.allianceRole(member.userId,deputy.userId,"Member").error);
+    assert.ok(game.allianceTransfer(deputy.userId,member.userId).error);
+    assert.ok(game.allianceLeave(deputy.userId,leader.userId).error);
+    assert.ok(game.allianceRole(deputy.userId,member.userId,"Member").members.some(row=>row.id===member.userId&&row.role==="Member"));
+
+    sql.prepare("INSERT INTO alliance_crystal_bank(alliance_id,green_balance,red_balance) VALUES (?,13100,100)").run(allianceId);
+    assert.ok(game.unlockAlienStation(member.userId,1).error);
+    assert.equal(game.getAlienStationStatus(deputy.userId).canUnlock,true);
+    assert.equal(game.getAlienStationStatus(member.userId).canUnlock,false);
+    assert.ok(game.unlockAlienStation(deputy.userId,1).success);
+    assert.ok(game.buildAlienStation(member.userId,"plasma-wall").error);
+    assert.ok(game.buildAlienStation(deputy.userId,"plasma-wall").success);
+    sql.prepare("UPDATE alliance_space_stations SET plasma_wall_level=20,plasma_wall_status='built' WHERE alliance_id=?").run(allianceId);
+    assert.ok(game.buildAlienStation(deputy.userId,"spaceport").success);
+    assert.equal(sql.prepare("SELECT leader_id FROM alliances WHERE id=?").pluck().get(allianceId),leader.userId);
     assert.match(game.placeAllianceMine(leader.userId,leader.position.x,leader.position.y,"Gold").error,/empty/);
     const openTiles = [49,48,47,46,45].filter(y=>!sql.prepare("SELECT 1 FROM resource_mines WHERE x=50 AND y=?").get(y));
     const [mineY] = openTiles;
@@ -53,12 +79,13 @@ test("alliance mine, protocol reset, and protected resources use persistent tran
     assert.equal(migrateAllianceMines(sql),true);
     let second;
     for(let x=39;x<46&&!second?.success;x++) {
-      for(let y=40;y<47&&!second?.success;y++) second=game.placeAllianceMine(leader.userId,x,y,"Iron");
+      for(let y=40;y<47&&!second?.success;y++) second=game.placeAllianceMine(deputy.userId,x,y,"Iron");
     }
     assert.equal(second?.success,true);
     assert.notEqual(second.mineId,mineId);
     assert.deepEqual(second.allianceMine.mines.map(mine=>mine.id),[mineId,second.mineId]);
-    assert.equal(second.allianceMine.march.mineId,mineId);
+    assert.equal(game.getAllianceMine(leader.userId).march.mineId,mineId);
+    assert.equal(game.getAllianceMine(deputy.userId).canPlace,false);
     assert.match(game.placeAllianceMine(leader.userId,50,mineY,"Iron").error,/two active/);
     assert.match(game.launchAllianceMineMarch(leader.userId,second.mineId,"construction",{[troop]:1}).error,/active alliance mine march/);
     assert.equal(army(leader.userId)[troop],1);

@@ -1,3 +1,4 @@
+const {assignableAllianceRoles,canManageAlliance,canAssignAllianceRole} = require("../src/shared/alliancePermissions");
 const genesisPlanning = require("./genesisPlanning");
 const imperialRally = require("./imperialRally");
 const stationReinforcements = require("./stationReinforcements");
@@ -1748,7 +1749,7 @@ class DatabaseManager {
       if(latest && now-latest.sent_at<1000)return {error:"Wait a moment before sending another message."};
       const member=(scope==="alliance"||scope==="broadcast") && db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
       if((scope==="alliance"||scope==="broadcast")&&!member)return {error:"Join an alliance to use this channel."};
-      if(scope==="broadcast"&&!["Leader","Co-Leader"].includes(member.role))return {error:"Only the alliance leader or co-leader can send a mass message."};
+      if(scope==="broadcast"&&!canManageAlliance(member.role))return {error:"Only the alliance leader or co-leader can send a mass message."};
       const target=scope==="private" && typeof recipient==="string" && this.findPublicPlayer(recipient.trim());
       if(scope==="private"&&(!target||target.id===userId))return {error:"Choose another existing player."};
       if(scope==="broadcast"){
@@ -1830,13 +1831,13 @@ class DatabaseManager {
       cyberKnights.sort((a,b)=>b.knightLevel-a.knightLevel||b.prestige-a.prestige||a.username.localeCompare(b.username));
       alliances.sort((a,b)=>b.points-a.points||b.memberCount-a.memberCount||a.name.localeCompare(b.name));
     }
-    return {players,earthWinner,orangeEmpireRace:process.env.ORANGE_EMPIRE_ENABLED==="true"?orangeRace.progress(db):null,canInvite:["Leader","Co-Leader"].includes(member?.role),alliances:alliances.map(a=>({...officialAllianceProfile(a),pending:pending.has(a.id),joined:!!member})),cyberKnights};
+    return {players,earthWinner,orangeEmpireRace:process.env.ORANGE_EMPIRE_ENABLED==="true"?orangeRace.progress(db):null,canInvite:canManageAlliance(member?.role),alliances:alliances.map(a=>({...officialAllianceProfile(a),pending:pending.has(a.id),joined:!!member})),cyberKnights};
   }
   inviteToAlliance(userId, targetId){
     if(!Number.isSafeInteger(targetId)||targetId<1||targetId===userId)return {error:"Invalid player."};
     return db.transaction(()=>{
       const officer=db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
-      if(!officer||!["Leader","Co-Leader"].includes(officer.role))return {error:"You do not have permission to invite players."};
+      if(!officer||!canManageAlliance(officer.role))return {error:"You do not have permission to invite players."};
       if(!this.findUserById(targetId))return {error:"Player not found."};
       if(db.prepare("SELECT 1 FROM alliance_members WHERE user_id=?").get(targetId))return {error:"That player already belongs to an alliance."};
       const sent=db.prepare("INSERT OR IGNORE INTO alliance_invitations(user_id,alliance_id) VALUES (?,?)").run(targetId,officer.alliance_id);
@@ -2083,7 +2084,7 @@ class DatabaseManager {
     const item = research.catalog[kind];
     return db.transaction(() => {
       const member = db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
-      if (!member || !["Leader","Co-Leader"].includes(member.role)) return {error:"Alliance leadership required."};
+      if (!member || !canManageAlliance(member.role)) return {error:"Alliance leadership required."};
       const economy = this.allianceEconomy(userId, member.alliance_id);
       const level = economy.bonuses[kind] || 0;
       if (economy.researchJob) return {error:"An alliance research is already in progress."};
@@ -2201,7 +2202,7 @@ class DatabaseManager {
   saveAllianceDescription(userId,description){
     if(typeof description!=="string"||description.trim().length>600)return {error:"Alliance profile message must be 600 characters or fewer."};
     const membership=db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
-    if(!membership||!["Leader","Co-Leader"].includes(membership.role))return {error:"Only the leader or co-leader can edit the alliance profile."};
+    if(!membership||!canManageAlliance(membership.role))return {error:"Only the leader or co-leader can edit the alliance profile."};
     const alliance=db.prepare("SELECT id,name FROM alliances WHERE id=?").get(membership.alliance_id);
     if(alliance&&officialAllianceProfile(alliance).officialAdministration)return {error:"The official alliance profile is managed by the game."};
     const clean=description.trim();
@@ -2222,7 +2223,7 @@ class DatabaseManager {
     }
     const members=db.prepare("SELECT u.id,u.username,m.role,p.avatar_id AS avatarId,avatar.version AS avatarVersion FROM alliance_members m JOIN users u ON u.id=m.user_id LEFT JOIN player_profiles p ON p.user_id=u.id LEFT JOIN player_avatar_images avatar ON avatar.user_id=u.id WHERE m.alliance_id=? ORDER BY CASE WHEN m.role='Leader' THEN 0 WHEN m.role='Co-Leader' THEN 1 ELSE 2 END,u.username").all(membership.id);
     for(const row of members)Object.assign(row,staffFields(row.id));
-    if(membership.role==="Leader"){
+    if(canManageAlliance(membership.role)){
       const activity=db.prepare(`SELECT a.user_id,a.last_seen_at,a.last_login_at FROM player_activity a
         JOIN alliance_members m ON m.user_id=a.user_id WHERE m.alliance_id=?`).all(membership.id);
       const records=new Map(activity.map(row=>[row.user_id,row]));
@@ -2297,23 +2298,22 @@ class DatabaseManager {
     }).immediate();
   }
   allianceRole(userId,targetId,role){
-    const allowed=["Member","Co-Leader","Treasurer","Diplomat","General","Strategist"];
-    if(!allowed.includes(role))return {error:"Invalid alliance role."};
+    if(!assignableAllianceRoles.includes(role))return {error:"Invalid alliance role."};
     return db.transaction(()=>{
       const officer=db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
       const target=db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(targetId);
-      if(!officer||!target||officer.alliance_id!==target.alliance_id||officer.role!=="Leader"||target.role==="Leader")return {error:"Only the leader can assign member roles."};
+      if(!officer||!target||officer.alliance_id!==target.alliance_id||!canAssignAllianceRole(officer.role,target.role,role))return {error:"You do not have permission to assign this alliance role."};
       if(role!=="Member"&&db.prepare("SELECT 1 FROM alliance_members WHERE alliance_id=? AND role=? AND user_id<>?").get(officer.alliance_id,role,targetId))return {error:"This role is already assigned."};
       db.prepare("UPDATE alliance_members SET role=? WHERE user_id=?").run(role,targetId);
       return this.allianceState(userId);
-    })();
+    }).immediate();
   }
   allianceLeave(userId,targetId){
     return db.transaction(()=>{
       const actor=db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
       const target=db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(targetId);
       if(!actor||!target||actor.alliance_id!==target.alliance_id)return {error:"Player is not in your alliance."};
-      if(userId!==targetId&&!["Leader","Co-Leader"].includes(actor.role))return {error:"Insufficient permission to remove member."};
+      if(userId!==targetId&&!canManageAlliance(actor.role))return {error:"Insufficient permission to remove member."};
       if(target.role==="Leader"&&userId!==targetId)return {error:"The alliance leader cannot be removed by another member."};
       if(target.role==="Leader"){
         const successor=db.prepare(`SELECT user_id FROM alliance_members WHERE alliance_id=? AND user_id<>?
@@ -3477,7 +3477,7 @@ class DatabaseManager {
       const test=novaInvasionTestState(member&&{id:member.alliance_id,name:member.name},now);
       if(!regularOpen&&!test)return {error:"The Saturday invasion can only be started on Saturday (UTC)."};
       if(!member)return {error:"Join an alliance before starting the event."};
-      if(!["Leader","Co-Leader"].includes(member.role))return {error:"Only an alliance leader or co-leader can start this event."};
+      if(!canManageAlliance(member.role))return {error:"Only an alliance leader or co-leader can start this event."};
       if(test?.blocked)return {error:"An invasion run is already in progress."};
       if(test&&test.remaining===0)return {error:"No invasion test attempts remain."};
       if(test&&testAttempt!==test.remaining)return {error:"Invasion test attempts changed. Refresh and try again."};
@@ -3549,7 +3549,7 @@ class DatabaseManager {
     const reset=db.transaction(()=>{
       const member=db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
       if(!member)return {error:"Join an alliance before restarting the event."};
-      if(!["Leader","Co-Leader"].includes(member.role))return {error:"Only an alliance leader or co-leader can restart this event."};
+      if(!canManageAlliance(member.role))return {error:"Only an alliance leader or co-leader can restart this event."};
       const run=db.prepare("SELECT id FROM saturday_invasion_runs WHERE week_start=? AND alliance_id=?").get(window.startsAt,member.alliance_id);
       if(!run)return {error:"There is no active run to restart."};
       this.recoverEventHospital("saturday-invasion",run.id,now);
@@ -3700,7 +3700,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       nextStartsAt:upcoming.startsAt+7*86400000,
       attemptsRemaining:alliance?Number(!weeklyOpen||!myRun):null,
     };
-    return {name:"Alien Invasion",regularSchedule,startsAt:test?novaInvasionTestStart:window.startsAt,endsAt:test?novaInvasionTestEnd:window.endsAt,active:!!test||isOpen,settled:!test&&!!season?.settled,reward:test?null:reward,alliance:alliance?{...alliance,run:myRun?{id:myRun.id,status:myRun.status}:null,testAttempts:test?{remaining:test.remaining,total:test.total,blocked:test.blocked}:null,canStart:["Leader","Co-Leader"].includes(alliance.role)&&(test?test.remaining>0&&!test.blocked:isOpen&&!myRun)}:null,myResult:mine,myAttacks,alliances,players,rewards:[50000,30000,15000].map((amount,index)=>({rank:index+1,resources:amount})),nextStartsAt:now>=window.endsAt?window.startsAt+7*86400000:window.startsAt};
+    return {name:"Alien Invasion",regularSchedule,startsAt:test?novaInvasionTestStart:window.startsAt,endsAt:test?novaInvasionTestEnd:window.endsAt,active:!!test||isOpen,settled:!test&&!!season?.settled,reward:test?null:reward,alliance:alliance?{...alliance,run:myRun?{id:myRun.id,status:myRun.status}:null,testAttempts:test?{remaining:test.remaining,total:test.total,blocked:test.blocked}:null,canStart:canManageAlliance(alliance.role)&&(test?test.remaining>0&&!test.blocked:isOpen&&!myRun)}:null,myResult:mine,myAttacks,alliances,players,rewards:[50000,30000,15000].map((amount,index)=>({rank:index+1,resources:amount})),nextStartsAt:now>=window.endsAt?window.startsAt+7*86400000:window.startsAt};
   }
 
   getInvasionReports(userId,before,unreadOnly=false,inboxOnly=false) {
@@ -4143,7 +4143,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       earthWinner:earthChapter.winner(db),orangeEmpireRace:npc,required:stationRules.stationGreen,personalGreen,personalRed,allianceGreen:Number(bank.green_balance||0),allianceRed:Number(bank.red_balance||0),
       allianceId:member?.alliance_id||null,allianceName:member?.name||null,allianceRole:member?.role||null,
       eligibleAlliance,rank:eligible.find(row=>row.id===member?.alliance_id)?.rank||null,ownStation:ownStation?.station_id||null,
-      canUnlock:!!member&&member.role==="Leader"&&eligibleAlliance&&!ownStation&&Number(bank.green_balance||0)>=stationRules.stationGreen,
+      canUnlock:canManageAlliance(member?.role)&&eligibleAlliance&&!ownStation&&Number(bank.green_balance||0)>=stationRules.stationGreen,
       canDonate:!!member,canDefend:!!member&&!!ownStation,
       eligibleAlliances:eligible.map(({id,name,points,memberCount,rank})=>({id,name,points:Number(points||0),memberCount:Number(memberCount||0),rank})),
       myDefense:myDefenses[0]||null,myDefenses,maxStationReinforcements:stationReinforcements.maxStationReinforcements,
@@ -4213,7 +4213,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     return db.transaction(()=>{
       const member=db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
       if(!member)return {error:"Join an alliance first."};
-      if(member.role!=="Leader")return {error:"Only the alliance leader can start construction."};
+      if(!canManageAlliance(member.role))return {error:"Only the leader or co-leader can start alliance station construction."};
       const station=db.prepare("SELECT * FROM alliance_space_stations WHERE alliance_id=?").get(member.alliance_id);
       if(!station)return {error:"Unlock a station before starting construction."};
       const bank=db.prepare("SELECT green_balance,red_balance FROM alliance_crystal_bank WHERE alliance_id=?").get(member.alliance_id);
@@ -4224,7 +4224,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       db.prepare("UPDATE alliance_crystal_bank SET green_balance=green_balance-?,red_balance=red_balance-? WHERE alliance_id=?").run(cost.green,cost.red,member.alliance_id);
       db.prepare("UPDATE alliance_space_stations SET "+statusColumn+"='building',"+startColumn+"=? WHERE station_id=?").run(now,station.station_id);
       return {success:true,kind,startedAt:now,completesAt:now+durationMs,cost,durationMs,plasmaWallLevel};
-    })();
+    }).immediate();
   }
 
   resolveStationDefenders(now=Date.now()){
@@ -4284,7 +4284,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     return db.transaction(()=>{
       const member=db.prepare("SELECT m.alliance_id,m.role,a.name FROM alliance_members m JOIN alliances a ON a.id=m.alliance_id WHERE m.user_id=?").get(userId);
       if(!member)return {error:"Join an alliance before unlocking a station."};
-      if(member.role!=="Leader")return {error:"Only the alliance leader can unlock a station."};
+      if(!canManageAlliance(member.role))return {error:"Only the leader or co-leader can unlock an alliance station."};
       const eligible=stationRules.eligibleAlliances(db,process.env.ORANGE_EMPIRE_ENABLED==="true");
       if(!eligible.some(row=>row.id===member.alliance_id))return {error:"Only one of the four highest-ranked alliances can unlock a station."};
       if(db.prepare("SELECT 1 FROM alliance_space_stations WHERE alliance_id=?").get(member.alliance_id))return {error:"Your alliance has already unlocked a station."};
@@ -4295,7 +4295,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       db.prepare("UPDATE alliance_crystal_bank SET green_balance=green_balance-? WHERE alliance_id=?").run(stationRules.stationGreen,member.alliance_id);
       db.prepare("INSERT INTO alliance_space_stations(station_id,alliance_id,unlocked_at,protection_until) VALUES (?,?,?,?)").run(stationId,member.alliance_id,now,protectionUntil);
       return {success:true,stationId,allianceId:member.alliance_id,allianceName:member.name,unlockedAt:now,protectionUntil};
-    })();
+    }).immediate();
   }
 
   simulateAlienBattle(userId,level,selectedArmy,formation,mode="current") {
@@ -4853,7 +4853,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
 
   getAllianceMine(userId, includeMap=false) {
     this.settleAllianceMines();
-    const member = db.prepare(`SELECT a.id,a.leader_id,m.role FROM alliance_members m
+    const member = db.prepare(`SELECT a.id,m.role FROM alliance_members m
       JOIN alliances a ON a.id=m.alliance_id WHERE m.user_id=?`).get(userId);
     const mines = member ? db.prepare("SELECT * FROM alliance_mines WHERE alliance_id=? AND status<>'closed' ORDER BY id").all(member.id) : [];
     const contributions = member ? db.prepare(`SELECT u.id,u.username,SUM(m.work)/${hour}.0 AS points
@@ -4870,7 +4870,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
         ? now+Math.ceil(Math.max(0,Number(gatheringMine.amount))*hour/(2000*activeGatherers)) : Infinity;
       march.gatheringFinishesAt=Math.min(cargoFullAt(march),mineFinishesAt);
     }
-    const canRecall = ["Leader","Co-Leader"].includes(member?.role);
+    const canRecall = canManageAlliance(member?.role);
     const activeMines = mines.map(mine => {
       const arrivedPopulation = mine.status==="construction" ? db.prepare(
         "SELECT COALESCE(SUM(population),0) AS total FROM alliance_mine_marches WHERE mine_id=? AND returned_at IS NULL AND arrives_at<=?"
@@ -4887,7 +4887,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       active: activeMines[0] || null,
       limit: allianceMineLimit,
       isMember: Boolean(member),
-      canPlace: !!member && member.leader_id===userId && mines.length<allianceMineLimit,
+      canPlace: canManageAlliance(member?.role) && mines.length<allianceMineLimit,
       canRecallAll: activeMines[0]?.canRecallAll || false,
       march,
       contributions,
@@ -4912,8 +4912,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
     }
     return db.transaction(() => {
       this.settleAllianceMines();
-      const alliance = db.prepare("SELECT id FROM alliances WHERE leader_id=?").get(userId);
-      if (!alliance) return {error:"Only the alliance leader can place a mine."};
+      const alliance = db.prepare("SELECT alliance_id AS id,role FROM alliance_members WHERE user_id=?").get(userId);
+      if (!canManageAlliance(alliance?.role)) return {error:"Only the leader or co-leader can place an alliance mine."};
       const activeCount = db.prepare("SELECT COUNT(*) FROM alliance_mines WHERE alliance_id=? AND status<>'closed'").pluck().get(alliance.id);
       if (activeCount >= allianceMineLimit) return {error:"Your alliance already has two active mines."};
       const objects=placedMapObjects(db);
@@ -5044,7 +5044,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     if(!Number.isSafeInteger(mineId)||mineId<1)return {error:"Choose an alliance mine.",status:400};
     return db.transaction(()=>{
       const member=db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
-      if(!["Leader","Co-Leader"].includes(member?.role))
+      if(!canManageAlliance(member?.role))
         return {error:"Only the alliance leader or co-leader can recall all gathering armies.",status:403};
       const mine=db.prepare("SELECT * FROM alliance_mines WHERE id=? AND alliance_id=?").get(mineId,member.alliance_id);
       if(!mine)return {error:"This alliance mine is unavailable for that mission.",status:404};

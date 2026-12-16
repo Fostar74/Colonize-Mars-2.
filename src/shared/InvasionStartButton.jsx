@@ -1,7 +1,8 @@
+import {canManageAlliance} from "./alliancePermissions";
 import React, {useCallback,useEffect,useState} from "react";
 import {useLanguage} from "../language";
 
-export const canLeadInvasion=role=>role==="Leader"||role==="Co-Leader";
+export const canLeadInvasion=canManageAlliance;
 
 export default function InvasionStartButton({api,userId,headers,role,status,onRefresh,showAttempts=false}) {
   const {t,label}=useLanguage();

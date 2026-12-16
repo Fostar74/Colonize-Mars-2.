@@ -1,3 +1,4 @@
+import {assignableAllianceRoles,canManageAlliance,canManageMember,canAssignAllianceRole} from "../shared/alliancePermissions";
 import InvasionStartButton, {canLeadInvasion} from "../shared/InvasionStartButton";
 import PlayerAvatar from "../shared/PlayerAvatar";
 import AllianceMessages from "./AllianceMessages";
@@ -166,7 +167,7 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
    <section style={{margin:"12px 0",padding:12,border:"1px solid #47758e",borderRadius:8,background:"#142637"}}>
     <h4 style={{marginTop:0}}>{t("Alliance profile","Профил на алианса")}</h4>
     {state.alliance.description?<p style={{overflowWrap:"anywhere"}}><LinkifiedText text={state.alliance.descriptionBg?t(state.alliance.description,state.alliance.descriptionBg):state.alliance.description}/></p>:<p>{t("The alliance has not added a profile message yet.","Алиансът все още няма представяне.")}</p>}
-    {!state.alliance.officialAdministration&&["Leader","Co-Leader"].includes(state.alliance.role)&&<>
+    {!state.alliance.officialAdministration&&canManageAlliance(state.alliance.role)&&<>
      <label style={{display:"block",marginBottom:8}}>{t("Public message for other players","Публично съобщение за останалите играчи")}
       <textarea aria-label={localLabel("Alliance profile message")} maxLength={600} rows={4} value={description} onChange={e=>setDescription(e.target.value)} style={{display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:9}} placeholder={localLabel("Describe your alliance and invite players to join")}/>
      </label>
@@ -181,20 +182,20 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
    </div>
    <AllianceScene art={sectionArt[tab]}>
    {tab==="messages"&&<AllianceMessages key={state.alliance.id} api={api}
-     canBroadcast={["Leader","Co-Leader"].includes(state.alliance.role)}
+     canBroadcast={canManageAlliance(state.alliance.role)}
      markDisplayed={markMessagesDisplayed} playerAction={playerAction} initialView={initialMessageView} seen={seenMessages}/>}
    {tab==="members"&&<div className="alliance-members">
     <button onClick={()=>setTab("reinforcements")}>{t("Reinforcements","Подкрепления")} ({state.reinforcements?.length||0})</button>
     <h3>{t("Alliance Members (","Членове на алианса (")}{(state.members||[]).length})</h3>
-    {state.alliance.role==="Leader"&&<label>{t("Sort members","Подреди членовете")} <select value={activityOrder} onChange={event=>setActivityOrder(event.target.value)}>
+    {canManageAlliance(state.alliance.role)&&<label>{t("Sort members","Подреди членовете")} <select value={activityOrder} onChange={event=>setActivityOrder(event.target.value)}>
       <option value="default">{t("By role","По роля")}</option><option value="recent">{t("Most recently active","Последно активни")}</option><option value="oldest">{t("Least recently active","Най-отдавна активни")}</option>
     </select> · {t("Online means authenticated activity in the last 5 minutes.","„На линия“ означава активност с вход през последните 5 минути.")}</label>}
     <div className="alliance-members-table"><table style={{width:"100%",borderCollapse:"collapse",textAlign:"left"}}>
-     <thead><tr><th>{t("Player","Играч")}</th><th>{t("Role","Роля")}</th>{state.alliance.role==="Leader"&&<th>{t("Activity","Активност")}</th>}<th>{t("Actions","Действия")}</th></tr></thead>
+     <thead><tr><th>{t("Player","Играч")}</th><th>{t("Role","Роля")}</th>{canManageAlliance(state.alliance.role)&&<th>{t("Activity","Активност")}</th>}<th>{t("Actions","Действия")}</th></tr></thead>
      <tbody>{members(state).map(m=><tr key={m.id} style={{borderTop:"1px solid #416177"}}>
       <td data-column={t("Player","Играч")} style={{padding:8}}><PlayerAvatar player={m} size={30} /> {playerName({...m,ally:true})}{String(m.id)===String(getUserId())?localLabel(" (You)"):""}</td>
       <td data-column={t("Role","Роля")}>{localLabel(m.role)}</td>
-      {state.alliance.role==="Leader"&&<td data-column={t("Activity","Активност")} style={{padding:"6px"}}>
+      {canManageAlliance(state.alliance.role)&&<td data-column={t("Activity","Активност")} style={{padding:"6px"}}>
         {m.activity?.lastSeenAt==null?t("No recorded activity","Няма записана активност"):<>
           <strong>{m.activity.online?t("Online","На линия"):t("Offline","Извън линия")}</strong><br/>
           {utc(m.activity.lastSeenAt)}<br/>{elapsed(m.activity.lastSeenAt)}
@@ -203,11 +204,12 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
       </td>}
       <td data-column={t("Actions","Действия")} style={{padding:8}}>
        {String(m.id)!==String(getUserId())&&<button type="button" onClick={()=>navigate("/map?reinforce="+encodeURIComponent(m.id))}>{t("Support","Подкрепи")}</button>}
-       {state.alliance.role==="Leader"&&m.role!=="Leader"&&<><select aria-label={t("Role for ","Роля на ")+m.username} value={m.role} onChange={e=>action("role",{targetId:m.id,role:e.target.value})} disabled={busy}>
-        {["Member","Co-Leader","Treasurer","Diplomat","General","Strategist"].map(role=><option key={role} value={role}>{localLabel(role)}</option>)}
-       </select> <button disabled={busy} onClick={()=>{if(window.confirm(t("Transfer leadership to ","Предай лидерството на ")+m.username+"?"))action("transfer",{targetId:m.id});}}>{t("Transfer Leader","Предай лидерството")}</button> </>}
+       {canManageMember(state.alliance.role,m.role)&&<select aria-label={t("Role for ","Роля на ")+m.username} value={m.role} onChange={e=>action("role",{targetId:m.id,role:e.target.value})} disabled={busy}>
+        {assignableAllianceRoles.filter(role=>canAssignAllianceRole(state.alliance.role,m.role,role)).map(role=><option key={role} value={role}>{localLabel(role)}</option>)}
+       </select>}
+       {state.alliance.role==="Leader"&&m.role!=="Leader"&&<button disabled={busy} onClick={()=>{if(window.confirm(t("Transfer leadership to ","Предай лидерството на ")+m.username+"?"))action("transfer",{targetId:m.id});}}>{t("Transfer Leader","Предай лидерството")}</button>}
        {String(m.id)===String(getUserId())&&<button disabled={busy} onClick={()=>{const isLastLeader=m.role==="Leader"&&(state.members||[]).length===1;const prompt=m.role==="Leader"?(isLastLeader?"Leave and disband this alliance? It will be removed from the rankings.":"Leave this alliance? Leadership will pass automatically to another member."):"Leave this alliance?";if(window.confirm(localLabel(prompt)))action("leave",{targetId:m.id});}}>{t("Leave","Напусни")}</button>}
-       {String(m.id)!==String(getUserId())&&m.role!=="Leader"&&["Leader","Co-Leader"].includes(state.alliance.role)&&<button disabled={busy} onClick={()=>{if(window.confirm(t("Remove "+m.username+"?","Да бъде ли отстранен "+m.username+"?")))action("leave",{targetId:m.id});}}>{t("Remove","Премахни")}</button>}
+       {String(m.id)!==String(getUserId())&&canManageMember(state.alliance.role,m.role)&&<button disabled={busy} onClick={()=>{if(window.confirm(t("Remove "+m.username+"?","Да бъде ли отстранен "+m.username+"?")))action("leave",{targetId:m.id});}}>{t("Remove","Премахни")}</button>}
       </td>
      </tr>)}</tbody>
     </table></div>

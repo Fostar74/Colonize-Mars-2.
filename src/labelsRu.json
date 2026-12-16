@@ -1,5 +1,9 @@
 {
   "labels": {
+    "Only the leader or co-leader can place an alliance mine.": "Только лидер или заместитель может разместить шахту альянса.",
+    "Only the leader or co-leader can unlock an alliance station.": "Только лидер или заместитель может открыть станцию альянса.",
+    "Only the leader or co-leader can start alliance station construction.": "Только лидер или заместитель может начать строительство на станции альянса.",
+    "You do not have permission to assign this alliance role.": "У вас нет права назначать эту роль в альянсе.",
     "Open GENESIS planning": "Открыть планирование GENESIS",
     "Special defenders for the alliance base": "Особые защитники базы альянса",
     "Planning only. Creation and deployment are inactive.": "Доступно планирование. Создание и развёртывание отключены.",

@@ -1,4 +1,8 @@
 const labelsBg = {
+  "Only the leader or co-leader can place an alliance mine.": "Само лидерът или заместник-лидерът може да постави алиансна мина.",
+  "Only the leader or co-leader can unlock an alliance station.": "Само лидерът или заместник-лидерът може да отключи алиансна станция.",
+  "Only the leader or co-leader can start alliance station construction.": "Само лидерът или заместник-лидерът може да започне строеж на алиансната станция.",
+  "You do not have permission to assign this alliance role.": "Нямаш право да зададеш тази роля в алианса.",
   "Choose a saved attack formation.": "Избери запазена формация за атака.",
   "This alliance is at capacity.": "Алиансът е достигнал максималния си брой членове.",
   "An invasion run is already in progress.": "Вече има нашествие в ход.",
