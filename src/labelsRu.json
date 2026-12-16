@@ -1,5 +1,8 @@
 {
   "labels": {
+    "Alliance mines": "Шахты альянса",
+    "Your alliance already has two active mines.": "У вашего альянса уже есть две действующие шахты.",
+    "An alliance can have up to two active mines, including sites under construction. The leader places each mine on the map, and members can help build or gather from either mine. Each player can have one active alliance mine march.": "У альянса может быть до двух действующих шахт, включая строящиеся. Лидер размещает шахты на карте, а участники могут строить любую из них или добывать в ней ресурсы. У каждого игрока может быть один активный поход к шахте альянса.",
     "Each level above 30 adds 10% of level 30 base production. Level 40 produces twice as much as level 30 for both players and Orange Empire.": "Каждый уровень выше 30-го добавляет 10% к базовой добыче 30-го уровня. На 40-м уровне добыча вдвое выше, чем на 30-м, и у игроков, и у Оранжевой империи.",
     "During testing, Imperial Rally departs for the NOVA LEGION alliance station daily at 00:00, 08:00 and 16:00 UTC. Missed departures are skipped. Individual Orange Empire attacks remain disabled.": "Во время тестирования Имперский сбор ежедневно отправляется к станции альянса NOVA LEGION в 00:00, 08:00 и 16:00 UTC. Пропущенные отправления не восполняются. Одиночные атаки Оранжевой империи остаются отключёнными.",
     "The Emperor and nine commanders contribute available troops, up to 50,000 population each and 500,000 in total. The rally travels together, using one minute per tile from the farthest participating commander.": "Император и девять командиров выделяют доступные войска численностью до 50 000 каждый и до 500 000 в сумме. Армия движется совместно, по одной минуте на клетку от самого дальнего участника.",

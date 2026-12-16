@@ -116,13 +116,13 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
  useEffect(()=>{refresh();const t=setInterval(refresh,10000);return()=>clearInterval(t);},[refresh]);
  useEffect(()=>{if(state?.alliance)setDescription(state.alliance.description||"");},[state?.alliance?.id,state?.alliance?.description]);
  const action=async(path,extra={})=>{setBusy(true);setMessage("");try{const r=await fetch(api+"/alliance/"+path,{method:"POST",headers:headers(),body:JSON.stringify({userId:getUserId(),...extra})});const d=await r.json();if(!r.ok)throw Error(d.message||"Action failed");setMessage(d.message||(path==="help"?"Construction accelerated! +1 wheel token.":path==="request-help"?"Alliance help requested.":path==="market/buy"?"Purchase added to your Inventory.":"Success!"));if(path==="application"){stateRevision.current++;setState(d);setLoadError("");onApplicationsResolved?.(d.pendingAllianceApplications);}else await refresh();}catch(e){setMessage(e.message);}finally{setBusy(false);}};
- const recallAllArmies=async()=>{
+ const recallAllArmies=async(mineId)=>{
    if(busy||!window.confirm(t("Recall all armies currently gathering at this alliance mine?","Да върнем ли всички армии, които добиват в тази алиансна мина?")))return;
    setBusy(true);
    setMessage("");
    try{
      const response=await fetch(api+"/alliance/mine/recall-all",{method:"POST",headers:headers(),
-       body:JSON.stringify({userId:getUserId(),mineId:state.allianceMine.active.id,confirmed:true})});
+       body:JSON.stringify({userId:getUserId(),mineId,confirmed:true})});
      const result=await response.json();
      if(!response.ok)throw Error(result.message);
      setMessage(result.recalled
@@ -232,23 +232,26 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
    {tab==="research"&&<AllianceResearch economy={state.economy} role={state.alliance.role} busy={busy}
      start={kind=>action("bonus/upgrade",{kind})}/>}
    {tab==="mine"&&state.allianceMine&&<section>
-    <h4>{localLabel("Alliance Mine")}</h4>
-    {state.allianceMine.active ? <>
-      <p>{localLabel(state.allianceMine.active.resource)} · {state.allianceMine.active.x}:{state.allianceMine.active.y}</p>
-      {state.allianceMine.active.status==="construction"
-        ? <AllianceMineProgress mine={state.allianceMine.active} goal={state.allianceMine.constructionGoal} march={state.allianceMine.march}/>
-        : <p>{t("Shared resources remaining","Оставащи общи ресурси")} {state.allianceMine.active.amount.toLocaleString(locale)} · {t("2,000 per hour per player","2 000 на час за играч")}</p>}
-    </> : <p>{state.allianceMine.canPlace
-      ? t("Select an empty map tile to place an alliance mine.","Избери свободно поле на картата, за да поставиш алиансна мина.")
-      : t("Your alliance has no active mine.","Алиансът ти няма активна мина.")}</p>}
-    {(state.allianceMine.active||state.allianceMine.canPlace)&&<button type="button" onClick={()=>{
-      const active=state.allianceMine.active;
-      if(active)sessionStorage.setItem("mapReportTarget",JSON.stringify({x:active.x,y:active.y}));
-      navigate("/map");
-    }}>{t("Open map","Отвори картата")}</button>}
-    {state.allianceMine.canRecallAll&&<button type="button" disabled={busy} onClick={recallAllArmies}>
-      {t("Recall all armies","Върни всички армии")}
-    </button>}
+    <h4>{t("Alliance mines","Алиансови мини")} · {state.allianceMine.mines?.length||0}/{state.allianceMine.limit||2}</h4>
+    {state.allianceMine.mines?.map(mine=><article key={mine.id}>
+      <p>{localLabel(mine.resource)} · {mine.x}:{mine.y}</p>
+      {mine.status==="construction"
+        ? <AllianceMineProgress mine={mine} goal={state.allianceMine.constructionGoal}
+            march={state.allianceMine.march?.mineId===mine.id?state.allianceMine.march:null}/>
+        : <p>{t("Shared resources remaining","Оставащи общи ресурси")} {mine.amount.toLocaleString(locale)} · {t("2,000 per hour per player","2 000 на час за играч")}</p>}
+      <button type="button" onClick={()=>{
+        sessionStorage.setItem("mapReportTarget",JSON.stringify({x:mine.x,y:mine.y}));
+        navigate("/map");
+      }}>{t("Open map","Отвори картата")}</button>
+      {mine.canRecallAll&&<button type="button" disabled={busy} onClick={()=>recallAllArmies(mine.id)}>
+        {t("Recall all armies","Върни всички армии")}
+      </button>}
+    </article>)}
+    {state.allianceMine.mines?.length===0&&<p>{t("Your alliance has no active mine.","Алиансът ти няма активна мина.")}</p>}
+    {state.allianceMine.canPlace&&<>
+      <p>{t("Select an empty map tile to place an alliance mine.","Избери свободно поле на картата, за да поставиш алиансна мина.")}</p>
+      <button type="button" onClick={()=>navigate("/map")}>{t("Place alliance mine","Постави алиансна мина")}</button>
+    </>}
     <h4>{t("Total construction contributions","Общ принос към строежите")}</h4>
     {state.allianceMine.contributions.length ? <ul>{state.allianceMine.contributions.map(member=><li key={member.id}>
       {member.username} · {member.points.toLocaleString(locale,{maximumFractionDigits:2})} {t("points","точки")}

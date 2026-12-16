@@ -446,6 +446,7 @@ const labelsBg = {
   "Alliance mine action failed.": "Действието за алиансната мина е неуспешно.",
   "Choose valid mine coordinates and a resource.": "Избери валидни координати и ресурс за мината.",
   "Only the alliance leader can place a mine.": "Само лидерът на алианса може да постави мина.",
+  "Your alliance already has two active mines.": "Алиансът ти вече има две активни мини.",
   "Your alliance already has an active mine.": "Алиансът ти вече има активна мина.",
   "Select an empty map tile.": "Избери свободно поле на картата.",
   "This alliance mine is unavailable for that mission.": "Алиансната мина не е достъпна за тази мисия.",

@@ -38,11 +38,10 @@ test("alliance mine, protocol reset, and protected resources use persistent tran
     assert.match(game.placeAllianceMine(member.userId,40,40,"Gold").error,/leader/);
     assert.match(game.placeAllianceMine(leader.userId,leader.position.x,leader.position.y,"Gold").error,/empty/);
     const openTiles = [49,48,47,46,45].filter(y=>!sql.prepare("SELECT 1 FROM resource_mines WHERE x=50 AND y=?").get(y));
-    const [mineY, otherY] = openTiles;
+    const [mineY] = openTiles;
     const placed = game.placeAllianceMine(leader.userId,50,mineY,"Gold");
     assert.equal(placed.success,true);
     const mineId = placed.allianceMine.active.id;
-    assert.match(game.placeAllianceMine(leader.userId,50,otherY,"Iron").error,/already/);
     const launch = (player,mode,count) => game.launchAllianceMineMarch(player.userId,mineId,mode,{[troop]:count});
     assert.match(launch(enemy,"construction",1).error,/unavailable/);
     setArmy(leader.userId,{[troop]:50001});
@@ -50,6 +49,18 @@ test("alliance mine, protocol reset, and protected resources use persistent tran
     assert.match(launch(leader,"construction",50001).error,/50,000/);
     const first = launch(leader,"construction",50000);
     assert.equal(first.success,true);
+    sql.exec("CREATE UNIQUE INDEX alliance_mines_active_alliance ON alliance_mines(alliance_id) WHERE status<>'closed' AND alliance_id IS NOT NULL");
+    assert.equal(migrateAllianceMines(sql),true);
+    let second;
+    for(let x=39;x<46&&!second?.success;x++) {
+      for(let y=40;y<47&&!second?.success;y++) second=game.placeAllianceMine(leader.userId,x,y,"Iron");
+    }
+    assert.equal(second?.success,true);
+    assert.notEqual(second.mineId,mineId);
+    assert.deepEqual(second.allianceMine.mines.map(mine=>mine.id),[mineId,second.mineId]);
+    assert.equal(second.allianceMine.march.mineId,mineId);
+    assert.match(game.placeAllianceMine(leader.userId,50,mineY,"Iron").error,/two active/);
+    assert.match(game.launchAllianceMineMarch(leader.userId,second.mineId,"construction",{[troop]:1}).error,/active alliance mine march/);
     assert.equal(army(leader.userId)[troop],1);
     assert.equal(points(leader.userId),0);
     now = first.arrivesAt + hour / 2;
@@ -83,7 +94,7 @@ test("alliance mine, protocol reset, and protected resources use persistent tran
     assert.equal(game.getAllianceMineMarch(leader.userId).gathered,0);
     assert.deepEqual(game.getAllianceMine(member.userId).contributions.map(entry=>entry.points),[975000,25000]);
     assert.deepEqual(game.listPlayerNotifications(member.userId).notifications.map(notice=>notice.kind),
-      ["alliance_mine_started","alliance_mine_completed"]);
+      ["alliance_mine_started","alliance_mine_started","alliance_mine_completed"]);
     assert.match(launch(member,"gathering",1).error,/already/);
 
     now=late.arrivesAt+hour;
@@ -117,6 +128,8 @@ test("alliance mine, protocol reset, and protected resources use persistent tran
     assert.equal(finalReports.reduce((sum,report)=>sum+report.amount,0),1);
     assert.ok(finalReports.every(report=>report.reason==="depleted"));
     assert.equal(game.getResourceGatheringReports(member.userId).length,2);
+    assert.equal(game.getAllianceMine(leader.userId).mines[0].id,second.mineId);
+    assert.equal(sql.prepare("SELECT work FROM alliance_mines WHERE id=?").pluck().get(second.mineId),0);
     assert.equal(game.placeAllianceMine(leader.userId,50,mineY,"Water").success,true);
 
     sql.prepare("UPDATE alliance_wallets SET points=points+50000 WHERE user_id=?").run(member.userId);
