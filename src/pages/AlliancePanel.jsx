@@ -239,7 +239,7 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
       <p>{localLabel(mine.resource)} · {mine.x}:{mine.y}</p>
       {mine.status==="construction"
         ? <AllianceMineProgress mine={mine} goal={state.allianceMine.constructionGoal}
-            march={state.allianceMine.march?.mineId===mine.id?state.allianceMine.march:null}/>
+            march={state.allianceMine.marches?.find(march=>march.mineId===mine.id)}/>
         : <p>{t("Shared resources remaining","Оставащи общи ресурси")} {mine.amount.toLocaleString(locale)} · {t("2,000 per hour per player","2 000 на час за играч")}</p>}
       <button type="button" onClick={()=>{
         sessionStorage.setItem("mapReportTarget",JSON.stringify({x:mine.x,y:mine.y}));
