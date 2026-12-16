@@ -94,24 +94,29 @@ test("enabled startup with missing backup credentials stops before opening the g
   }
 });
 
-test("a database above the former 96 MiB limit can be backed up and restored",async()=>{
+test("a database above the former 128 MiB limit can be backed up and restored",async()=>{
   const directory=await fs.mkdtemp(path.join(os.tmpdir(),"cm-large-backup-"));
   const source=path.join(directory,"source.sqlite");
   const destination=path.join(directory,"restored.sqlite");
   const passphrase="fixture-only-randomish-passphrase-0123456789";
   const storage=fakeStorage();
+  storage.putFile=async (_key,file)=>fs.copyFile(file,path.join(directory,"remote.enc"));
+  storage.getFile=async (_key,file)=>{
+    await fs.copyFile(path.join(directory,"remote.enc"),file);
+    return {etag:'"fixture"'};
+  };
   const slot="predeploy";
   try{
     const live=new SQLite(source);
     try{
-      live.exec("CREATE TABLE records(payload BLOB); INSERT INTO records VALUES (zeroblob(101711872))");
+      live.exec("CREATE TABLE records(payload BLOB); INSERT INTO records VALUES (zeroblob(136314880))");
     }finally{live.close();}
-    assert.ok((await fs.stat(source)).size>96*1024*1024);
+    assert.ok((await fs.stat(source)).size>128*1024*1024);
     await runRollingBackup({source,storage,passphrase,slot});
     await restoreRollingBackup({storage,passphrase,slot,destination});
     const restored=new SQLite(destination,{readonly:true,fileMustExist:true});
     try{
-      assert.equal(restored.prepare("SELECT length(payload) FROM records").pluck().get(),101711872);
+      assert.equal(restored.prepare("SELECT length(payload) FROM records").pluck().get(),136314880);
     }finally{restored.close();}
   }finally{
     await fs.rm(directory,{recursive:true,force:true});

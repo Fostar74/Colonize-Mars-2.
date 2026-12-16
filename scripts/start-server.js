@@ -9,7 +9,7 @@ const checkInterval=15*60*1000;
 function runBackup(slot) {
   return new Promise((resolve,reject)=>{
     let result;
-    const child=fork(path.join(__dirname,"rolling-backup.js"),[slot],{timeout:160000});
+    const child=fork(path.join(__dirname,"rolling-backup.js"),[slot],{timeout:240000});
     child.on("message",message=>{result=message;});
     child.on("error",reject);
     child.on("exit",code=>code===0&&result?resolve(result):reject(new Error("Backup worker did not verify the slot")));
