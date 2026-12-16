@@ -1,0 +1,55 @@
+.information-panel .information-content {
+  padding: clamp(12px, 3vw, 28px);
+  color: #f5f0e6;
+  line-height: 1.6;
+}
+
+.information-panel .information-categories {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 12px;
+}
+
+.information-panel .information-category {
+  display: grid;
+  grid-template-rows: 96px auto;
+  gap: 8px;
+  padding: 8px;
+  color: inherit;
+  background: #172432;
+  border: 1px solid #54758a;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.information-panel .information-category:hover,
+.information-panel .information-category:focus-visible {
+  background: #253b4b;
+}
+
+.information-panel .information-category img {
+  width: 100%;
+  height: 96px;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.information-panel .information-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+.information-panel .information-nav button {
+  padding: 6px 10px;
+  color: inherit;
+  background: #172432;
+  border: 1px solid #54758a;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.information-panel .information-nav button[aria-current="page"] {
+  background: #315a6a;
+}

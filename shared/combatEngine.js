@@ -98,6 +98,10 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
     sides[1].push(...createGroups(contingent.army,playerTypes,contingent.formation)
       .map(group=>({...group,contingent:{...contingent,special:specialUnitCombatBonuses(contingent.army)}})));
   }
+  for (const contingent of options.attackerContingents || []) {
+    sides[0].push(...createGroups(contingent.army,playerTypes,contingent.formation)
+      .map(group=>({...group,contingent:{...contingent,special:specialUnitCombatBonuses(contingent.army)}})));
+  }
   // Columns are presentation positions. Keep every group's actual combat row.
   for(const army of sides){
     const allocated=Array.from({length:4},()=>new Set());
@@ -122,21 +126,24 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
     specialUnitCombatBonuses(attackerIsAlien ? null : attackerArmy),
     specialUnitCombatBonuses(defenderIsPlayer ? defenderArmy : null)
   ];
-  const combinedDebuffs = options.defenderContingents?.length ? {} : null;
-  if(combinedDebuffs){
-    for(const force of [bonusesForSide(1),...options.defenderContingents.map(item=>item.bonuses)]){
-      for(const [unit,effects] of Object.entries(force?.enemyDebuffs||{})){
-        const current=combinedDebuffs[unit]??={};
-        for(const [stat,value] of Object.entries(effects))current[stat]=Math.max(current[stat]||0,Number(value)||0);
+  const combineDebuffs = (side,contingents) => {
+    if (!contingents?.length) return null;
+    const combined = {};
+    for (const force of [bonusesForSide(side),...contingents.map(item=>item.bonuses)]) {
+      for (const [unit,effects] of Object.entries(force?.enemyDebuffs || {})) {
+        const current = combined[unit] ??= {};
+        for (const [stat,value] of Object.entries(effects)) current[stat]=Math.max(current[stat]||0,Number(value)||0);
       }
     }
-  }
+    return combined;
+  };
+  const enemyDebuffs = [combineDebuffs(1,options.defenderContingents),combineDebuffs(0,options.attackerContingents)];
   // Apply each owner’s upgrades and equipment, including opposing equipment debuffs.
   for(let side=0;side<2;side++)for(const group of sides[side]){
     const ownerBonuses=bonusesForGroup(side,group)||{};
     const enemyBonuses=side===playerSide?((attackerIsAlien?options.attackerBonuses:options.defenderBonuses)||{}):bonuses;
     const upgrades=group.contingent?ownerBonuses.unitUpgrades?.[group.unit]:side===playerSide?bonuses.unitUpgrades?.[group.unit]:alienBaseDefense?ownerBonuses.unitUpgrades?.[group.unit]:(options.defenderUnitUpgrades||options.defenderBonuses?.unitUpgrades||bonuses.unitUpgrades)?.[group.unit];
-    applyCombatProfile(group,upgrades,ownerBonuses,side===0&&combinedDebuffs?combinedDebuffs:enemyBonuses.enemyDebuffs,
+    applyCombatProfile(group,upgrades,ownerBonuses,enemyDebuffs[side] ?? enemyBonuses.enemyDebuffs,
       ownerBonuses.unitResearch?.[group.unit]||options.defenderUnitResearch?.[group.unit],group.contingent?.special??specialBonuses[side],profileVersion);
   }
   const traceGroup = (group,index) => ({
@@ -300,12 +307,15 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
   const returned = group => group.count+(group.deserted||0);
   const contingentSurvivors=Object.fromEntries((options.defenderContingents||[]).map(({id,army})=>
     [id,countArmy(army,sides[1].filter(group=>group.contingent?.id===id),returned)]));
+  const attackingSurvivors = options.attackerContingents && Object.fromEntries(options.attackerContingents.map(({id,army}) =>
+    [id,countArmy(army,sides[0].filter(group=>group.contingent?.id===id),returned)]));
+  const mainAttackers = attackingSurvivors ? sides[0].filter(group=>!group.contingent) : sides[0];
   const gridCredit=options.trackGridContribution?{}:undefined;
   return {
     combatProfileVersion:profileVersion,
     victory:alive(sides[0])&&!alive(sides[1])&&gridHealth<=0,rounds,report,
-    survivors:countArmy(attackerArmy,sides[0],returned),
-    activeSurvivors:countArmy(attackerArmy,sides[0],group=>group.count),
+    survivors:countArmy(attackerArmy,mainAttackers,returned),
+    activeSurvivors:countArmy(attackerArmy,mainAttackers,group=>group.count),
     defenderSurvivors:countArmy(defenderArmy,sides[1].filter(group=>!group.contingent),returned),
     ...(options.trace&&report[0]?.start?{traceVersion:1}:{}),
     defendersRemaining:sides[1].reduce((sum,group)=>sum+group.count,0),provisional:true,
@@ -313,6 +323,7 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
     ...(options.trackCasualties||options.trackEffectiveDamage?{creditedKills:creditedKills(sides,options.hospitalSides||[],gridCredit)}:{}),
     ...(gridCredit?{gridCredit}:{}),
     ...(options.defenderContingents?{contingentSurvivors}:{}),
+    ...(attackingSurvivors?{attackingSurvivors}:{}),
   };
 }
 module.exports={fight,applyCombatProfile,troopAttack,evadePercent,playerTypes,alienTypes,maxDodgePercent,maxRevivePercent};

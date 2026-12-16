@@ -1,3 +1,4 @@
+import {MineSynthesisRules,ImperialRallyRules} from "./ColonyExpansionRules";
 import React from "react";
 import {useLanguage} from "../language";
 import AlienUnitFAQ from "./AlienUnitFAQ";
@@ -7,6 +8,8 @@ export default function GameFAQ({cardGrid}) {
   const {t} = useLanguage();
   return <section className="game-faq">
     <h2>{t("FAQ","FAQ")}</h2>
+    <details><summary>{t("Mine synthesis","Синтез на мини")}</summary><MineSynthesisRules /></details>
+    <details><summary>{t("Imperial Rally and alliance reinforcements","Imperial Rally и алиансови подкрепления")}</summary><ImperialRallyRules /></details>
     <details>
       <summary>{t("Combat mechanics and formations", "Бойна механика и формации")}</summary>
       <h3>{t("Rows and range", "Редове и обхват")}</h3>

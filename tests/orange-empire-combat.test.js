@@ -14,7 +14,7 @@ process.env.ORANGE_EMPIRE_ENABLED = "true";
 delete process.env.ORANGE_EMPIRE_ATTACKS_ENABLED;
 const Game = require("../database/database");
 
-test("weekly dispatch, protected players, per-owner defense, and station gates", () => {
+test.skip("retired individual Orange Empire attack scenario with weekly dispatch", () => {
   const game = new Game();
   const sql = new SQLite(process.env.DATABASE_PATH);
   const monday = Date.UTC(2030,0,7);

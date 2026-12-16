@@ -1,3 +1,5 @@
+const imperialRally = require("./imperialRally");
+const stationReinforcements = require("./stationReinforcements");
 const {initializeReportReads,unreadReports,readReports,inboxKeys}=require("./reportReads");
 const {mobilizationSources,manualTreatmentSources}=require("../src/shared/hospitalTreatment");
 const applicationManagerRoles=["Leader","Co-Leader","Diplomat"];
@@ -153,7 +155,12 @@ function disbandEmptyAlliance(allianceId,game){
   if(!alliance||db.prepare("SELECT 1 FROM alliance_members WHERE alliance_id=? LIMIT 1").get(allianceId))return false;
   const runs=db.prepare("SELECT id FROM saturday_invasion_runs WHERE alliance_id=?").all(allianceId);
   if(runs.length&&!game)return false;
-  db.prepare("DELETE FROM alliance_station_defenders WHERE alliance_id=?").run(allianceId);
+  const stationMarches = db.prepare("SELECT id,user_id,station_id FROM alliance_station_defenders WHERE alliance_id=?").all(allianceId);
+  if (stationMarches.length && !game) return false;
+  for (const row of stationMarches) {
+    const result = game.recallStationDefense(row.user_id,row.station_id,row.id);
+    if (!result?.success) throw new Error("Station reinforcement could not return before disbanding");
+  }
   db.prepare("DELETE FROM alliance_space_stations WHERE alliance_id=?").run(allianceId);
   const returning=db.prepare(`SELECT sender_id,units FROM alliance_reinforcements WHERE alliance_id=? AND returned_at IS NULL
     AND (delivered_at IS NULL OR stationed=1)`).all(allianceId);
@@ -592,6 +599,8 @@ class DatabaseManager {
     this.initializeQueries();
     migrateSideQuests(db);
     orangeEmpire.migrate(db);
+    imperialRally.migrate(db);
+    orangeEmpireCombat.retireLegacyMarches(db,Date.now());
     if(!db.prepare("PRAGMA table_info(orange_empire_support)").all().some(column=>column.name==="combat_profile_version"))db.exec("ALTER TABLE orange_empire_support ADD COLUMN combat_profile_version INTEGER");
     fortress.migrate(db);
     for(const table of ["alliance_reinforcements","player_battle_support","orange_empire_support"]){
@@ -604,6 +613,7 @@ class DatabaseManager {
 
     if(!db.pragma("table_info(alliance_station_defenders)").some(column=>column.name==="knight_level"))
       db.exec("ALTER TABLE alliance_station_defenders ADD COLUMN knight_level INTEGER");
+    stationReinforcements.migrate(db);
     orangeRace.migrate(db);
     earthChapter.migrate(db);
     playerAvatars.migrate(db);
@@ -1041,11 +1051,16 @@ class DatabaseManager {
         buildingJob, buildingQueue, queuedBuildingJob: buildingQueue[0] || null, trainingJob, trainingQueues, barracksReserve, upgradeJobs, unitUpgrades,
         questClaimed: !!state.quest_claimed, quest2Claimed: !!state.quest2_claimed,
         allianceBonuses,
+        labyrinthCrystals: this.getPersonalLabyrinthCrystals(userId),
         productionPerHour: Object.fromEntries(Object.entries(rates).map(([key, name]) => [key, baseProductionPerHour(structures[name]) * productionMultiplier])),
         productionRates: Object.fromEntries(Object.entries(rates).map(([key,name]) => [key, Math.round(Number(structures[name] || 0) * productionMultiplier * 10) / 100])),
         serverTime: now
       };
     })();
+  }
+
+  synthesizeMine(userId,name,targetLevel) {
+    return require("./mineSynthesis").synthesizeMine(db,this,userId,name,targetLevel);
   }
 
   upgradeBuilding(userId, name) {
@@ -2297,6 +2312,10 @@ class DatabaseManager {
         const duration=armyTravelDuration(60000,JSON.parse(row.units),this.protocolBonus(row.sender_id,"Rapid Deployment"));
         db.prepare("UPDATE alliance_reinforcements SET recall_at=?,recall_started_at=? WHERE id=?").run(leavingAt+duration,leavingAt,row.id);
       }
+      for (const row of db.prepare("SELECT id,station_id FROM alliance_station_defenders WHERE alliance_id=? AND user_id=?").all(actor.alliance_id,targetId)) {
+        const result = this.recallStationDefense(targetId,row.station_id,row.id);
+        if (!result.success) throw new Error("Station reinforcement could not return before leaving");
+      }
       db.prepare("DELETE FROM alliance_members WHERE user_id=?").run(targetId);
       const disbanded=disbandEmptyAlliance(actor.alliance_id,this);
       return {success:true,disbanded};
@@ -2716,6 +2735,8 @@ class DatabaseManager {
           SELECT MIN(spaceport_started_at)+${earthChapter.spaceshipDuration} FROM orange_empire_station WHERE spaceport_status='building'
           UNION ALL
           SELECT MIN(arrives_at) AS at FROM player_missions WHERE resolved_at IS NULL
+          UNION ALL SELECT MIN(arrives_at) FROM orange_empire_rallies WHERE result IS NULL
+          UNION ALL SELECT MIN(returns_at) FROM orange_empire_rallies WHERE returned_at IS NULL
           UNION ALL SELECT MIN(arrives_at) FROM orange_empire_attacks WHERE result IS NULL
           UNION ALL SELECT MIN(returns_at) FROM orange_empire_attacks WHERE returned_at IS NULL
           UNION ALL SELECT MIN(returns_at) FROM orange_empire_support WHERE returned_at IS NULL
@@ -2759,6 +2780,7 @@ class DatabaseManager {
           playerBattleSupport.returnDue(db,this,at);
           this.settlePlayerMissionsAt(at);
           orangeEmpireCombat.settle(db,this,at);
+          imperialRally.settle(db,this,at);
           if (db.prepare(`SELECT 1 FROM saturday_invasion_attacks attack
             JOIN saturday_invasion_runs run ON run.id=attack.run_id AND run.status='active'
             JOIN saturday_invasion_seasons season ON season.week_start=run.week_start AND season.settled=0
@@ -4092,8 +4114,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const ownerByStation=Object.fromEntries([...owned,...(npcStation?[npcStation]:[])].map(row=>[row.station_id,row]));
     const ownStation=owned.find(row=>row.alliance_id===member?.alliance_id)||null;
     const eligibleAlliance=!!member&&eligible.some(row=>row.id===member.alliance_id);
-    const defenders=db.prepare("SELECT d.station_id,d.user_id,u.username,d.army,d.status,d.sent_at,d.arrives_at FROM alliance_station_defenders d JOIN users u ON u.id=d.user_id ORDER BY d.station_id,d.status,d.user_id").all().map(row=>({...row,army:JSON.parse(row.army||"{}")}));
-    const myDefense=ownStation?defenders.find(row=>row.station_id===ownStation.station_id&&row.user_id===userId)||null:null;
+    const defenders=db.prepare("SELECT d.id,d.station_id,d.user_id,u.username,d.army,d.status,d.sent_at,d.arrives_at FROM alliance_station_defenders d JOIN users u ON u.id=d.user_id ORDER BY d.station_id,d.status,d.user_id").all().map(row=>({...row,army:JSON.parse(row.army||"{}")}));
+    const myDefenses=ownStation?defenders.filter(row=>row.station_id===ownStation.station_id&&row.user_id===userId):[];
     return {
       earthWinner:earthChapter.winner(db),orangeEmpireRace:npc,required:stationRules.stationGreen,personalGreen,personalRed,allianceGreen:Number(bank.green_balance||0),allianceRed:Number(bank.red_balance||0),
       allianceId:member?.alliance_id||null,allianceName:member?.name||null,allianceRole:member?.role||null,
@@ -4101,7 +4123,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       canUnlock:!!member&&member.role==="Leader"&&eligibleAlliance&&!ownStation&&Number(bank.green_balance||0)>=stationRules.stationGreen,
       canDonate:!!member,canDefend:!!member&&!!ownStation,
       eligibleAlliances:eligible.map(({id,name,points,memberCount,rank})=>({id,name,points:Number(points||0),memberCount:Number(memberCount||0),rank})),
-      myDefense,
+      myDefense:myDefenses[0]||null,myDefenses,maxStationReinforcements:stationReinforcements.maxStationReinforcements,
       stations:spaceStations.map(station=>{
         const owner=ownerByStation[station.id];
         return {...station,locked:!owner,allianceId:owner?.alliance_id||null,allianceName:owner?.alliance_name||null,
@@ -4191,13 +4213,14 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const member=db.prepare("SELECT alliance_id FROM alliance_members WHERE user_id=?").get(userId);
       const station=db.prepare("SELECT alliance_id,protection_until FROM alliance_space_stations WHERE station_id=?").get(stationId);
       if(!member||!station||member.alliance_id!==station.alliance_id)return {error:"Only members of the owning alliance can reinforce this station."};
-      if(db.prepare("SELECT 1 FROM alliance_station_defenders WHERE station_id=? AND user_id=?").get(stationId,userId))return {error:"You already have troops assigned to this station."};
+      const active = db.prepare("SELECT COUNT(*) FROM alliance_station_defenders WHERE station_id=? AND user_id=?").pluck().get(stationId,userId);
+      if(active>=stationReinforcements.maxStationReinforcements)return {error:"You already have three reinforcements at this station."};
       const current=this.syncGame(userId);if(!current)return {error:"Player not found."};
       if(!selectedArmy||typeof selectedArmy!=="object"||Array.isArray(selectedArmy))return {error:"Choose troops."};
       const {playerTypes}=require("../shared/combatEngine");
       const selected={};let total=0;
       for(const [unit,count] of Object.entries(selectedArmy)){
-        if(!playerTypes[unit]||!Number.isSafeInteger(count)||count<0||count>Number(current.army[unit]||0))return {error:"Invalid troop selection."};
+        if(!Object.hasOwn(playerTypes,unit)||!Number.isSafeInteger(count)||count<0||count>Number(current.army[unit]||0))return {error:"Invalid troop selection."};
         if(count){selected[unit]=count;total+=count;}
       }
       if(!total||armyPopulation(selected)>marchLimit)return {error:"Choose available troops within the march population limit."};
@@ -4205,23 +4228,24 @@ Rewards are distributed per participating player, not once per alliance. / На�
       for(const [unit,count] of Object.entries(selected))current.army[unit]-=count;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
       const now=Date.now(),travelMs=armyTravelDuration(60000,selected,this.protocolBonus(userId,"Rapid Deployment"));
-      db.prepare("INSERT INTO alliance_station_defenders(station_id,alliance_id,user_id,army,status,sent_at,arrives_at,knight_level) VALUES (?,?,?,?,'travelling',?,?,?)")
+      const march = db.prepare("INSERT INTO alliance_station_defenders(station_id,alliance_id,user_id,army,status,sent_at,arrives_at,knight_level) VALUES (?,?,?,?,'travelling',?,?,?)")
         .run(stationId,member.alliance_id,userId,JSON.stringify(selected),now,now+travelMs,includeCyberKnight?this.knightLevelForReport(userId):0);
-      return {success:true,stationId,army:selected,sentAt:now,arrivesAt:now+travelMs,protectedUntil:Number(station.protection_until||0)};
-    })();
+      return {success:true,marchId:Number(march.lastInsertRowid),stationId,army:selected,sentAt:now,arrivesAt:now+travelMs,protectedUntil:Number(station.protection_until||0)};
+    }).immediate();
   }
 
-  recallStationDefense(userId,stationId){
+  recallStationDefense(userId,stationId,marchId){
     return db.transaction(()=>{
-      const row=db.prepare("SELECT * FROM alliance_station_defenders WHERE station_id=? AND user_id=?").get(stationId,userId);
+      const marches=db.prepare("SELECT * FROM alliance_station_defenders WHERE station_id=? AND user_id=? ORDER BY id").all(stationId,userId);
+      const row=marchId===undefined && marches.length===1 ? marches[0] : marches.find(march=>march.id===marchId);
       if(!row)return {error:"No troops from your base are stationed here."};
       const current=this.syncGame(userId);if(!current)return {error:"Player not found."};
       const army=JSON.parse(row.army||"{}");
       for(const [unit,count] of Object.entries(army))current.army[unit]=(Number(current.army[unit])||0)+Number(count||0);
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
-      db.prepare("DELETE FROM alliance_station_defenders WHERE station_id=? AND user_id=?").run(stationId,userId);
+      db.prepare("DELETE FROM alliance_station_defenders WHERE id=?").run(row.id);
       return {success:true,army};
-    })();
+    }).immediate();
   }
 
 
@@ -5187,12 +5211,6 @@ Rewards are distributed per participating player, not once per alliance. / На�
       this.advanceCampaignTimeline(now);
       orangeEmpireMines.schedule(db,this.talentCatalog(),now);
     }).immediate();
-  }
-
-  scheduleOrangeEmpireAttacks(now=Date.now()) {
-    if (!orangeEmpire.combatEnabled()) return;
-    this.advanceCampaignTimeline(now);
-    orangeEmpireCombat.schedule(db,this,now);
   }
 
   sendOrangeEmpireSupport(userId, attackId, units, now=Date.now(), formationSlot,includeCyberKnight=false) {

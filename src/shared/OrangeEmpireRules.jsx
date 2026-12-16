@@ -1,9 +1,12 @@
+import {ImperialRallyRules} from "./ColonyExpansionRules";
 import React from "react";
 import {useLanguage} from "../language";
 
 export default function OrangeEmpireRules() {
   const {t,locale}=useLanguage();
-  return <>
+  return <details>
+    <summary>{t("Previous Orange Empire attack rules","Предишни правила за нападенията на Orange Empire")}</summary>
+    <ImperialRallyRules />
     <p>{t("Attacks launch Tuesday and Thursday from 10:00 UTC until midnight, at least 30 minutes apart, in descending order of target player XP. Eligible targets are level-40 players outside beginner protection, regardless of alliance. Alliance Market Plasma Shields do not block attacks. Each player can be targeted once per dispatch day, with up to 50,000 attacking population.",
       "Нападенията потеглят във вторник и четвъртък от 10:00 UTC до полунощ, през поне 30 минути и по низходящ ред на опита на атакуваните играчи. Целите са играчи на ниво 40 извън началната защита, независимо от алианса. Плазмените щитове от пазара на алианса не спират нападенията. Всеки играч може да бъде атакуван веднъж за деня, с до 50 000 нападаща популация.")}</p>
     <p>{t("Commanders rotate between attacks and dispatch exactly 50,000 population when they can. A commander unable to field a full army is skipped. If none can, the Emperor attacks with the best available army, up to 50,000 population.",
@@ -22,5 +25,5 @@ export default function OrangeEmpireRules() {
       <li>{t("Each participating player receives one Cyber Knight item in a random slot, with rarity based on the recipient's knight level. The top effective damage contributor receives five bonuses and every other participant receives four. Damage ties are settled by the lower player ID.",
         "Всеки участвал играч получава един предмет за Cyber Knight в случайна позиция, с рядкост според нивото на неговия рицар. Играчът с най-много ефективни щети получава пет бонуса, а всеки друг участник получава четири. При равни щети предимство има по-ниският идентификатор на играча.")}</li>
     </ul>
-  </>;
+  </details>;
 }

@@ -5,6 +5,7 @@ const {tmpdir} = require("node:os");
 const {join} = require("node:path");
 const {spawnSync} = require("node:child_process");
 const SQLite = require("better-sqlite3");
+const {mineNames} = require("../src/shared/mineSynthesis");
 const {armyPopulation} = require("../src/shared/unitProfiles");
 const {buildingNames,buildingMaxLevel,categories} = require("../src/shared/unitEconomy");
 
@@ -37,7 +38,7 @@ test("boosts fresh and existing commanders exactly once, preserving earned progr
     for (const {id,state:raw} of seeded) {
       const state = JSON.parse(raw);
       const target = id === 10 ? 25 : 14 + id;
-      for (const name of buildingNames) assert.equal(state.structures[name],Math.min(target,buildingMaxLevel(name)));
+      for (const name of buildingNames) assert.equal(state.structures[name],mineNames.includes(name)?40:Math.min(target,buildingMaxLevel(name)));
       assert.equal(armyPopulation(state.army),id === 10 ? 500000 : 80000 + 20000 * id);
       assert.ok(state.army.Railgunner > 0 && state.army["Mech Walker"] > 0);
       assert.ok(Object.keys(state.army).every(unit => Object.values(categories).flat().includes(unit)));
@@ -107,7 +108,7 @@ test("boosts fresh and existing commanders exactly once, preserving earned progr
     assert.deepEqual(rows(),beforeRestart);
     assert.equal(markers().length,10);
     assert.deepEqual(getHuman(),human);
-    game.scheduleOrangeEmpireAttacks(now+10000);
+    game.advanceCampaignTimeline(now+10000);
     assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM orange_empire_attacks").get().count,0);
   } finally {
     sql.close();
