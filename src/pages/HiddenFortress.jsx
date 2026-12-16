@@ -2,6 +2,7 @@ import React, {useCallback,useEffect,useState} from "react";
 import {Link} from "react-router-dom";
 import {useLanguage} from "../language";
 import TroopRoster from "../shared/TroopRoster";
+import FortressEntrance from "../shared/FortressEntrance";
 import FortressInstructions from "../shared/FortressInstructions";
 import FortressBattlefield from "./FortressBattlefield";
 import {draftGroupFor,rewardForRank} from "../shared/hiddenFortress";
@@ -174,15 +175,9 @@ export default function HiddenFortress() {
 
   if(!userId||!token)return <main className="fortress-page"><Link to="/">{t("Log in","Вход")}</Link></main>;
   const battle=playback||status?.activeBattle;
-  const seconds=status?Math.max(0,Math.floor((status.nextWeek-clock-offset)/1000)):0;
-  const duration=[Math.floor(seconds/86400),Math.floor(seconds/3600)%24,Math.floor(seconds/60)%60,seconds%60];
-  const countdownLabels=[t("days","дни"),t("hrs","ч"),t("min","мин"),t("sec","сек")];
   return <main className="fortress-page">
-    <header className="fortress-hero" style={{backgroundImage:`linear-gradient(90deg,#081420ed,#08142022),url("${art}earth-map/hidden-fortress.webp")`}}>
-      <Link to="/map" className="fortress-back">← {t("Back to Earth","Назад към Земята")}</Link>
-      <h1>{t("The Hidden Fortress","Скритата крепост")}</h1>
-      <p>{t("Weekly PvE challenge","Седмично PvE предизвикателство")}</p>
-    </header>
+    <FortressEntrance status={status} clock={clock+offset}
+      back={<Link to="/map" className="fortress-entrance-back">← {t("Back to Earth","Назад към Земята")}</Link>}/>
     {notice&&<p role="status" className="fortress-card">{t(...errors[notice])}{!status&&<button onClick={()=>request().then(()=>setNotice("")).catch(()=>{})}>{t("Retry","Опитай отново")}</button>}</p>}
     {!status&&!notice&&<p>{t("Loading…","Зареждане…")}</p>}
     {status&&<div className="fortress-layout">
@@ -239,12 +234,8 @@ export default function HiddenFortress() {
       </div>
       <div className="fortress-column">
         <section className="fortress-card">
-          <h2>{t("Weekly reset","Седмично нулиране")}</h2>
+          <img className="fortress-interior" src={art+"earth-map/fortress-battlefield.webp"} alt="" loading="lazy" decoding="async"/>
           <FortressInstructions/>
-          <div className="fortress-countdown">
-            {duration.map((value,i)=><span key={i}><b>{String(value).padStart(2,"0")}</b>{countdownLabels[i]}</span>)}
-          </div>
-          <p><time dateTime={new Date(status.nextWeek).toISOString()}>{new Date(status.nextWeek).toLocaleString(locale,{timeZone:"UTC"})} UTC</time></p>
           <h3><img src={art+"alliance-art/crystal-green.webp"} width="24" height="24" alt=""/> {t("Green crystal rewards","Награди в зелени кристали")}</h3>
           <p>{[1,2,3].map(rank=>`#${rank} · ${rewardForRank(rank)}`).join(" / ")} · {t("Other participants","Други участници")} {rewardForRank(4)}</p>
           {status.priorReward&&<p>{t("Last weekly reward","Последна седмична награда")} · #{status.priorReward.rank} · {status.priorReward.amount}</p>}

@@ -2,7 +2,7 @@ import LabyrinthCrystals from "../shared/LabyrinthCrystals";
 import {canStartHospitalTreatment} from "../shared/hospitalTreatment";
 import {IncomingAttackTiming,incomingAttacker} from "../shared/IncomingAttacks";
 import OrangeEmpireRules from "../shared/OrangeEmpireRules";
-import FortressInstructions from "../shared/FortressInstructions";
+import FortressEntrance from "../shared/FortressEntrance";
 import EventCountdown from "../shared/EventCountdown";
 import InvasionStandings from "../shared/InvasionStandings";
 import InvasionStartButton, {canLeadInvasion} from "../shared/InvasionStartButton";
@@ -519,17 +519,7 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
       <p>{t("30 floors · 10 chambers per floor · Player-controlled combat","30 нива · 10 зали на ниво · Битки, управлявани от играча")}</p>
       <button type="button" onClick={()=>{setLabyrinthOpen(true);setLabyrinthInside(Boolean(labyrinthBattle));}} style={{padding:"15px 32px",fontSize:18,fontWeight:900,background:"#ae6b27",color:"white",borderRadius:10}}>🚪 {labyrinthBattle?t("Continue battle","Продължи битката"):t("ENTER THE LABYRINTH","ВЛЕЗ В ЛАБИРИНТА")}</button>
     </div>
-    <section style={{marginTop:16,padding:16,border:"1px solid #42627a",borderRadius:12,color:"#e9f0f4",
-      backgroundColor:"#102231",backgroundImage:`linear-gradient(90deg,#081420ef,#0814209c),url("${process.env.PUBLIC_URL||""}/earth-map/hidden-fortress.webp")`,
-      backgroundSize:"cover",backgroundPosition:"center"}}>
-      <EventCountdown reset title={t("The Hidden Fortress","Скритата крепост")} clock={eventClock}
-        schedule={{startsAt:hiddenFortress?.week,endsAt:hiddenFortress?.nextWeek}}
-        remainingAttempts={hiddenFortress?`${hiddenFortress.attemptsRemaining}/${hiddenFortress.maxAttempts}`:null}/>
-      <p>{t("Unlocks at Cyber Knight level 10.","Отключва се на ниво 10 на Cyber Knight.")}
-        {hiddenFortress&&<> · {hiddenFortress.knightLevel}/{hiddenFortress.requiredLevel}</>}</p>
-      <FortressInstructions/>
-      <button type="button" onClick={()=>navigate("/hidden-fortress")}>{t("Open the Hidden Fortress","Отвори Скритата крепост")}</button>
-    </section>
+    <FortressEntrance status={hiddenFortress} clock={eventClock} onEnter={()=>navigate("/hidden-fortress")}/>
     {labyrinthOpen&&createPortal(<div role="dialog" aria-modal="true" aria-label={t("Cyber Knight Labyrinth","Лабиринтът на Cyber Knight")} style={{position:"fixed",inset:0,zIndex:99999,background:"#02050df2",overflowY:"auto",padding:"clamp(8px,2vw,28px)"}}>
       <div style={{maxWidth:1400,margin:"auto",minHeight:"100%"}}>
           <section style={{position:"relative",border:"1px solid #896da9",borderRadius:14,padding:16,background:"linear-gradient(145deg,#11101b,#282035)",color:"#f5edff",minHeight:"100%"}}>
