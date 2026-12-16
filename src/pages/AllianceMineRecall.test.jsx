@@ -13,7 +13,7 @@ test.each([
   localStorage.setItem("colonize-mars-language",language);
   sessionStorage.setItem("userId","5");
   sessionStorage.setItem("authToken","fixture");
-  const state={alliance:{id:3,name:"Fleet",role},allianceMine:{mines:[{id:6,status:"construction",resource:"Water",x:45,y:71,constructionPoints:0,arrivedPopulation:0,incomingBuilders:[],measuredAt:Date.now()},
+  const state={alliance:{id:3,name:"Fleet",role},allianceMine:{constructionGoal:1000000,mines:[{id:6,status:"construction",resource:"Water",x:45,y:71,constructionPoints:0,arrivedPopulation:0,incomingBuilders:[],measuredAt:Date.now()},
     {id:7,status:"gathering",resource:"Gold",amount:1000,x:50,y:70,canRecallAll:allowed}],contributions:[]}};
   global.fetch=jest.fn(async(_url,options)=>({ok:true,json:async()=>options?.method==="POST"?{recalled:2}:state}));
   window.confirm=jest.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
