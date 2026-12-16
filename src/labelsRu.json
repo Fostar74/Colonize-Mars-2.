@@ -1,5 +1,12 @@
 {
   "labels": {
+    "Each level above 30 adds 10% of level 30 base production. Level 40 produces twice as much as level 30 for both players and Orange Empire.": "Каждый уровень выше 30-го добавляет 10% к базовой добыче 30-го уровня. На 40-м уровне добыча вдвое выше, чем на 30-м, и у игроков, и у Оранжевой империи.",
+    "During testing, Imperial Rally departs for the NOVA LEGION alliance station daily at 00:00, 08:00 and 16:00 UTC. Missed departures are skipped. Individual Orange Empire attacks remain disabled.": "Во время тестирования Имперский сбор ежедневно отправляется к станции альянса NOVA LEGION в 00:00, 08:00 и 16:00 UTC. Пропущенные отправления не восполняются. Одиночные атаки Оранжевой империи остаются отключёнными.",
+    "The Emperor and nine commanders contribute available troops, up to 50,000 population each and 500,000 in total. The rally travels together, using one minute per tile from the farthest participating commander.": "Император и девять командиров выделяют доступные войска численностью до 50 000 каждый и до 500 000 в сумме. Армия движется совместно, по одной минуте на клетку от самого дальнего участника.",
+    "The alliance station holds up to 1,000,000 population, including incoming reinforcements. All present defenders fight together under the highest-ranked present Cyber Knight by level, prestige and the existing leaderboard order.": "Станция альянса вмещает до 1 000 000 единиц населения с учётом подкреплений в пути. Все прибывшие защитники сражаются вместе под командованием лучшего присутствующего Киберрыцаря по уровню, престижу и порядку в рейтинге.",
+    "Final losses on both sides are permanent. There is no hospital recovery for this battle. Surviving defenders stay at the station and surviving attackers march home.": "Окончательные потери обеих сторон безвозвратны. В этой битве госпиталь не восстанавливает войска. Выжившие защитники остаются на станции, а выжившие нападающие возвращаются домой.",
+    "The alliance station has insufficient space for this army.": "На станции альянса недостаточно места для этой армии.",
+    "Participating commanders": "Участвующие командиры",
     "Information categories": "Разделы справки",
     "Mine synthesis": "Синтез шахт",
     "Instant crystal synthesis": "Мгновенный синтез кристаллами",

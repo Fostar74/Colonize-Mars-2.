@@ -29,7 +29,8 @@ test("crystal synthesis, station reinforcement and Imperial Rally account for ea
     assert.equal(buildingMaxLevel(mine),40);
     assert.ok(buildingPrice(mine,30));
     assert.equal(buildingPrice(mine,31),null);
-    assert.equal(baseProductionPerHour(40),14400);
+    for(let level=1;level<=30;level++) assert.equal(baseProductionPerHour(level),level*360);
+    for(let level=31;level<=40;level++) assert.equal(baseProductionPerHour(level),10800+(level-30)*1080);
     assert.ok(game.upgradeBuilding(player,mine).error);
     assert.ok(game.synthesizeMine(player,mine,32).error);
     assert.equal(game.synthesizeMine(player,mine,31).structures[mine],31);
@@ -39,7 +40,11 @@ test("crystal synthesis, station reinforcement and Imperial Rally account for ea
     const balance = JSON.parse(sql.prepare("SELECT crystals FROM labyrinth_players WHERE user_id=?").pluck().get(player));
     assert.deepEqual(balance,{yellow:0,blue:0,orange:0,purple:0,green:7});
 
-    const alliance = Number(sql.prepare("INSERT INTO alliances(name,leader_id) VALUES ('Fixture',?)").run(player).lastInsertRowid);
+    const savedAt = sql.prepare("SELECT production_at FROM game_runtime WHERE user_id=?").pluck().get(player);
+    const gold = game.syncGame(player,savedAt).resources.Gold;
+    assert.equal(game.syncGame(player,savedAt+10000).resources.Gold-gold,60);
+
+    const alliance = Number(sql.prepare("INSERT INTO alliances(name,leader_id) VALUES ('NOVA LEGION',?)").run(player).lastInsertRowid);
     for (const id of [player,ally]) sql.prepare("INSERT INTO alliance_members(user_id,alliance_id,role) VALUES (?,?,?)").run(id,alliance,id===player?"Leader":"Member");
     sql.prepare("INSERT INTO alliance_space_stations(station_id,alliance_id,unlocked_at) VALUES (1,?,0)").run(alliance);
     const unit = "Explorer Trooper";
@@ -48,6 +53,13 @@ test("crystal synthesis, station reinforcement and Imperial Rally account for ea
     for (const id of [player,ally,outsider]) setArmy.run(JSON.stringify(troops(160000)),id);
     assert.ok(game.sendStationDefense(outsider,1,troops(1)).error);
     assert.ok(game.sendStationDefense(player,1,troops(50001)).error);
+    const insertIncoming = sql.prepare(`INSERT INTO alliance_station_defenders
+      (station_id,alliance_id,user_id,army,sent_at,arrives_at)
+      VALUES (1,?,?,?,0,?)`);
+    const incoming = [];
+    for(let i=0;i<20;i++) incoming.push(insertIncoming.run(alliance,ally,JSON.stringify(troops(50000)),Date.now()+3600000).lastInsertRowid);
+    assert.match(game.sendStationDefense(player,1,troops(1)).error,/insufficient space/);
+    for(const id of incoming) sql.prepare("DELETE FROM alliance_station_defenders WHERE id=?").run(id);
     const first = game.sendStationDefense(player,1,troops(50000),true);
     assert.ok(first.success);
     assert.ok(game.sendStationDefense(player,1,troops(1),true).error);
@@ -58,6 +70,11 @@ test("crystal synthesis, station reinforcement and Imperial Rally account for ea
     assert.ok(game.recallStationDefense(player,1,first.marchId).success);
     assert.ok(game.recallStationDefense(player,1,first.marchId).error);
     assert.equal(game.syncGame(player).army[unit],60000);
+
+    const veteran = sql.prepare("INSERT INTO alien_rewards(user_id,knight_level,prestige) VALUES (?,20,?) ON CONFLICT(user_id) DO UPDATE SET knight_level=20,prestige=excluded.prestige");
+    veteran.run(player,50);
+    veteran.run(ally,51);
+    assert.ok(game.sendStationDefense(player,1,troops(1),true).success);
 
     const now = Date.now();
     game.advanceOrangeEmpire(now);
@@ -90,11 +107,31 @@ test("crystal synthesis, station reinforcement and Imperial Rally account for ea
     game.advanceCampaignTimeline(launch+2000);
     const report = JSON.parse(sql.prepare("SELECT result FROM orange_empire_rallies WHERE id=?").pluck().get(rallyId));
     assert.equal(Object.keys(report.attackingSurvivors).length,9);
+    assert.equal(report.commander.userId,ally);
+    assert.equal(report.defendingArmies.filter(force=>force.knight).length,1);
+    assert.equal(sql.prepare("SELECT COUNT(*) FROM hospital_entries WHERE source='imperial-rally'").pluck().get(),0);
     const after = commanders();
     for(const state of after) assert.equal(state.army[unit],60+(state.id===10?report.survivors:report.attackingSurvivors[state.id])[unit]);
     game.advanceCampaignTimeline(launch+3000);
     assert.deepEqual(commanders(),after);
     assert.equal(rally.reserve(sql,{...plan,arrivesAt:launch+4000},launch+3000),null);
+
+    const slot = rally.firstFutureSlot(launch+3000);
+    assert.equal(rally.schedule(sql,slot,slot-1),null);
+    assert.equal(rally.schedule(sql,slot,slot+60000),null);
+    for(const {id,...state} of commanders()) {
+      state.army = troops(id===10 ? 10 : id===9 ? 0 : 60000);
+      sql.prepare("UPDATE orange_empire_commanders SET state=? WHERE id=?").run(JSON.stringify(state),id);
+    }
+    const dispatch = rally.schedule(sql,slot,slot+1000);
+    assert.ok(dispatch.rallyId);
+    const [latest]=rally.reports(sql,alliance);
+    assert.equal(latest.participants.length,9);
+    assert.equal(latest.participants.find(item=>item.id===10).population,10);
+    assert.equal(latest.participants.reduce((sum,item)=>sum+item.population,0),400010);
+    assert.equal(rally.schedule(sql,slot,slot+2000),null);
+    assert.equal(rally.schedule(sql,rally.firstFutureSlot(slot+3000),slot+3000),null);
+    assert.equal(sql.prepare("SELECT COUNT(*) FROM orange_empire_rally_slots").pluck().get(),1);
   } finally {
     sql.close();
     game.close();

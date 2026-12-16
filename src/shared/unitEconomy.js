@@ -172,7 +172,11 @@ function cargoDepotLimits(level){
   const valid=Math.max(0,Math.min(buildingMaxLevel("Cargo Depot"),Math.floor(Number(level)||0)));
   return {transaction:5000*valid,daily:10000*valid};
 }
-const baseProductionPerHour = level => (Number(level)||0)*360;
+function mineProductionPerTick(level) {
+  const current = Number(level) || 0;
+  return current <= 30 ? current : 30 + 3 * (current - 30);
+}
+const baseProductionPerHour = level => mineProductionPerTick(level)*360;
 const unitUpgradeLabReduction = level => Math.max(0,Math.min(30,Number(level)||0))*1.5;
 
-module.exports={baseProductionPerHour,unitUpgradeLabReduction,cargoDepotLimits,specialUnitCombatBonuses,allianceUpgradeDuration,categories,cargoCapacity,unitPrice,upgradePrice,upgradeDuration,unitRequirement,buildingNames,buildingMaxLevel,buildingRequirements,buildingDuration,buildingPrice,defenseGridLevels,unitTrainingDuration,unitUpgradeDetails,armySpeed,armyTravelDuration};
+module.exports={baseProductionPerHour,mineProductionPerTick,unitUpgradeLabReduction,cargoDepotLimits,specialUnitCombatBonuses,allianceUpgradeDuration,categories,cargoCapacity,unitPrice,upgradePrice,upgradeDuration,unitRequirement,buildingNames,buildingMaxLevel,buildingRequirements,buildingDuration,buildingPrice,defenseGridLevels,unitTrainingDuration,unitUpgradeDetails,armySpeed,armyTravelDuration};

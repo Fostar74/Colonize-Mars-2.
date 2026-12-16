@@ -29,11 +29,11 @@ function formation(game, ownerId, army, defaults=defaultFormation(true), home=tr
   }));
 }
 
-function humanDefense(game, ownerId, army, at, enemyGear={}, defaults, knightLevel, home=true) {
+function humanDefense(game, ownerId, army, at, enemyGear={}, defaults, knightLevel, home=true, sharedGear) {
   const level=knightLevel ?? (game.knightOnReinforcement?.(ownerId)?0:game.knightLevelForReport?.(ownerId)??1);
   const current=game.syncGame(ownerId,at);
   const equipped=level?game.getUserEquipment(ownerId)?.equippedItems||{}:{};
-  const gear=equipmentCombatBonuses(equipped);
+  const gear=sharedGear || equipmentCombatBonuses(equipped);
   const protocols=game.protocolCombatBonuses(ownerId,gear,enemyGear);
   const alliance=current?.allianceBonuses||{};
   return {ownerId,army,formation:formation(game,ownerId,army,defaults,home),equipped,gear,knight:level?{kind:"cyber",level,equipped}:false,bonuses:{
@@ -56,8 +56,8 @@ function stationed(db,game,recipient,at,enemyGear={},limit=maxSupport) {
     }));
 }
 
-function supportDefense(game,ownerId,army,at,enemyGear,snapshot,knightLevel) {
-  const force=humanDefense(game,ownerId,army,at,enemyGear,undefined,knightLevel===null?(game.knightLevelForReport?.(ownerId)??1):knightLevel,false);
+function supportDefense(game,ownerId,army,at,enemyGear,snapshot,knightLevel,sharedGear) {
+  const force=humanDefense(game,ownerId,army,at,enemyGear,undefined,knightLevel===null?(game.knightLevelForReport?.(ownerId)??1):knightLevel,false,sharedGear);
   if(snapshot)force.formation=formationWithArmy(JSON.parse(snapshot).groups,army)??force.formation;
   return force;
 }

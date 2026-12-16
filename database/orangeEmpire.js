@@ -5,7 +5,7 @@ const {playerLevelFromXp, maxPlayerLevel} = require("../src/shared/playerTargeti
 const {marchLimit} = require("../src/shared/formations");
 const {armyPopulation, profileFor, unitUpgradeMaxLevel} = require("../src/shared/unitProfiles");
 const {
-  categories, buildingNames, buildingMaxLevel, buildingPrice, buildingRequirements, buildingDuration, unitRequirement,
+  mineProductionPerTick, categories, buildingNames, buildingMaxLevel, buildingPrice, buildingRequirements, buildingDuration, unitRequirement,
   unitPrice, unitTrainingDuration, unitUpgradeDetails, upgradePrice, upgradeDuration
 } = require("../src/shared/unitEconomy");
 
@@ -204,18 +204,20 @@ function allocateProtocols(state) {
   }
 }
 
-function produce(state, ticks, catalog) {
+function produce(state, ticks, catalog, from, productionCutover) {
+  const oldTicks = Math.max(0,Math.min(ticks,Math.floor((productionCutover-from)/tickMs)));
   const bonus = catalog.find(item => item.name === "Resource Management");
   const percent = bonus.values[(state.protocols[bonus.name] || 0) - 1] || 0;
   for (const [resource, building] of Object.entries(resourcesByBuilding)) {
-    const hundredths = (state.structures[building] || 0) * ticks * (100 + percent)
+    const level = Number(state.structures[building]) || 0;
+    const hundredths = (level*oldTicks + mineProductionPerTick(level)*(ticks-oldTicks)) * (100 + percent)
       + (state.productionCarry[resource] || 0);
     state.resources[resource] += Math.floor(hundredths / 100);
     state.productionCarry[resource] = hundredths % 100;
   }
 }
 
-function settle(state, previous, now, catalog) {
+function settle(state, previous, now, catalog, productionCutover) {
   // Drop the oldest offline production. Complete already-paid jobs once, even
   // when their completion falls outside the retained production window.
   let cursor = Math.max(previous, now - catchUpMs);
@@ -223,7 +225,7 @@ function settle(state, previous, now, catalog) {
     .sort(([,a], [,b]) => a.endsAt - b.endsAt);
   for (const [key, job] of due) {
     const ticks = Math.max(0, Math.floor((job.endsAt - cursor) / tickMs));
-    produce(state, ticks, catalog);
+    produce(state, ticks, catalog, cursor, productionCutover);
     cursor += ticks * tickMs;
     if (key === "building") {
       // A paid job can finish after the one-time boost has raised its building.
@@ -240,7 +242,7 @@ function settle(state, previous, now, catalog) {
     delete state.jobs[key];
   }
   const ticks = Math.floor((now - cursor) / tickMs);
-  produce(state, ticks, catalog);
+  produce(state, ticks, catalog, cursor, productionCutover);
 }
 
 function startJobs(state, now, catalog, lessons = {}) {
@@ -310,7 +312,7 @@ function totalCost(cost) {
   return Object.values(cost).reduce((total, value) => total + value, 0);
 }
 
-function advance(db, {chooseSpawn, garrison, catalog}, now = Date.now()) {
+function advance(db, {chooseSpawn, garrison, catalog, productionCutover=0}, now = Date.now()) {
   if (!enabled()) return;
   db.transaction(() => {
     db.prepare("INSERT OR IGNORE INTO orange_empire_alliance(id,name) VALUES (?,?)")
@@ -346,7 +348,7 @@ function advance(db, {chooseSpawn, garrison, catalog}, now = Date.now()) {
       const knightChanged=advanceKnight(state,row.id,now);
       if (ticks < 1 && row.bootstrapped && !knightChanged) continue;
       const through = row.last_processed_at + Math.max(0,ticks) * tickMs;
-      if (ticks > 0) settle(state, row.last_processed_at, through, catalog);
+      if (ticks > 0) settle(state, row.last_processed_at, through, catalog, productionCutover);
       if (!row.bootstrapped) {
         bootstrap(state, row.id, garrison(row.id));
         markBootstrap.run(row.id, now);

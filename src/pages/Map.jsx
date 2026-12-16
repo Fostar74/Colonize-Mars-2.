@@ -1454,6 +1454,20 @@ function Map() {
                   {status.earthWinner && <p>{(status.earthWinner.humanityDefeated?t("Humanity lost the Earth chapter","Човечеството загуби глава „Земя“"):t("Earth chapter winner","Победител в глава Земя"))} · {status.earthWinner.allianceName}</p>}
                   {station?.spaceportStatus==="building"&&<><p>{t("Space Base construction","Строеж на Космическата база")} · {t("Time remaining","Оставащо време")}: {formatDuration(spaceportRemaining)}</p><p style={{color:"#ffcf72"}}>{t("The station is exposed during construction. Keep alliance defenders stationed here against alien attacks and rival alliances.","По време на строежа станцията е уязвима. Дръжте гарнизон за защита от извънземни атаки и съперничещи алианси.")}</p></>}
                   {station?.spaceportUnlocked&&station?.spaceportStatus==="not_started"&&status.allianceRole==="Leader"&&<button type="button" disabled={stationBusy} onClick={()=>stationRequest("/alien-stations/build",{kind:"spaceport"},t("Space Base construction started. It costs 3,000 green and 100 red crystals and will take seven days.","Строежът на Космическата база започна. Струва 3 000 зелени и 100 червени кристала и ще отнеме седем дни."))}>{t("Start Space Base construction","Започни строежа на Космическата база")}</button>}
+                  {isOwner&&status.imperialRallies?.length>0&&<details>
+                    <summary>Imperial Rally</summary>
+                    {status.imperialRallies.map(rally=><article key={rally.id}>
+                      <p>{new Date(rally.arrives_at).toLocaleString(locale,{timeZone:"UTC"})} UTC · {rally.cancelled
+                        ?t("Cancelled","Отменен"):rally.resolved
+                        ?(rally.victory?t("Attacker victory","Победа за нападателите"):t("Defense held","Защитата удържа"))
+                        :t("Marching","Походът пътува")}</p>
+                      {rally.commander&&<p>Cyber Knight · {rally.commander}</p>}
+                      <p>{t("Participating commanders","Участващи командири")} · {rally.participants.length}</p>
+                      <ul>{rally.participants.map(force=><li key={force.id}>
+                        {force.id===10?t("Emperor","Император"):t("Commander","Командир")+" "+force.id} · {force.population.toLocaleString(locale)}
+                      </li>)}</ul>
+                    </article>)}
+                  </details>}
                   <h4>{t("Station defenders","Защитници на станцията")}</h4>
                   {(station?.defenders||[]).length===0?<p>{t("No armies assigned yet.","Все още няма изпратени армии.")}</p>:(station.defenders||[]).map(item=><p key={item.id}>{item.username} · {item.status==="travelling"?t("Marching","Походът пътува"):t("Garrison","Гарнизон")} · {Object.entries(item.army||{}).map(([unit,count])=>localLabel(unit)+": "+count).join(", ")}</p>)}
                   {isOwner&&defenses.length<(status.maxStationReinforcements||3)&&<button type="button" disabled={marchLoading} onClick={()=>{const home=castles.find(c=>c.username===ownUsername);if(home)openMarch("Defend",selectedTarget,home);else setStationNotice(t("Your base could not be found.","Базата ти не е намерена."));}}>{t("Send army to defend","Изпрати армия за защита")}</button>}

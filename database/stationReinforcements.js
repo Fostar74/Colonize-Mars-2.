@@ -1,4 +1,6 @@
+const {armyPopulation} = require("../src/shared/unitProfiles");
 const maxStationReinforcements = 3;
+const stationPopulationCap = 1000000;
 
 function migrate(db) {
   db.transaction(() => {
@@ -25,4 +27,9 @@ function migrate(db) {
   }).immediate();
 }
 
-module.exports = {migrate,maxStationReinforcements};
+function reservedPopulation(db, stationId) {
+  return db.prepare("SELECT army FROM alliance_station_defenders WHERE station_id=?").all(stationId)
+    .reduce((sum,row)=>sum+armyPopulation(JSON.parse(row.army)),0);
+}
+
+module.exports = {migrate,maxStationReinforcements,stationPopulationCap,reservedPopulation};

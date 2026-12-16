@@ -42,7 +42,7 @@ const alienBaseCombat = require("./alienBaseCombat");
 const {rarityByStars,rarityBonusPercent,rarityUnlockLevel,rollEquipmentBonuses,normalizeEquipmentItem,equipmentCombatBonuses,forgeSlotPercent} = require("../src/shared/cyberKnightEquipment");
 const spaceStations = require("../src/shared/spaceStations");
 const {units: formationUnits, marchLimit, defaultFormation, normalizeFormation, customFormationSlots, attackFormationSlots, attackFormationTypes, builtInAttackNames} = require("../src/shared/formations");
-const {cargoDepotLimits,baseProductionPerHour,unitUpgradeLabReduction,specialUnitCombatBonuses,unitPrice,upgradePrice,unitRequirement,buildingMaxLevel,buildingRequirements,buildingDuration,buildingPrice,unitTrainingDuration,unitUpgradeDetails,armyTravelDuration} = require("../src/shared/unitEconomy");
+const {cargoDepotLimits,baseProductionPerHour,mineProductionPerTick,unitUpgradeLabReduction,specialUnitCombatBonuses,unitPrice,upgradePrice,unitRequirement,buildingMaxLevel,buildingRequirements,buildingDuration,buildingPrice,unitTrainingDuration,unitUpgradeDetails,armyTravelDuration} = require("../src/shared/unitEconomy");
 const tutorialMissions = require("../shared/tutorialMissions");
 const Database = require("better-sqlite3");
 const path = require("path");
@@ -597,6 +597,7 @@ class DatabaseManager {
   constructor() {
     initializeDatabase();
     this.initializeQueries();
+    this.mineProductionCutover = require("./mineSynthesis").productionCutover(db);
     migrateSideQuests(db);
     orangeEmpire.migrate(db);
     imperialRally.migrate(db);
@@ -950,15 +951,17 @@ class DatabaseManager {
       const productionCarry = JSON.parse(state.production_carry || "{}");
       const productionMultiplier = (1 + economyBonus) * (1 + allianceBonuses.growth / 100);
       const productionEnd = state.production_at + elapsedTicks * 10000;
-      const boostedTicks = elapsedTicks ? boostedDuration(state.production_at,productionEnd,
-        this.marketBoostWindows(userId,"production",state.production_at,productionEnd))/10000 : 0;
+      const productionWindows = elapsedTicks ? this.marketBoostWindows(userId,"production",state.production_at,productionEnd) : [];
+      const boostedTicks = elapsedTicks ? boostedDuration(state.production_at,productionEnd,productionWindows)/10000 : 0;
+      const oldTicks = Math.max(0,Math.min(elapsedTicks,Math.floor((this.mineProductionCutover-state.production_at)/10000)));
+      const oldBoostedTicks = oldTicks ? boostedDuration(state.production_at,state.production_at+oldTicks*10000,productionWindows)/10000 : 0;
       const rates = { Gold: "Gold Synthesizer", Iron: "Iron Driller", Water: "Water Extractor", Solar: "Solar Array" };
       for (const [resource, name] of Object.entries(rates)) {
         const level = Number(structures[name] || 0);
         if (level > 0 && elapsedTicks > 0) {
           // Preserve sub-unit production between 10-second ticks; otherwise frequent polling
           // silently discards most of the Resource Management protocol bonus.
-          const produced = level * boostedTicks * productionMultiplier + (Number(productionCarry[resource]) || 0);
+          const produced = (level * oldBoostedTicks + mineProductionPerTick(level) * (boostedTicks-oldBoostedTicks)) * productionMultiplier + (Number(productionCarry[resource]) || 0);
           const whole = Math.floor(produced + 1e-9);
           productionCarry[resource] = Math.max(0, Math.round((produced - whole) * 1000000) / 1000000);
           resources[resource] = (Number(resources[resource]) || 0) + whole;
@@ -1053,7 +1056,7 @@ class DatabaseManager {
         allianceBonuses,
         labyrinthCrystals: this.getPersonalLabyrinthCrystals(userId),
         productionPerHour: Object.fromEntries(Object.entries(rates).map(([key, name]) => [key, baseProductionPerHour(structures[name]) * productionMultiplier])),
-        productionRates: Object.fromEntries(Object.entries(rates).map(([key,name]) => [key, Math.round(Number(structures[name] || 0) * productionMultiplier * 10) / 100])),
+        productionRates: Object.fromEntries(Object.entries(rates).map(([key,name]) => [key, Math.round(mineProductionPerTick(structures[name]) * productionMultiplier * 10) / 100])),
         serverTime: now
       };
     })();
@@ -4124,6 +4127,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
       canDonate:!!member,canDefend:!!member&&!!ownStation,
       eligibleAlliances:eligible.map(({id,name,points,memberCount,rank})=>({id,name,points:Number(points||0),memberCount:Number(memberCount||0),rank})),
       myDefense:myDefenses[0]||null,myDefenses,maxStationReinforcements:stationReinforcements.maxStationReinforcements,
+      stationPopulationCap:stationReinforcements.stationPopulationCap,
+      imperialRallies:ownStation?imperialRally.reports(db,ownStation.alliance_id):[],
       stations:spaceStations.map(station=>{
         const owner=ownerByStation[station.id];
         return {...station,locked:!owner,allianceId:owner?.alliance_id||null,allianceName:owner?.alliance_name||null,
@@ -4223,7 +4228,12 @@ Rewards are distributed per participating player, not once per alliance. / На�
         if(!Object.hasOwn(playerTypes,unit)||!Number.isSafeInteger(count)||count<0||count>Number(current.army[unit]||0))return {error:"Invalid troop selection."};
         if(count){selected[unit]=count;total+=count;}
       }
-      if(!total||armyPopulation(selected)>marchLimit)return {error:"Choose available troops within the march population limit."};
+      const population = armyPopulation(selected);
+      if (!total || population > marchLimit) return {error:"Choose available troops within the march population limit."};
+      const reserved = stationReinforcements.reservedPopulation(db,stationId);
+      if (reserved + population > stationReinforcements.stationPopulationCap) {
+        return {error:"The alliance station has insufficient space for this army."};
+      }
       if(includeCyberKnight&&this.knightMissionBusy(userId))return {error:"Cyber Knight is already on a mission."};
       for(const [unit,count] of Object.entries(selected))current.army[unit]-=count;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
@@ -5188,6 +5198,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     orangeEmpire.advance(db, {
       chooseSpawn: objects => this.chooseSpawn(objects),
       catalog: this.talentCatalog(),
+      productionCutover: this.mineProductionCutover,
       garrison: id => {
         const existing = this.getLegacyAlienArmy(id + 10);
         return {
@@ -5201,6 +5212,12 @@ Rewards are distributed per participating player, not once per alliance. / На�
         };
       }
     }, now);
+  }
+
+  imperialRallyTarget() { return imperialRally.targetStation(db); }
+
+  scheduleImperialRally(firstSlot,now=Date.now()) {
+    return imperialRally.schedule(db,firstSlot,now);
   }
 
   advanceOrangeEmpireRace(now=Date.now()) { orangeRace.tick(db,now); }
