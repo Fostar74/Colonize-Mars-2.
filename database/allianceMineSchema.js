@@ -1,5 +1,6 @@
 function migrateAllianceMines(db) {
-  db.transaction(() => {
+  return db.transaction(() => {
+    const replacedSingleMineIndex = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='alliance_mines_active_alliance'").get();
     db.exec(`
       CREATE TABLE IF NOT EXISTS alliance_mines (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -11,7 +12,8 @@ function migrateAllianceMines(db) {
         work INTEGER NOT NULL DEFAULT 0,
         amount INTEGER NOT NULL DEFAULT 1000000
       );
-      CREATE UNIQUE INDEX IF NOT EXISTS alliance_mines_active_alliance
+      DROP INDEX IF EXISTS alliance_mines_active_alliance;
+      CREATE INDEX IF NOT EXISTS alliance_mines_open_alliance
         ON alliance_mines(alliance_id) WHERE status <> 'closed' AND alliance_id IS NOT NULL;
       CREATE UNIQUE INDEX IF NOT EXISTS alliance_mines_active_tile
         ON alliance_mines(x,y) WHERE status <> 'closed' AND alliance_id IS NOT NULL;
@@ -64,6 +66,7 @@ function migrateAllianceMines(db) {
     if (!db.prepare("PRAGMA table_info(resource_gathering_reports)").all().some(column => column.name === "source")) {
       db.exec("ALTER TABLE resource_gathering_reports ADD COLUMN source TEXT NOT NULL DEFAULT 'resource'");
     }
+    return replacedSingleMineIndex;
   }).immediate();
 }
 

@@ -174,6 +174,9 @@ function Map() {
   const allianceMarch=allianceMine?.march;
   const selectedAllianceMine=selectedTarget?.type==="allianceMine"
     ? allianceMines.find(mine=>mine.id===selectedTarget.id) : null;
+  const ownAllianceMines=allianceMine?.mines||[];
+  const selectedOwnMine=ownAllianceMines.find(mine=>mine.id===selectedAllianceMine?.id);
+  const selectedMineMarch=allianceMarch?.mineId===selectedOwnMine?.id?allianceMarch:null;
   const hasRoutes=!!allianceMarch || (campaign.scoutMissions||[]).some(m=>!m.returned_at) || (campaign.missions||[]).some(m=>m.target&&!m.returned_at) || (campaign.playerMissions||[]).some(m=>!m.returned_at) || !!campaign.supportRoutes?.length || myGatheringMines.length>0 || mapMines.some(m=>m.claimed_by&&m.arrives_at>Date.now());
   useEffect(()=>{
     if(!marchHistoryOpen&&!hasRoutes)return;
@@ -757,8 +760,8 @@ function Map() {
     setSelectedTarget(target);
     void openMarch("Support",target,ownBase);
   },[reinforcementShortcut,ownBase,castles,openMarch]);
-  const openOwnAllianceMine=()=>{
-    const mine=allianceMines.find(tile=>tile.ally && tile.id===allianceMine?.active?.id);
+  const openOwnAllianceMine=mineId=>{
+    const mine=allianceMines.find(tile=>tile.ally && tile.id===mineId);
     if(!mine)return;
     const target={type:"allianceMine",...mine};
     centerMapOn(mine.x,mine.y);
@@ -793,7 +796,7 @@ function Map() {
     try {
       const data=await allianceMineAction(action,action==="place"
         ? {x:target.x,y:target.y,resource:mineResource} : {mineId:target.mineId||target.id});
-      if(action==="place")setSelectedTarget({type:"allianceMine",...data.allianceMines.find(mine=>mine.id===data.allianceMine.active.id)});
+      if(action==="place")setSelectedTarget({type:"allianceMine",...data.allianceMines.find(mine=>mine.id===data.mineId)});
       setAllianceMineNotice(action==="place"
         ? t("Mine site placed. Send troops to construct it.","Теренът е запазен. Изпрати войски за строеж.")
         : t("Your army returned to base.","Армията ти се върна в базата."));
@@ -1404,12 +1407,11 @@ function Map() {
                 <option value="solar">{t("Solar","Слънчева енергия")}</option>
               </select>
             </label>{" "}
-            {allianceMine?.isMember&&<button type="button" disabled={!allianceMine.active||marchLoading} onClick={openOwnAllianceMine}>
-              {allianceMine.active?.status==="construction"
-                ? t("Help build","Помогни за изграждането")
-                : t("Gather from alliance mine","Събирай от алиансна мина")}
-            </button>}
-            {allianceMine?.isMember&&!allianceMine.active&&<p>{t("Your alliance has no active mine.","Алиансът ти няма активна мина.")}</p>}
+            {ownAllianceMines.map(mine=><button type="button" key={mine.id} disabled={marchLoading} onClick={()=>openOwnAllianceMine(mine.id)}>
+              {mine.status==="construction" ? t("Help build","Помогни за изграждането") : t("Gather from alliance mine","Събирай от алиансна мина")}
+              {" · "}{localLabel(mine.resource)} · {mine.x}:{mine.y}
+            </button>)}
+            {allianceMine?.isMember&&ownAllianceMines.length===0&&<p>{t("Your alliance has no active mine.","Алиансът ти няма активна мина.")}</p>}
             {mineSearchResource&&<div style={{display:"flex",gap:5,flexWrap:"wrap",maxHeight:140,overflowY:"auto",marginTop:6}}>
               {mineData.filter(m=>String(m.resource).toLowerCase()===mineSearchResource).map(m=><button type="button" key={m.id||m.x+":"+m.y} onClick={()=>{centerMapOn(Number(m.x),Number(m.y));setSelectedTarget({type:"mine",...m});setMarchDraft(null);}}>{m.x}:{m.y}</button>)}
               {!mineData.some(m=>String(m.resource).toLowerCase()===mineSearchResource)&&<p>{t("No mines found","Няма намерени мини")}</p>}
@@ -1510,16 +1512,18 @@ function Map() {
             {!selectedAllianceMine ? <p>{t("This mine is depleted.","Мината е изчерпана.")}</p>
               : !selectedAllianceMine.ally ? <p>{selectedAllianceMine.npc ? t("The Orange Empire alliance mine","Алиансна мина на Orange Empire") : t("This mine belongs to another alliance.","Мината принадлежи на друг алианс.")}</p>
               : <>
-                <p>{localLabel(allianceMine?.active?.resource||"")}</p>
+                <p>{localLabel(selectedOwnMine?.resource||"")}</p>
                 {selectedAllianceMine.status==="construction"
-                  ? allianceMine?.active&&<AllianceMineProgress mine={allianceMine.active} goal={allianceMine.constructionGoal} march={allianceMarch}/>
-                  : <p>{t("Shared resources remaining","Оставащи общи ресурси")} {allianceMine?.active?.amount?.toLocaleString()} · {t("2,000 per hour per player","2 000 на час за играч")}</p>}
-                {allianceMarch?.mode==="gathering"&&clock>=allianceMarch.arrives_at&&Number(allianceMarch.gatheringFinishesAt)>0&&
-                  <p>⛏ {t("Gathering time remaining","Оставащо време за добив")}: <strong>{formatDuration(Math.max(0,allianceMarch.gatheringFinishesAt-clock))}</strong></p>}
+                  ? selectedOwnMine&&<AllianceMineProgress mine={selectedOwnMine} goal={allianceMine.constructionGoal} march={selectedMineMarch}/>
+                  : <p>{t("Shared resources remaining","Оставащи общи ресурси")} {selectedOwnMine?.amount?.toLocaleString()} · {t("2,000 per hour per player","2 000 на час за играч")}</p>}
+                {selectedMineMarch?.mode==="gathering"&&clock>=selectedMineMarch.arrives_at&&Number(selectedMineMarch.gatheringFinishesAt)>0&&
+                  <p>⛏ {t("Gathering time remaining","Оставащо време за добив")}: <strong>{formatDuration(Math.max(0,selectedMineMarch.gatheringFinishesAt-clock))}</strong></p>}
                 <p>{t("Armies at the mine are protected from attacks.","Армиите в мината са защитени от атаки.")}</p>
                 {!marchDraft&&(!allianceMarch
                   ? <button type="button" disabled={marchLoading} onClick={()=>chooseAction(selectedAllianceMine.status==="construction"?"Construct":"Gather")}>{selectedAllianceMine.status==="construction"?t("Send construction army","Изпрати строителна армия"):t("Send gathering army","Изпрати армия за добив")}</button>
-                  : <button type="button" disabled={allianceMineBusy} onClick={()=>changeAllianceMine("withdraw",allianceMarch)}>{t("Withdraw army","Изтегли армията")}</button>)}
+                  : selectedMineMarch
+                    ? <button type="button" disabled={allianceMineBusy} onClick={()=>changeAllianceMine("withdraw",selectedMineMarch)}>{t("Withdraw army","Изтегли армията")}</button>
+                    : <p>{localLabel("You already have an active alliance mine march.")}</p>)}
               </>}
           </section>}
           {allianceMineNotice&&<p role="status">{localLabel(allianceMineNotice)}</p>}

@@ -13,6 +13,7 @@ const playerBattleSupport = require("./playerBattleSupport");
 const {neuralCommandTiers} = require("../shared/neuralCommand");
 const {recoveryEnabled, initializeRecovery, reserveEmailReset, redeemRecoveryToken} = require("./passwordRecovery");
 const migrateAllianceMines = require("./allianceMineSchema");
+const allianceMineLimit = 2;
 const {hour, constructionTarget, constructionApUnit, firstTime, gatheringStart, cargoFullAt, settleWork} = require("./allianceMineWork");
 const marketProducts = require("../src/shared/allianceMarket");
 const {extendedLoginReward} = require("../src/shared/extendedLoginRewards");
@@ -557,7 +558,7 @@ function initializeDatabase() {
     ); CREATE INDEX IF NOT EXISTS market_boost_period ON market_boost_windows(user_id,effect,expires_at);`);
     if (!labyrinthColumns.includes("bonus_battles")) db.exec("ALTER TABLE labyrinth_players ADD COLUMN bonus_battles INTEGER NOT NULL DEFAULT 0");
     db.exec("CREATE TABLE IF NOT EXISTS alliance_help_history (id INTEGER PRIMARY KEY AUTOINCREMENT, alliance_id INTEGER NOT NULL REFERENCES alliances(id), requester_id INTEGER NOT NULL REFERENCES users(id), helper_id INTEGER NOT NULL REFERENCES users(id), building_name TEXT NOT NULL, building_level INTEGER NOT NULL, reduction_ms INTEGER NOT NULL, helped_at INTEGER NOT NULL)");
-    migrateAllianceMines(db);
+    const replacedSingleMineIndex = migrateAllianceMines(db);
     initializeReportReads(db);
     db.exec(`
       CREATE INDEX IF NOT EXISTS player_missions_due ON player_missions(arrives_at) WHERE resolved_at IS NULL;
@@ -573,6 +574,7 @@ function initializeDatabase() {
 
     db.transaction(()=>db.prepare("SELECT id FROM alliances WHERE NOT EXISTS (SELECT 1 FROM alliance_members WHERE alliance_id=alliances.id)").all().forEach(row=>disbandEmptyAlliance(row.id)))();
     console.log("Database initialized successfully");
+    return replacedSingleMineIndex;
   } catch (error) {
     console.error("Error initializing database:", error);
     throw error;
@@ -595,7 +597,19 @@ function novaInvasionTestState(alliance,now) {
 
 class DatabaseManager {
   constructor() {
-    initializeDatabase();
+    const replacedSingleMineIndex = initializeDatabase();
+    if (replacedSingleMineIndex && process.env.RENDER==="true") {
+      try {
+        const audit = new Database(dbPath,{readonly:true,fileMustExist:true});
+        try {
+          console.info("Orange Empire personal mine audit #348",JSON.stringify(orangeEmpire.personalMineAudit(audit,this.talentCatalog())));
+        } finally {
+          audit.close();
+        }
+      } catch (error) {
+        console.error("Orange Empire personal mine audit #348 failed:",error.code || error.name);
+      }
+    }
     this.initializeQueries();
     this.mineProductionCutover = require("./mineSynthesis").productionCutover(db);
     migrateSideQuests(db);
@@ -4835,32 +4849,40 @@ Rewards are distributed per participating player, not once per alliance. / На�
     this.settleAllianceMines();
     const member = db.prepare(`SELECT a.id,a.leader_id,m.role FROM alliance_members m
       JOIN alliances a ON a.id=m.alliance_id WHERE m.user_id=?`).get(userId);
-    const mine = member && db.prepare("SELECT * FROM alliance_mines WHERE alliance_id=? AND status<>'closed'").get(member.id);
+    const mines = member ? db.prepare("SELECT * FROM alliance_mines WHERE alliance_id=? AND status<>'closed' ORDER BY id").all(member.id) : [];
     const contributions = member ? db.prepare(`SELECT u.id,u.username,SUM(m.work)/${hour}.0 AS points
       FROM alliance_mine_marches m JOIN alliance_mines a ON a.id=m.mine_id
       JOIN users u ON u.id=m.user_id WHERE a.alliance_id=? AND m.work>0
       GROUP BY u.id ORDER BY points DESC,u.id`).all(member.id) : [];
     const now = Date.now();
     const march = this.getAllianceMineMarch(userId);
-    if (march?.mode==="gathering" && mine?.status==="gathering") {
+    const gatheringMine = mines.find(mine=>mine.id===march?.mineId && mine.status==="gathering");
+    if (march?.mode==="gathering" && gatheringMine) {
       const activeGatherers=db.prepare(`SELECT COUNT(*) AS count FROM alliance_mine_marches
-        WHERE mine_id=? AND mode='gathering' AND returned_at IS NULL AND arrives_at<=?`).get(mine.id,now).count;
+        WHERE mine_id=? AND mode='gathering' AND returned_at IS NULL AND arrives_at<=?`).get(gatheringMine.id,now).count;
       const mineFinishesAt=activeGatherers>0
-        ? now+Math.ceil(Math.max(0,Number(mine.amount))*hour/(2000*activeGatherers)) : Infinity;
+        ? now+Math.ceil(Math.max(0,Number(gatheringMine.amount))*hour/(2000*activeGatherers)) : Infinity;
       march.gatheringFinishesAt=Math.min(cargoFullAt(march),mineFinishesAt);
     }
-    const arrivedPopulation = mine?.status === "construction" ? db.prepare(
-      "SELECT COALESCE(SUM(population),0) AS total FROM alliance_mine_marches WHERE mine_id=? AND returned_at IS NULL AND arrives_at<=?"
-    ).get(mine.id,now).total : 0;
-    const incomingBuilders = mine?.status === "construction" ? db.prepare(
-      `SELECT arrives_at AS arrivesAt,SUM(population) AS population FROM alliance_mine_marches
-       WHERE mine_id=? AND returned_at IS NULL AND arrives_at>? GROUP BY arrives_at ORDER BY arrives_at`
-    ).all(mine.id,now) : [];
+    const canRecall = ["Leader","Co-Leader"].includes(member?.role);
+    const activeMines = mines.map(mine => {
+      const arrivedPopulation = mine.status==="construction" ? db.prepare(
+        "SELECT COALESCE(SUM(population),0) AS total FROM alliance_mine_marches WHERE mine_id=? AND returned_at IS NULL AND arrives_at<=?"
+      ).get(mine.id,now).total : 0;
+      const incomingBuilders = mine.status==="construction" ? db.prepare(
+        `SELECT arrives_at AS arrivesAt,SUM(population) AS population FROM alliance_mine_marches
+         WHERE mine_id=? AND returned_at IS NULL AND arrives_at>? GROUP BY arrives_at ORDER BY arrives_at`
+      ).all(mine.id,now) : [];
+      return {...mine,constructionPoints:mine.work/hour,arrivedPopulation,incomingBuilders,measuredAt:now,
+        canRecallAll:mine.status==="gathering" && canRecall};
+    });
     const state = {
-      active: mine ? {...mine, constructionPoints:mine.work/hour, arrivedPopulation,incomingBuilders,measuredAt:now} : null,
+      mines: activeMines,
+      active: activeMines[0] || null,
+      limit: allianceMineLimit,
       isMember: Boolean(member),
-      canPlace: !!member && member.leader_id===userId && !mine,
-      canRecallAll: mine?.status==="gathering" && ["Leader","Co-Leader"].includes(member?.role),
+      canPlace: !!member && member.leader_id===userId && mines.length<allianceMineLimit,
+      canRecallAll: activeMines[0]?.canRecallAll || false,
       march,
       contributions,
       constructionGoal: constructionTarget/hour,
@@ -4886,9 +4908,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
       this.settleAllianceMines();
       const alliance = db.prepare("SELECT id FROM alliances WHERE leader_id=?").get(userId);
       if (!alliance) return {error:"Only the alliance leader can place a mine."};
-      if (db.prepare("SELECT 1 FROM alliance_mines WHERE alliance_id=? AND status<>'closed'").get(alliance.id)) {
-        return {error:"Your alliance already has an active mine."};
-      }
+      const activeCount = db.prepare("SELECT COUNT(*) FROM alliance_mines WHERE alliance_id=? AND status<>'closed'").pluck().get(alliance.id);
+      if (activeCount >= allianceMineLimit) return {error:"Your alliance already has two active mines."};
       const objects=placedMapObjects(db);
       if (objects.some(tile=>tile.x===x&&tile.y===y) ||
           [...alienBases,...spaceStations].some(tile => tile.x===x&&tile.y===y)) {
@@ -4897,9 +4918,9 @@ Rewards are distributed per participating player, not once per alliance. / На�
       if(objects.some(tile=>touchesTile(tile,x,y))){
         return {error:"Leave at least one empty tile between bases and mines."};
       }
-      db.prepare("INSERT INTO alliance_mines(alliance_id,resource,x,y,status) VALUES(?,?,?,?,'construction')").run(alliance.id,resource,x,y);
+      const site = db.prepare("INSERT INTO alliance_mines(alliance_id,resource,x,y,status) VALUES(?,?,?,?,'construction')").run(alliance.id,resource,x,y);
       this.notifyAllianceMine(alliance.id,"alliance_mine_started",Date.now());
-      return {success:true,...this.getMapResources(userId)};
+      return {success:true,mineId:Number(site.lastInsertRowid),...this.getMapResources(userId)};
     }).immediate();
   }
 

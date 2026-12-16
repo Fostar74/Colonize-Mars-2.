@@ -5,7 +5,7 @@ const {playerLevelFromXp, maxPlayerLevel} = require("../src/shared/playerTargeti
 const {marchLimit} = require("../src/shared/formations");
 const {armyPopulation, profileFor, unitUpgradeMaxLevel} = require("../src/shared/unitProfiles");
 const {
-  mineProductionPerTick, categories, buildingNames, buildingMaxLevel, buildingPrice, buildingRequirements, buildingDuration, unitRequirement,
+  mineProductionPerTick, baseProductionPerHour, categories, buildingNames, buildingMaxLevel, buildingPrice, buildingRequirements, buildingDuration, unitRequirement,
   unitPrice, unitTrainingDuration, unitUpgradeDetails, upgradePrice, upgradeDuration
 } = require("../src/shared/unitEconomy");
 
@@ -204,10 +204,27 @@ function allocateProtocols(state) {
   }
 }
 
+function resourceManagementPercent(state,catalog) {
+  const bonus = catalog.find(item => item.name === "Resource Management");
+  return bonus.values[(state.protocols[bonus.name] || 0) - 1] || 0;
+}
+
+function personalMineAudit(db,catalog) {
+  return db.prepare("SELECT id,state FROM orange_empire_commanders ORDER BY id").all().map(({id,state:raw})=>{
+    const state = JSON.parse(raw);
+    const bonusPercent = resourceManagementPercent(state,catalog);
+    const hourlyAt = level => baseProductionPerHour(level) * (100+bonusPercent)/100;
+    const mines = Object.fromEntries(Object.entries(resourcesByBuilding).map(([resource,name])=>{
+      const level = Number(state.structures[name]) || 0;
+      return [resource,{level,perHour:hourlyAt(level)}];
+    }));
+    return {id,bonusPercent,mines,level30PerHour:hourlyAt(30),level40PerHour:hourlyAt(40)};
+  });
+}
+
 function produce(state, ticks, catalog, from, productionCutover) {
   const oldTicks = Math.max(0,Math.min(ticks,Math.floor((productionCutover-from)/tickMs)));
-  const bonus = catalog.find(item => item.name === "Resource Management");
-  const percent = bonus.values[(state.protocols[bonus.name] || 0) - 1] || 0;
+  const percent = resourceManagementPercent(state,catalog);
   for (const [resource, building] of Object.entries(resourcesByBuilding)) {
     const level = Number(state.structures[building]) || 0;
     const hundredths = (level*oldTicks + mineProductionPerTick(level)*(ticks-oldTicks)) * (100 + percent)
@@ -391,4 +408,4 @@ function validAttackArmy(army) {
   return population > 0 && population <= marchLimit;
 }
 
-module.exports = {advance, combatEnabled, eligibleHumanTarget, mapBases, maxCommanderLevel, migrate, validAttackArmy};
+module.exports = {personalMineAudit,advance, combatEnabled, eligibleHumanTarget, mapBases, maxCommanderLevel, migrate, validAttackArmy};
