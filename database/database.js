@@ -2325,7 +2325,7 @@ class DatabaseManager {
         }
       }
       if(target.role==="Co-Leader"&&actor.role!=="Leader"&&userId!==targetId)return {error:"Only leader can remove co-leader."};
-      if(this.getAllianceMineMarch(targetId))this.withdrawAllianceMine(targetId);
+      for (const march of this.getAllianceMineMarches(targetId)) this.withdrawAllianceMine(targetId,march.mineId);
       this.syncGame(targetId);
       const leavingAt=Date.now();
       const recalls=db.prepare(`SELECT id,sender_id,units FROM alliance_reinforcements
@@ -4844,12 +4844,14 @@ Rewards are distributed per participating player, not once per alliance. / На�
   }
 
 
-  getAllianceMineMarch(userId) {
+  getAllianceMineMarches(userId) {
     return db.prepare(`SELECT m.id,m.mode,m.origin_x,m.origin_y,m.launched_at,m.arrives_at,
       m.work,m.gathered,m.capacity,m.population,m.units,m.gathering_started_at,a.id AS mineId,a.x,a.y,a.resource
       FROM alliance_mine_marches m JOIN alliance_mines a ON a.id=m.mine_id
-      WHERE m.user_id=? AND m.returned_at IS NULL`).get(userId) || null;
+      WHERE m.user_id=? AND m.returned_at IS NULL ORDER BY m.id`).all(userId);
   }
+
+  getAllianceMineMarch(userId) { return this.getAllianceMineMarches(userId)[0] || null; }
 
   getAllianceMine(userId, includeMap=false) {
     this.settleAllianceMines();
@@ -4861,9 +4863,10 @@ Rewards are distributed per participating player, not once per alliance. / На�
       JOIN users u ON u.id=m.user_id WHERE a.alliance_id=? AND m.work>0
       GROUP BY u.id ORDER BY points DESC,u.id`).all(member.id) : [];
     const now = Date.now();
-    const march = this.getAllianceMineMarch(userId);
-    const gatheringMine = mines.find(mine=>mine.id===march?.mineId && mine.status==="gathering");
-    if (march?.mode==="gathering" && gatheringMine) {
+    const marches = this.getAllianceMineMarches(userId);
+    for (const march of marches) {
+      const gatheringMine = mines.find(mine=>mine.id===march.mineId && mine.status==="gathering");
+      if (march.mode!=="gathering" || !gatheringMine) continue;
       const activeGatherers=db.prepare(`SELECT COUNT(*) AS count FROM alliance_mine_marches
         WHERE mine_id=? AND mode='gathering' AND returned_at IS NULL AND arrives_at<=?`).get(gatheringMine.id,now).count;
       const mineFinishesAt=activeGatherers>0
@@ -4889,7 +4892,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
       isMember: Boolean(member),
       canPlace: canManageAlliance(member?.role) && mines.length<allianceMineLimit,
       canRecallAll: activeMines[0]?.canRecallAll || false,
-      march,
+      march: marches[0] || null,
+      marches,
       contributions,
       constructionGoal: constructionTarget/hour,
     };
@@ -4936,7 +4940,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const mine = db.prepare(`SELECT a.* FROM alliance_mines a JOIN alliance_members m ON m.alliance_id=a.alliance_id
         WHERE a.id=? AND m.user_id=? AND a.status<>'closed'`).get(mineId,userId);
       if (!mine || mine.status!==mode) return {error:"This alliance mine is unavailable for that mission."};
-      if (this.getAllianceMineMarch(userId)) return {error:"You already have an active alliance mine march."};
+      const active = db.prepare("SELECT 1 FROM alliance_mine_marches WHERE user_id=? AND mine_id=? AND returned_at IS NULL").get(userId,mineId);
+      if (active) return {error:"You already have an active march to this alliance mine."};
       const origin = db.prepare("SELECT x,y FROM base_positions WHERE user_id=?").get(userId);
       const current = this.syncGame(userId);
       if (!origin || !current) return {error:"Your base could not be found."};
@@ -5031,8 +5036,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
     return db.transaction(() => {
       const now = Date.now();
       this.settleAllianceMines(now);
-      const march = db.prepare("SELECT * FROM alliance_mine_marches WHERE user_id=? AND returned_at IS NULL").get(userId);
-      if (!march || (mineId!==undefined && march.mine_id!==mineId)) return {error:"You have no active army at this alliance mine."};
+      const march = db.prepare("SELECT * FROM alliance_mine_marches WHERE user_id=? AND mine_id=? AND returned_at IS NULL").get(userId,mineId);
+      if (!march) return {error:"You have no active army at this alliance mine."};
       const mine = db.prepare("SELECT * FROM alliance_mines WHERE id=?").get(march.mine_id);
       this.returnAllianceMineMarch(mine,march,"recalled",now);
       return {success:true};

@@ -172,13 +172,13 @@ function Map() {
   const playerMarches = (campaign.playerMissions || []).filter(mission =>
     campaignTab === "active" ? !mission.returned_at : mission.result || mission.returned_at);
   const myGatheringMines=mapMines.filter(mine=>Number(mine.claimed_by)===Number(sessionStorage.getItem("userId")));
-  const allianceMarch=allianceMine?.march;
+  const allianceMarches=allianceMine?.marches||[];
   const selectedAllianceMine=selectedTarget?.type==="allianceMine"
     ? allianceMines.find(mine=>mine.id===selectedTarget.id) : null;
   const ownAllianceMines=allianceMine?.mines||[];
   const selectedOwnMine=ownAllianceMines.find(mine=>mine.id===selectedAllianceMine?.id);
-  const selectedMineMarch=allianceMarch?.mineId===selectedOwnMine?.id?allianceMarch:null;
-  const hasRoutes=!!allianceMarch || (campaign.scoutMissions||[]).some(m=>!m.returned_at) || (campaign.missions||[]).some(m=>m.target&&!m.returned_at) || (campaign.playerMissions||[]).some(m=>!m.returned_at) || !!campaign.supportRoutes?.length || myGatheringMines.length>0 || mapMines.some(m=>m.claimed_by&&m.arrives_at>Date.now());
+  const selectedMineMarch=allianceMarches.find(march=>march.mineId===selectedOwnMine?.id);
+  const hasRoutes=allianceMarches.length>0 || (campaign.scoutMissions||[]).some(m=>!m.returned_at) || (campaign.missions||[]).some(m=>m.target&&!m.returned_at) || (campaign.playerMissions||[]).some(m=>!m.returned_at) || !!campaign.supportRoutes?.length || myGatheringMines.length>0 || mapMines.some(m=>m.claimed_by&&m.arrives_at>Date.now());
   useEffect(()=>{
     if(!marchHistoryOpen&&!hasRoutes)return;
     setClock(Date.now());
@@ -771,7 +771,7 @@ function Map() {
     setMarchNotice("");
     setAllianceMineNotice("");
     setMarchHistoryOpen(false);
-    if(allianceMarch)return;
+    if(allianceMarches.some(march=>march.mineId===mineId))return;
     const home=castles.find(c=>c.username===ownUsername);
     if(home)openMarch(mine.status==="construction"?"Construct":"Gather",target,home);
     else setMarchNotice("Your base could not be found.");
@@ -1039,7 +1039,7 @@ function Map() {
   const gatheringRoutes=mapMines.filter(m=>m.claimed_by&&Number(m.arrives_at)>clock).map(m=>({
     id:"gather-"+m.id,color:"#54b8ff",from:{x:m.origin_x,y:m.origin_y},to:{x:m.x,y:m.y},start:m.launched_at,end:m.arrives_at
   }));
-  if(allianceMarch?.arrives_at>clock)gatheringRoutes.push({
+  for(const allianceMarch of allianceMarches.filter(march=>march.arrives_at>clock)) gatheringRoutes.push({
     id:"alliance-mine-"+allianceMarch.id,color:"#54b8ff",
     from:{x:allianceMarch.origin_x,y:allianceMarch.origin_y},to:{x:allianceMarch.x,y:allianceMarch.y},
     start:allianceMarch.launched_at,end:allianceMarch.arrives_at,
@@ -1096,7 +1096,7 @@ function Map() {
       army:m.result?.survivors||m.units||{},combatProfileVersion:m.combatProfileVersion,formation:m.formation??null,
     })),
     ...myGatheringMines.map(m=>buildGathering(m,"mine")),
-    ...(allianceMarch?[buildGathering(allianceMarch,"allianceMine")]:[]),
+    ...allianceMarches.map(march=>buildGathering(march,"allianceMine")),
     ...(mothership?.attacks||[]).filter(m=>Number(m.user_id)===viewerId&&m.resolved_at==null).map(m=>({
       key:"ship-"+m.id,type:"ship",origin:{username:ownUsername,x:m.origin_x,y:m.origin_y},
       destination:{...(m.target??legacyShipSite),username:localLabel("Alien Command Ship")},
@@ -1520,11 +1520,9 @@ function Map() {
                 {selectedMineMarch?.mode==="gathering"&&clock>=selectedMineMarch.arrives_at&&Number(selectedMineMarch.gatheringFinishesAt)>0&&
                   <p>⛏ {t("Gathering time remaining","Оставащо време за добив")}: <strong>{formatDuration(Math.max(0,selectedMineMarch.gatheringFinishesAt-clock))}</strong></p>}
                 <p>{t("Armies at the mine are protected from attacks.","Армиите в мината са защитени от атаки.")}</p>
-                {!marchDraft&&(!allianceMarch
+                {!marchDraft&&(!selectedMineMarch
                   ? <button type="button" disabled={marchLoading} onClick={()=>chooseAction(selectedAllianceMine.status==="construction"?"Construct":"Gather")}>{selectedAllianceMine.status==="construction"?t("Send construction army","Изпрати строителна армия"):t("Send gathering army","Изпрати армия за добив")}</button>
-                  : selectedMineMarch
-                    ? <button type="button" disabled={allianceMineBusy} onClick={()=>changeAllianceMine("withdraw",selectedMineMarch)}>{t("Withdraw army","Изтегли армията")}</button>
-                    : <p>{localLabel("You already have an active alliance mine march.")}</p>)}
+                  : <button type="button" disabled={allianceMineBusy} onClick={()=>changeAllianceMine("withdraw",selectedMineMarch)}>{t("Withdraw army","Изтегли армията")}</button>)}
               </>}
           </section>}
           {allianceMineNotice&&<p role="status">{localLabel(allianceMineNotice)}</p>}

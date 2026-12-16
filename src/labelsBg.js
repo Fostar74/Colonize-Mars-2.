@@ -454,6 +454,7 @@ const labelsBg = {
   "Your alliance already has an active mine.": "Алиансът ти вече има активна мина.",
   "Select an empty map tile.": "Избери свободно поле на картата.",
   "This alliance mine is unavailable for that mission.": "Алиансната мина не е достъпна за тази мисия.",
+  "You already have an active march to this alliance mine.": "Вече имаш активен поход към тази алиансна мина.",
   "You already have an active alliance mine march.": "Вече имаш активен поход към алиансната мина.",
   "You have no active army at this alliance mine.": "Нямаш активна армия в тази алиансна мина.",
   "Select troops with cargo capacity.": "Избери войски с товароносимост.",

@@ -34,8 +34,9 @@ function migrateAllianceMines(db) {
         gathered INTEGER NOT NULL DEFAULT 0,
         returned_at INTEGER
       );
-      CREATE UNIQUE INDEX IF NOT EXISTS alliance_mine_marches_active_user
-        ON alliance_mine_marches(user_id) WHERE returned_at IS NULL;
+      DROP INDEX IF EXISTS alliance_mine_marches_active_user;
+      CREATE UNIQUE INDEX IF NOT EXISTS alliance_mine_marches_active_user_mine
+        ON alliance_mine_marches(user_id,mine_id) WHERE returned_at IS NULL;
       CREATE INDEX IF NOT EXISTS alliance_mine_marches_mine ON alliance_mine_marches(mine_id);
     `);
     const marchColumns = db.prepare("PRAGMA table_info(alliance_mine_marches)").all().map(column => column.name);

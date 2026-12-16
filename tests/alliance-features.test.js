@@ -76,6 +76,7 @@ test("alliance mine, protocol reset, and protected resources use persistent tran
     const first = launch(leader,"construction",50000);
     assert.equal(first.success,true);
     sql.exec("CREATE UNIQUE INDEX alliance_mines_active_alliance ON alliance_mines(alliance_id) WHERE status<>'closed' AND alliance_id IS NOT NULL");
+    sql.exec("CREATE UNIQUE INDEX alliance_mine_marches_active_user ON alliance_mine_marches(user_id) WHERE returned_at IS NULL");
     assert.equal(migrateAllianceMines(sql),true);
     let second;
     for(let x=39;x<46&&!second?.success;x++) {
@@ -87,7 +88,12 @@ test("alliance mine, protocol reset, and protected resources use persistent tran
     assert.equal(game.getAllianceMine(leader.userId).march.mineId,mineId);
     assert.equal(game.getAllianceMine(deputy.userId).canPlace,false);
     assert.match(game.placeAllianceMine(leader.userId,50,mineY,"Iron").error,/two active/);
-    assert.match(game.launchAllianceMineMarch(leader.userId,second.mineId,"construction",{[troop]:1}).error,/active alliance mine march/);
+    assert.equal(game.launchAllianceMineMarch(leader.userId,second.mineId,"construction",{[troop]:1}).success,true);
+    assert.match(game.launchAllianceMineMarch(leader.userId,second.mineId,"construction",{[troop]:1}).error,/active march to this/);
+    assert.deepEqual(game.getAllianceMine(leader.userId).marches.map(march=>march.mineId),[mineId,second.mineId]);
+    assert.equal(army(leader.userId)[troop],0);
+    assert.equal(game.withdrawAllianceMine(leader.userId,second.mineId).success,true);
+    assert.equal(game.getAllianceMineMarch(leader.userId).mineId,mineId);
     assert.equal(army(leader.userId)[troop],1);
     assert.equal(points(leader.userId),0);
     now = first.arrivesAt + hour / 2;
@@ -115,6 +121,11 @@ test("alliance mine, protocol reset, and protected resources use persistent tran
     assert.equal(points(member.userId),9750);
     assert.equal(points(leader.userId),250);
     assert.equal(army(member.userId)[troop],0);
+    assert.ok(game.launchAllianceMineMarch(member.userId,second.mineId,"construction",{[troop]:1}).error);
+    setArmy(member.userId,{[troop]:1});
+    assert.equal(game.launchAllianceMineMarch(member.userId,second.mineId,"construction",{[troop]:1}).success,true);
+    assert.deepEqual(game.getAllianceMine(member.userId).marches.map(march=>march.mode),["gathering","construction"]);
+    assert.equal(game.withdrawAllianceMine(member.userId,second.mineId).success,true);
     assert.equal(game.getAllianceMineMarch(member.userId).mode,"gathering");
     assert.equal(game.getAllianceMineMarch(member.userId).gathering_started_at,completion);
     assert.equal(game.getAllianceMineMarch(leader.userId).gathering_started_at,late.arrivesAt);

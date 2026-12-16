@@ -10,8 +10,8 @@ export default function GameFAQ({cardGrid}) {
     <h2>{t("FAQ","FAQ")}</h2>
     <details>
       <summary>{t("Alliance mines","Алиансови мини")}</summary>
-      <p>{t("An alliance can have up to two active mines, including sites under construction. The leader places each mine on the map, and members can help build or gather from either mine. Each player can have one active alliance mine march.",
-        "Алиансът може да има до две активни мини, включително тези в строеж. Лидерът поставя всяка мина на картата, а членовете могат да строят или добиват от която и да е. Всеки играч може да има един активен поход към алиансна мина.")}</p>
+      <p>{t("An alliance can have up to two active mines, including sites under construction. The leader places each mine on the map, and members can help build or gather from either mine. Each player can have one active march per alliance mine.",
+        "Алиансът може да има до две активни мини, включително тези в строеж. Лидерът поставя всяка мина на картата, а членовете могат да строят или добиват от която и да е. Всеки играч може да има по един активен поход към всяка алиансна мина.")}</p>
     </details>
     <details><summary>{t("Mine synthesis","Синтез на мини")}</summary><MineSynthesisRules /></details>
     <details><summary>{t("Imperial Rally and alliance reinforcements","Imperial Rally и алиансови подкрепления")}</summary><ImperialRallyRules /></details>
