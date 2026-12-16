@@ -6,6 +6,7 @@ const router = express.Router();
 const bcrypt = require("bcrypt");
 const {maxBytes,normalizeAvatar} = require("../database/playerAvatars");
 const DatabaseManager = require("../database/database");
+const {firstFutureSlot}=require("../database/imperialRally");
 const {validCategory}=require("../database/reportReads");
 
 const db = new DatabaseManager();
@@ -38,8 +39,16 @@ const eventSettlementTimer=setInterval(()=>{
 },15000);
 if(typeof eventSettlementTimer.unref==="function")eventSettlementTimer.unref();
 if (process.env.ORANGE_EMPIRE_ENABLED === "true") {
+  const firstRallySlot = firstFutureSlot(Date.now());
+  if (process.env.RENDER==="true") console.info("Imperial Rally scheduler ready for NOVA LEGION",JSON.stringify({firstSlot:new Date(firstRallySlot).toISOString(),stationId:db.imperialRallyTarget()}));
   const advanceOrangeEmpire = () => {
-    try { db.advanceOrangeEmpire(); db.advanceCampaignTimeline(); }
+    try {
+      const now = Date.now();
+      db.advanceOrangeEmpire(now);
+      db.advanceCampaignTimeline(now);
+      const dispatch = db.scheduleImperialRally(firstRallySlot,Date.now());
+      if (dispatch) console.info("Imperial Rally slot",new Date(dispatch.slot).toISOString(),dispatch.rallyId ?? "skipped");
+    }
     catch (error) { console.error("Orange Empire development:", error); }
   };
   advanceOrangeEmpire();

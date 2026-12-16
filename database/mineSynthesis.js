@@ -23,4 +23,10 @@ function synthesizeMine(db, game, userId, name, targetLevel) {
   }).immediate();
 }
 
-module.exports = {synthesizeMine};
+function productionCutover(db) {
+  db.exec("CREATE TABLE IF NOT EXISTS mine_production_cutover (id INTEGER PRIMARY KEY CHECK(id=1), starts_at INTEGER NOT NULL)");
+  db.prepare("INSERT OR IGNORE INTO mine_production_cutover VALUES (1,?)").run(Date.now());
+  return db.prepare("SELECT starts_at FROM mine_production_cutover WHERE id=1").pluck().get();
+}
+
+module.exports = {synthesizeMine,productionCutover};
