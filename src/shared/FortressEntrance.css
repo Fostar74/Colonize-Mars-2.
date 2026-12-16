@@ -1,0 +1,124 @@
+.fortress-entrance {
+  --fortress-ink: #e8f3f6;
+  --fortress-muted: #abc6cd;
+  --fortress-accent: #9beaf1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  overflow: hidden;
+  color: var(--fortress-ink);
+  text-align: start;
+  background: #111e27;
+  border: 1px solid #41626a;
+  border-radius: 16px;
+  box-shadow: 0 14px 30px #02070d65;
+}
+
+.fortress-entrance-card { margin-top: 16px; }
+.fortress-entrance-page { max-width: 1160px; margin-inline: auto; }
+
+.fortress-entrance-scene { position: relative; min-width: 0; min-height: 260px; background: #192830; }
+.fortress-entrance-scene img,
+.fortress-entrance-scene::after { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fortress-entrance-scene img { object-fit: cover; object-position: 71% center; }
+.fortress-entrance-scene::after {
+  content: "";
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 72%, #111e27 100%);
+}
+
+.fortress-entrance-back {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  left: 12px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--fortress-ink);
+  background: #101d26ee;
+  border: 1px solid #5d828c;
+  border-radius: 8px;
+  text-decoration: none;
+}
+
+.fortress-entrance-content {
+  container-type: inline-size;
+  display: grid;
+  align-content: center;
+  min-width: 0;
+  padding: clamp(14px, 3.2vw, 34px);
+}
+
+.fortress-entrance-content :is(h1,h3) {
+  margin: 0;
+  font-size: clamp(1.65rem, 3.7vw, 3.6rem);
+  line-height: 1.07;
+  color: #f2fbfc;
+}
+
+.fortress-entrance-subtitle { margin: 6px 0 12px; color: var(--fortress-muted); }
+
+.fortress-entrance-status { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.fortress-entrance-status p {
+  margin: 0;
+  padding: 6px 9px;
+  background: #1a2b36;
+  border: 1px solid #41626a;
+  border-radius: 6px;
+  font-size: .85rem;
+}
+.fortress-entrance-status .fortress-entrance-unlocked { color: #c4f5dc; }
+
+.fortress-entrance-time p { margin: 0 0 5px; font-size: .88rem; }
+.fortress-entrance-time time { color: var(--fortress-muted); display: block; margin-top: 6px; font-size: .8rem; }
+.fortress-entrance-clock { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; }
+.fortress-entrance-clock div {
+  display: grid;
+  justify-items: center;
+  padding: 6px 2px;
+  background: #0a1721;
+  border: 1px solid #345461;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+.fortress-entrance-clock strong { font-size: 1.3rem; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--fortress-accent); }
+.fortress-entrance-clock span { font-size: .72rem; color: var(--fortress-muted); }
+@container (max-width: 235px) { .fortress-entrance-clock { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+
+.fortress-entrance .fortress-entrance-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  margin-top: 13px;
+  padding: 9px 14px;
+  color: #071d27;
+  background: #9beaf1;
+  border: 1px solid #b6faff;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 750;
+  text-align: start;
+  cursor: pointer;
+}
+.fortress-entrance .fortress-entrance-action:hover { background: #c4f8fa; }
+.fortress-entrance :focus-visible, .fortress-instructions summary:focus-visible { outline: 2px solid #ccfaff; outline-offset: -3px; }
+
+.fortress-entrance-guide { grid-column: 1 / -1; padding: 0 12px 12px; }
+.fortress-instructions {
+  color: #d9edf1;
+  background: #0e1b23;
+  border: 1px solid #3a5b65;
+  border-radius: 8px;
+}
+.fortress-instructions summary { padding: 12px; color: #a2e8ef; cursor: pointer; font-weight: 650; }
+.fortress-instructions ul { margin: 0; padding: 0 16px 14px 30px; line-height: 1.5; }
+.fortress-instructions li + li { margin-top: 8px; }
+
+@media (max-width: 760px) {
+  .fortress-entrance { grid-template-columns: minmax(0,1fr); }
+  .fortress-entrance-scene { min-height: 0; height: clamp(140px, 37vw, 235px); }
+  .fortress-entrance-scene::after { background: linear-gradient(0deg,#111e27,transparent 28%); }
+}

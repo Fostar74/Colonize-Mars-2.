@@ -3,7 +3,7 @@ import {useLanguage} from "../language";
 
 export default function FortressInstructions() {
   const {t}=useLanguage();
-  return <details>
+  return <details className="fortress-instructions">
     <summary>{t("How to play","Как се играе")}</summary>
     <ul>
       <li>{t("Before each attempt, choose four distinct troop types from all 17 and one of the two named opponents. The opponent’s four types are revealed when you start. Each group gets a budget of 100 population. Divide by the population per troop and round down. Unused population stays with that group. Each side can deploy up to 400 population.",

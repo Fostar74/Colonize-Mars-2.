@@ -1,16 +1,12 @@
 .fortress-page{min-height:100vh;color:#e9f0f4;background:#08131e;padding:clamp(12px,3vw,40px);box-sizing:border-box}
-.fortress-hero,.fortress-layout{max-width:1160px;margin-inline:auto}
-.fortress-hero{padding:clamp(20px,5vw,64px);min-height:230px;background-color:#102a3a;background-size:cover;background-position:center;border:1px solid #42627a;border-radius:16px;box-sizing:border-box}
-.fortress-hero h1{font-size:clamp(28px,6vw,62px);margin:.5em 0 .14em;line-height:1.03}
-.fortress-hero p{margin:.4em 0;color:#d1e7ef}
-.fortress-back{color:#b9e8f9}
+.fortress-layout,.fortress-page > .fortress-card {max-width:1160px;margin-inline:auto}
+.fortress-interior {display:block;width:100%;height:clamp(95px,17vw,165px);object-fit:cover;object-position:center top;border-radius:8px;margin-bottom:10px}
 .fortress-layout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;margin-top:16px}
 .fortress-column{display:grid;align-content:start;gap:16px;min-width:0}
 .fortress-card{background:#102231;border:1px solid #35566c;border-radius:12px;padding:clamp(14px,2.8vw,24px);overflow-wrap:anywhere}
 .fortress-card h2{margin:0 0 .65em}.fortress-card h3 img{vertical-align:middle}
-.fortress-stats,.fortress-countdown{display:flex;flex-wrap:wrap;gap:8px}
-.fortress-stats span,.fortress-countdown span{display:grid;gap:3px;background:#182f41;border-radius:8px;padding:8px 10px}
-.fortress-countdown b{font-variant-numeric:tabular-nums;font-size:1.35em}
+.fortress-stats{display:flex;flex-wrap:wrap;gap:8px}
+.fortress-stats span{display:grid;gap:3px;background:#182f41;border-radius:8px;padding:8px 10px}
 .fortress-army,.fortress-ranking{list-style:none;padding:0}
 .fortress-army{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
 .fortress-army li{background:#182f41;display:grid;align-content:start;justify-items:center;text-align:center;gap:4px;padding:8px;border-radius:8px}
@@ -24,7 +20,7 @@
 .fortress-you{color:#a7f3cb}
 .fortress-rounds{padding-left:20px;max-height:440px;overflow:auto}
 .fortress-rounds li{margin:.4em 0}
-@media(max-width:720px){.fortress-layout{grid-template-columns:1fr}.fortress-hero{min-height:180px}}
+@media(max-width:720px){.fortress-layout{grid-template-columns:1fr}}
 .fortress-battle-heading,.fortress-order{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
 .fortress-field{position:relative;display:grid;gap:15px;padding:12px;background:linear-gradient(145deg,#142d42,#111a27 46%,#29223d);border:1px solid #55758c;border-radius:10px;background-size:cover;background-position:center}
 .fortress-field h3{margin:0 0 8px;font-size:.95em}
@@ -76,3 +72,13 @@
 .fortress-draft .fortress-formation{grid-template-columns:repeat(auto-fit,minmax(min(100%,74px),1fr))}
 .fortress-draft .fortress-unit{gap:3px;padding:4px 2px}
 .fortress-offer{display:flex;align-items:center;gap:8px;padding:6px 2px}
+
+.fortress-page {
+  background: radial-gradient(ellipse at top,#1b3942 0,#08131e 560px);
+  padding-top: max(clamp(12px,3vw,40px),env(safe-area-inset-top));
+  padding-right: max(clamp(12px,3vw,40px),env(safe-area-inset-right));
+  padding-bottom: max(clamp(12px,3vw,40px),env(safe-area-inset-bottom));
+  padding-left: max(clamp(12px,3vw,40px),env(safe-area-inset-left));
+}
+.fortress-page .fortress-primary:not(:disabled) {background:#9beaf1;color:#071d27;font-weight:750}
+.fortress-page .fortress-primary {min-height:44px}

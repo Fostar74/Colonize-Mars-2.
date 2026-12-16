@@ -1,5 +1,6 @@
 {
   "labels": {
+    "Fortress unlocked": "Крепость открыта",
     "Alliance mines": "Шахты альянса",
     "Your alliance already has two active mines.": "У вашего альянса уже есть две действующие шахты.",
     "An alliance can have up to two active mines, including sites under construction. The leader places each mine on the map, and members can help build or gather from either mine. Each player can have one active alliance mine march.": "У альянса может быть до двух действующих шахт, включая строящиеся. Лидер размещает шахты на карте, а участники могут строить любую из них или добывать в ней ресурсы. У каждого игрока может быть один активный поход к шахте альянса.",
