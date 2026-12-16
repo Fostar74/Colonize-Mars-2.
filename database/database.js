@@ -1,3 +1,4 @@
+const genesisPlanning = require("./genesisPlanning");
 const imperialRally = require("./imperialRally");
 const stationReinforcements = require("./stationReinforcements");
 const {initializeReportReads,unreadReports,readReports,inboxKeys}=require("./reportReads");
@@ -615,6 +616,7 @@ class DatabaseManager {
     migrateSideQuests(db);
     orangeEmpire.migrate(db);
     imperialRally.migrate(db);
+    genesisPlanning.migrate(db);
     orangeEmpireCombat.retireLegacyMarches(db,Date.now());
     if(!db.prepare("PRAGMA table_info(orange_empire_support)").all().some(column=>column.name==="combat_profile_version"))db.exec("ALTER TABLE orange_empire_support ADD COLUMN combat_profile_version INTEGER");
     fortress.migrate(db);
@@ -645,6 +647,10 @@ class DatabaseManager {
     }
 
   }
+
+  genesisPreview(userId) { return genesisPlanning.preview(db,userId); }
+
+  saveGenesisPlan(userId,defender) { return genesisPlanning.savePlan(db,userId,defender); }
 
   initializeQueries() {
     this.userQueries = {

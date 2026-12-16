@@ -1,3 +1,4 @@
+import GenesisPanel from "./GenesisPanel";
 import UnitArtwork from "../shared/UnitArtwork";
 import {buildingArtwork, structureTypes} from "./EarthBase";
 import { useLanguage } from "../language";
@@ -274,6 +275,9 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
                   <strong>{t("Trading Module","Търговски модул")} · {t("Level","Ниво")} {Math.min(3,level)} / 3</strong>
                   <div style={{fontSize:12,marginTop:3}}>{level>=3?t("Inter-base trading unlocked · capacity 15,000 per trade","Междубазовата търговия е отключена · капацитет 15 000 на сделка"):t("Upgrade the Cargo Depot to develop this module and unlock inter-base trade at level 3.","Надграждай Товарното депо, за да развиеш модула и отключиш търговията между бази на ниво 3.")}</div>
                 </div>}
+                {name === "Bio-Lab" && <button type="button" className="upgrade-btn" onClick={()=>setActiveTab("genesis")}>
+                  {t("Open GENESIS planning","Отвори планирането в GENESIS")}
+                </button>}
                 {name === "Upgrade Lab" && level > 0 && <button onClick={onOpenUpgrades}>{t("Upgrade Center","Център за подобрения")}</button>}
                 {name === "Combat Simulator" && <button type="button" disabled={level < 1} onClick={onOpenSimulator} style={{marginTop:6}}>
                   {level < 1 ? t("Build level 1 to unlock","Построй ниво 1 за отключване") : t("Open Combat Simulator","Отвори бойния симулатор")}
@@ -485,6 +489,7 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
       </div>}
       <div className="building-tab" ref={questTarget?.tab === "units" && !questTarget.unit && !questTarget.reserve ? questDestination : null}>
         {activeTab === "structures" && renderStructures()}
+        {activeTab === "genesis" && <GenesisPanel api={base} userId={userId} resources={resources} onBack={()=>setActiveTab("structures")}/>}
         {activeTab === "units" && renderUnits()}
         {activeTab === "upgrades" && renderUpgrades()}
       </div>

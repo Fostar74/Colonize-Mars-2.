@@ -594,6 +594,16 @@ router.get("/events/invasion-reports/:userId",requireSession,(req,res)=>{
   res.set("Cache-Control","no-store").json(db.getInvasionReports(Number(req.params.userId),before,req.query.unread==="1",req.query.inbox==="1"));
 });
 
+router.get("/genesis/plan/:userId",requireAuthenticatedPlayer,(req,res)=>{
+  res.set("Cache-Control","no-store").json(db.genesisPreview(Number(req.params.userId)));
+});
+
+router.post("/genesis/plan/:userId",requireAuthenticatedPlayer,(req,res)=>{
+  const result = db.saveGenesisPlan(Number(req.params.userId),req.body?.defender);
+  if (result.error) return res.status(400).json({message:result.error});
+  return res.set("Cache-Control","no-store").json(result);
+});
+
 router.get("/events/labyrinth/crystals/:userId", requireAuthenticatedPlayer, (req, res) => {
   res.set("Cache-Control", "no-store").json({crystals: db.getPersonalLabyrinthCrystals(Number(req.params.userId))});
 });
