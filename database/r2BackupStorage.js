@@ -12,16 +12,17 @@ function createStorage(env=process.env) {
     !/^[a-z0-9]+$/i.test(R2_ACCESS_KEY_ID||"")||!/^[a-z0-9]+$/i.test(R2_SECRET_ACCESS_KEY||"")) {
     throw new Error("Existing R2 settings are missing or invalid");
   }
-  async function request(key,bytes,conditions={}){
+  async function request(key,{bytes,conditions={},source,digest,destination}={}){
     if(!/^rolling-v1\/(daily|predeploy)\/(current\.json|[01]\.sqlite3\.enc)$/.test(key))throw new Error("Invalid rolling backup key");
     const dir=await fs.mkdtemp(join(tmpdir(),"cm-r2-request-"));
     try {
-      const put=bytes!==undefined;
-      const body=join(dir,"body"),headers=join(dir,"headers"),upload=join(dir,"upload");
-      if(put)await fs.writeFile(upload,bytes,{mode:0o600});
-      const args=["-q","--config","-","--silent","--proto","=https","--connect-timeout","8","--max-time","25",
-        "--max-filesize",String(limit+4096),"--aws-sigv4","aws:amz:auto:s3","--output",body,
-        "--dump-header",headers,"--write-out","%{http_code}","--header","x-amz-content-sha256: "+hash(bytes||Buffer.alloc(0))];
+      const put=bytes!==undefined||source!==undefined;
+      const body=destination||join(dir,"body"),headers=join(dir,"headers"),upload=source||join(dir,"upload");
+      if(bytes!==undefined)await fs.writeFile(upload,bytes,{mode:0o600});
+      const maxBytes=key.endsWith("current.json")?4096:limit+4096;
+      const args=["-q","--config","-","--silent","--proto","=https","--connect-timeout","8","--max-time",key.endsWith("current.json")?"25":"90",
+        "--max-filesize",String(maxBytes),"--aws-sigv4","aws:amz:auto:s3","--output",body,
+        "--dump-header",headers,"--write-out","%{http_code}","--header","x-amz-content-sha256: "+(digest||hash(bytes||Buffer.alloc(0)))];
       if(put)args.push("--upload-file",upload);
       for(const [name,value] of Object.entries(conditions))args.push("--header",name+": "+value);
       args.push(endpoint+"/"+R2_BUCKET+"/"+key);
@@ -39,12 +40,17 @@ function createStorage(env=process.env) {
       if(status!=="200")throw new Error("R2 request failed ("+status+")");
       if(put)return;
       const header=(await fs.readFile(headers,"utf8")).match(/^ETag:\s*("[a-f0-9]+")\s*$/im);
-      return {bytes:await fs.readFile(body),etag:header?.[1]};
+      return destination?{etag:header?.[1]}:{bytes:await fs.readFile(body),etag:header?.[1]};
     } finally {
       await fs.rm(dir,{force:true,recursive:true});
     }
   }
-  return {get:key=>request(key),put:(key,bytes,conditions)=>request(key,bytes,conditions)};
+  return {
+    get:key=>request(key),
+    put:(key,bytes,conditions)=>request(key,{bytes,conditions}),
+    getFile:(key,destination)=>request(key,{destination}),
+    putFile:(key,source,digest)=>request(key,{source,digest})
+  };
 }
 
 module.exports={createStorage};
