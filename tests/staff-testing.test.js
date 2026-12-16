@@ -77,8 +77,8 @@ test("verified staff IDs satisfy shield-blocked missions and remain protected fr
     assert.equal(game.getPlayerProfile(22).staffTest,"male");
     assert.equal(game.rankings(25).players.find(row=>row.id===24).staffTest,"female");
     game.advanceOrangeEmpire(now);
-    game.scheduleOrangeEmpireAttacks(now);
-    assert.deepEqual(db.prepare("SELECT player_id FROM orange_empire_dispatch_queue").pluck().all(),[25]);
-    assert.deepEqual(db.prepare("SELECT player_id FROM orange_empire_attacks").pluck().all(),[25]);
+    game.advanceCampaignTimeline(now);
+    assert.deepEqual(db.prepare("SELECT player_id FROM orange_empire_dispatch_queue").pluck().all(),[]);
+    assert.deepEqual(db.prepare("SELECT player_id FROM orange_empire_attacks").pluck().all(),[]);
   }finally{db.close();game.close();rmSync(folder,{recursive:true,force:true});}
 });

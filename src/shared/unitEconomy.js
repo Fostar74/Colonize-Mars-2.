@@ -103,7 +103,7 @@ const buildingBaseCosts = {
 const buildingNames = Object.freeze([...Object.keys(buildingBaseCosts), "Order", "Defense Grid"]);
 const orderLevelCosts = [30000, 50000, 100000];
 const defenseGridMaxLevel = 30;
-const defenseGridResourceBuildings = ["Gold Synthesizer","Iron Driller","Solar Array","Water Extractor"];
+const {mineNames: defenseGridResourceBuildings,maxMineLevel,synthesisCost} = require("./mineSynthesis");
 const defenseGridLevels = {
   1: {cost:{Gold:35,Iron:50,Water:100,Solar:20},durationMs:300000,attack:2000,health:1000},
   2: {cost:{Gold:53,Iron:75,Water:150,Solar:30},durationMs:420000,attack:4000,health:2000},
@@ -150,12 +150,14 @@ function buildingDuration(name, level, speed = 0) {
 
 function buildingMaxLevel(name) {
   if (name === "Order") return orderLevelCosts.length;
-  if (name === "Defense Grid" || defenseGridResourceBuildings.includes(name)) return defenseGridMaxLevel;
+  if (name === "Defense Grid") return defenseGridMaxLevel;
+  if (defenseGridResourceBuildings.includes(name)) return maxMineLevel;
   return Object.prototype.hasOwnProperty.call(buildingBaseCosts, name) ? 30 : 0;
 }
 
 function buildingPrice(name,nextLevel,discount = 0) {
   if (!Number.isInteger(nextLevel) || nextLevel < 1 || nextLevel > buildingMaxLevel(name)) return null;
+  if (synthesisCost(name,nextLevel)) return null;
   if (name === "Order") {
     const cost = Math.ceil(orderLevelCosts[nextLevel - 1] * (100 - discount) / 100);
     return {Gold:cost,Iron:cost,Water:cost,Solar:cost};

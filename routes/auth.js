@@ -6,9 +6,7 @@ const router = express.Router();
 const bcrypt = require("bcrypt");
 const {maxBytes,normalizeAvatar} = require("../database/playerAvatars");
 const DatabaseManager = require("../database/database");
-const {combatEnabled:orangeEmpireCombatEnabled}=require("../database/orangeEmpire");
 const {validCategory}=require("../database/reportReads");
-const {attackScheduleStartsAt}=require("../database/orangeEmpireCombat");
 
 const db = new DatabaseManager();
 router.use((req,res,next)=>{
@@ -39,12 +37,9 @@ const eventSettlementTimer=setInterval(()=>{
   catch (error) { console.error("Hidden Fortress settlement:",error); }
 },15000);
 if(typeof eventSettlementTimer.unref==="function")eventSettlementTimer.unref();
-console.info("Orange Empire attack scheduler:",orangeEmpireCombatEnabled()?"enabled":"disabled",
-  "(Orange Empire preview "+(process.env.ORANGE_EMPIRE_ENABLED==="true"?"enabled":"disabled")+")",
-  "launches on Tuesday and Thursday UTC from",new Date(attackScheduleStartsAt).toISOString());
 if (process.env.ORANGE_EMPIRE_ENABLED === "true") {
   const advanceOrangeEmpire = () => {
-    try { db.advanceOrangeEmpire(); db.scheduleOrangeEmpireAttacks(); }
+    try { db.advanceOrangeEmpire(); db.advanceCampaignTimeline(); }
     catch (error) { console.error("Orange Empire development:", error); }
   };
   advanceOrangeEmpire();
@@ -240,6 +235,18 @@ for (const [action, perform] of Object.entries(allianceMineActions)) {
     }
   });
 }
+
+router.post("/mines/synthesize", requireSession, (req,res) => {
+  try {
+    const {userId,name,targetLevel} = req.body;
+    const result = db.synthesizeMine(userId,name,targetLevel);
+    if (result.error) return res.status(400).json({message:result.error});
+    return res.json(result);
+  } catch (error) {
+    console.error("Mine synthesis:",error);
+    return res.status(500).json({message:"Mine synthesis failed."});
+  }
+});
 
 router.post("/upgrade-building", requireSession, (req, res) => {
   try {
@@ -514,7 +521,7 @@ router.post("/alien-stations/defend",requireSession,(req,res)=>{
 });
 router.post("/alien-stations/recall",requireSession,(req,res)=>{
   try{
-    const result=db.recallStationDefense(Number(req.body.userId),Number(req.body.stationId));
+    const result=db.recallStationDefense(Number(req.body.userId),Number(req.body.stationId),req.body.marchId);
     if(result.error)return res.status(400).json({message:result.error});
     res.json(result);
   }catch(error){console.error("Station defense recall:",error);res.status(500).json({message:"Station defense recall failed."});}

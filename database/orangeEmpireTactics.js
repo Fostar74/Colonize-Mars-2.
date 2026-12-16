@@ -20,9 +20,9 @@ function migrate(db) {
   )`);
 }
 
-function balancedArmy(army, budget, weightDispatchRoles=false) {
+function balancedArmy(army, budget, weightDispatchRoles=false, populationLimit=marchLimit) {
   const result = {};
-  let remaining = Math.min(marchLimit,budget);
+  let remaining = Math.min(populationLimit,budget);
   const groups = Object.values(categories).filter(units=>units.some(unit=>army[unit]>0));
   const take = (units, limit) => {
     let left = limit;

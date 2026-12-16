@@ -1,3 +1,10 @@
+import "./InformationPanel.css";
+import {ImperialRallyRules} from "../shared/ColonyExpansionRules";
+import {crystalColors,synthesisCost} from "../shared/mineSynthesis";
+import allianceArt from "../images/alliance-base-1.png";
+import knightArt from "../images/cyber-knight-continues.jpg";
+import campaignArt from "../images/alien-base.png";
+import empireArt from "../images/orange-empire-base.png";
 import GameFAQ from "../shared/GameFAQ";
 import OrangeEmpireRules from "../shared/OrangeEmpireRules";
 import UnitArtwork from "../shared/UnitArtwork";
@@ -10,15 +17,15 @@ import {roverScout,hoverbikeRider,mechWalker,hoverDroneRider} from "../shared/mo
 import {demolitionBot,missileCarrier,particleBlaster,orbitalStrikeBeacon} from "../shared/heavyUnitProfiles";
 
 const homeSections=[
- {id:"faq",en:"FAQ",bg:"FAQ",image:"faq.jpg"},
- {id:"more",en:"More",bg:"Още",image:"misc.jpg"},
- {id:"buildings",en:"Buildings",bg:"Сгради",image:"buildings.jpg"},
- {id:"units",en:"Units and Upgrades",bg:"Единици и Подобрения",image:"unitsandupgrades.jpg"},
- {id:"skills",en:"Commander Protocols",bg:"Протоколи на командира",image:"skills.jpg"},
- {id:"alliances",en:"Alliances",bg:"Алианси",image:"guilds.jpg"},
- {id:"knight",en:"Cyber Knight",bg:"Cyber Knight",image:"knights.jpg"},
- {id:"campaigns",en:"Campaigns",bg:"Кампании",image:"campaigns.jpg"},
- {id:"orange-empire",en:"Orange Empire",bg:"Orange Empire",image:"campaigns.jpg"}
+ {id:"faq",en:"FAQ",bg:"FAQ"},
+ {id:"more",en:"More",bg:"Още"},
+ {id:"buildings",en:"Buildings",bg:"Сгради"},
+ {id:"units",en:"Units and Upgrades",bg:"Единици и Подобрения"},
+ {id:"skills",en:"Commander Protocols",bg:"Протоколи на командира"},
+ {id:"alliances",en:"Alliances",bg:"Алианси"},
+ {id:"knight",en:"Cyber Knight",bg:"Cyber Knight"},
+ {id:"campaigns",en:"Campaigns",bg:"Кампании"},
+ {id:"orange-empire",en:"Orange Empire",bg:"Orange Empire"}
 ];
 const infantryCategories=[
  {id:"ground",en:"Ground",bg:"Сухопътни"},
@@ -27,7 +34,11 @@ const infantryCategories=[
  {id:"heavy",en:"Heavy Systems",bg:"Тежки системи"},
  {id:"elite",en:"Elite",bg:"Елитни"}
 ];
-const helpImage=name=>"https://static.khanwarsx.com/game8.1/dist/img/help/main/"+name;
+const baseArt = name => (process.env.PUBLIC_URL || "") + "/earth-base/" + name + ".webp";
+const categoryArtwork = {
+ faq:baseArt("command"),more:baseArt("launch"),buildings:baseArt("gold"),units:baseArt("training"),
+ skills:baseArt("upgrade"),alliances:allianceArt,knight:knightArt,campaigns:campaignArt,"orange-empire":empireArt
+};
 const commanderProtocols=[
  {en:"Hyperdrive Navigation",bg:"Хипердвигателна навигация",effectEn:"Army speed",effectBg:"Скорост на армията",khanEn:"Scout",khanBg:"Скаут",values:[20,40,60]},
  {en:"Quantum Logistics",bg:"Квантова логистика",effectEn:"Resource production",effectBg:"Производство на ресурси",khanEn:"Finance",khanBg:"Финанси",values:[10,20,30]},
@@ -229,9 +240,9 @@ export default function InformationPanel({onClose}){
   mobile:["The statistics of the Rover Scout, Hoverbike Rider and Hover Drone Rider are affected by the following Commander Protocols: Nano Armor Systems and Assault Mobility. The statistics of the Mech Walker are affected by the following Commander Protocols: Nano Armor Systems and Precision Targeting.","Статистиките на Разузнавателния роувър, Пилота на ховърбайк и Пилота на ховърдрон биват повлияни от следните Протоколи на командира: Системи за наноброня и Щурмова мобилност. Статистиките на Бойния мех биват повлияни от следните Протоколи на командира: Системи за наноброня и Прецизно прицелване."],
   heavy:["The statistics of siege units are affected by the following Commander Protocols: Nano Armor Systems and Siege Engineering.","Статистиките на обсадните единици биват повлияни от следните Протоколи на командира: Системи за наноброня и Обсадно инженерство."],
  };
- const card={display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:9,minHeight:140,padding:14,textAlign:"center",background:"#172432",border:"1px solid #54758a",borderRadius:10,color:"#f5f0e6",cursor:"pointer"};
+
  const title=t("GAME INFORMATION","ИНФОРМАЦИЯ ЗА ИГРАТА");
- return <div className="popup" style={{zIndex:1007}}>
+ return <div className="popup information-panel" style={{zIndex:1007}}>
   <div className="popup-header" style={{gap:16}}>
    {home?<span>{title}</span>:<button type="button" onClick={()=>{
     setSelectedProtocol(null);
@@ -242,11 +253,15 @@ export default function InformationPanel({onClose}){
    </button>}
    <button type="button" className="close-button" aria-label={t("Close","Затвори")} onClick={onClose}>X</button>
   </div>
-  <div className="popup-content" ref={content}><div style={{color:"#f5f0e6",padding:12}}>
+  <div className="popup-content" ref={content}><div className="information-content">
+  {!home&&<nav className="information-nav" aria-label={t("Information categories","Раздели на информацията")}>
+    {homeSections.map(item=><button key={item.id} type="button" aria-current={section?.id===item.id?"page":undefined}
+      onClick={()=>{setSelectedProtocol(null);setPage(item.id);content.current.scrollTop=0;}}>{t(item.en,item.bg)}</button>)}
+  </nav>}
   {crumbs.length>0&&<nav aria-label={t("Help navigation","Навигация в помощта")} style={{display:"flex",flexWrap:"wrap",alignItems:"center",marginBottom:14}}>{crumbs.map(breadcrumb)}</nav>}
   {home&&<>
-   <div style={cardGrid}>{homeSections.map(item=><button key={item.id} onClick={()=>setPage(item.id)} style={card}>
-    <img src={helpImage(item.image)} alt="" style={{width:72,height:72,objectFit:"contain"}}/>
+   <div className="information-categories">{homeSections.map(item=><button key={item.id} type="button" onClick={()=>setPage(item.id)} className="information-category">
+    <img src={categoryArtwork[item.id]} alt="" loading="lazy"/>
     <span>{t(item.en,item.bg)}</span>
    </button>)}</div>
   </>}
@@ -289,8 +304,10 @@ export default function InformationPanel({onClose}){
     </table>
     </>:<>
       <dl>
-        <dt>{t("Base cost","Базова цена")}</dt><dd>{Object.entries(guide.cost).map(([resource,amount])=>label(resource)+" "+amount.toLocaleString(locale)).join(" · ")}</dd>
-        <dt>{t("Base construction time","Базово време за строеж")}</dt><dd>{time(guide.durationMs/1000)}</dd>
+        <dt>{t("Base cost","Базова цена")}</dt><dd>{guide.cost
+          ? Object.entries(guide.cost).map(([resource,amount])=>label(resource)+" "+amount.toLocaleString(locale)).join(" · ")
+          : crystalColors.map(color=>label(color)+" "+synthesisCost(guideBuilding,guideLevel)).join(" · ")}</dd>
+        <dt>{t("Base construction time","Базово време за строеж")}</dt><dd>{guide.cost?time(guide.durationMs/1000):t("Instant crystal synthesis","Незабавен кристален синтез")}</dd>
         <dt>{t("Requirements","Изисквания")}</dt><dd>{Object.entries(guide.requirements).map(([name,level])=>label(name)+" "+level).join(" · ")||t("No extra prerequisites","Няма допълнителни изисквания")}</dd>
         {guide.resource&&<><dt>{t("Base hourly production","Базов добив на час")}</dt><dd>{baseProductionPerHour(guideLevel).toLocaleString(locale)} {label(guide.resource)}</dd></>}
         {guideBuilding==="Upgrade Lab"&&<><dt>{t("Upgrade time reduction","Намаление на времето за подобрение")}</dt><dd>{unitUpgradeLabReduction(guideLevel).toLocaleString(locale)}%</dd></>}
@@ -304,8 +321,8 @@ export default function InformationPanel({onClose}){
   {section?.id==="units"&&<>
    <h2>{t("Units and Upgrades","Единици и Подобрения")}</h2>
    <div style={cardGrid}>
-    <button onClick={()=>setPage("ground")} style={card}><span style={{fontSize:44}} aria-hidden="true">⚔</span><span>{t("Ground","Сухопътни")}</span></button>
-    {infantryCategories.filter(item=>item.id!=="ground").map(item=><button key={item.id} onClick={()=>setPage(item.id)} style={card}>
+    <button onClick={()=>setPage("ground")} className="information-category"><span style={{fontSize:44}} aria-hidden="true">⚔</span><span>{t("Ground","Сухопътни")}</span></button>
+    {infantryCategories.filter(item=>item.id!=="ground").map(item=><button key={item.id} onClick={()=>setPage(item.id)} className="information-category">
      <span style={{fontSize:38}} aria-hidden="true">{item.id==="ground"?"🛡":item.id==="ranged"?"⌖":item.id==="mobile"?"🚀":item.id==="heavy"?"⚙":"✦"}</span>
      <span>{t(item.en,item.bg)}</span>
     </button>)}
@@ -413,7 +430,7 @@ export default function InformationPanel({onClose}){
    <p>{t("At the start of every round, the weaker side loses active troops equal to the difference between the sides’ effective Neural Command percentages. Equal bonuses cancel. Boots and opposing gloves adjust the effective bonus in percentage points. When reinforcements are present, each side uses the strongest effective bonus among commanders whose troops are still fighting.","В началото на всеки рунд част от действащите войски на по-слабата страна се оттеглят според разликата в ефективните проценти на Невронно командване. Равните бонуси се неутрализират. Ботушите и противниковите ръкавици променят ефективния бонус в процентни пункта. При подкрепления всяка страна използва най-силния ефективен бонус сред командирите, чиито войски още се сражават.")}</p>
    <p>{t("For example, Elite 6% against Initiate 2% means 4% of the weaker side’s remaining active troops leave that round. The game rounds down to whole troops for each owner. Deserters return alive after combat and do not count as casualties, hospital wounds, regeneration, combat XP or loot capacity.","Например елитна степен с 6% срещу начална с 2% означава, че 4% от оставащите действащи войски на по-слабата страна се оттеглят през рунда. Броят се закръгля надолу до цели единици за всеки собственик. Дезертьорите се връщат живи след битката и не се броят за загуби, ранени, регенерация, боен опит или товароносимост за плячка.")}</p>
    <h3>{t("Protocol bonuses","Бонуси на протокола")}</h3><ul><li>{t("Initiate: 2%","Начална: 2%")}</li><li>{t("Advanced: 4%","Напреднала: 4%")}</li><li>{t("Elite: 6%","Елитна: 6%")}</li></ul>
-  </>:<><h2>{t(section.en,section.bg)}</h2><p style={{padding:14,background:"#172432",border:"1px solid #54758a",borderRadius:10}}>{t("Allocate Protocol Points (PP) to improve commander protocols. Each protocol has three tiers: Initiate, Advanced and Elite. Their bonuses are listed below in tier order.","Разпределяй точки за протоколи (ТП), за да подобряваш протоколите на командира. Всеки протокол има три степени: начална, напреднала и елитна. Бонусите по-долу са подредени по степени.")}<br/>{t("Upgrade costs: Initiate 1 PP · Advanced 2 PP · Elite 3 PP.","Цена за подобрение: Начална 1 ТП · Напреднала 2 ТП · Елитна 3 ТП.")}</p><div style={cardGrid}>{commanderProtocols.map(item=><article key={item.en} style={{padding:14,background:"#172432",border:"1px solid #54758a",borderRadius:10}}>{["Neural Command","Combat Augmentation","Precision Targeting","Assault Mobility","Nano Armor Systems","Hyperdrive Navigation","Quantum Logistics","Nano Regeneration","Siege Engineering","Probability Matrix","Neural Learning Matrix","Accelerated Training","Deep Core Extraction"].includes(item.en)?<button onClick={()=>setSelectedProtocol(item.en)} style={{display:"block",width:"100%",padding:0,textAlign:"left",color:"inherit",background:"none",border:0,cursor:"pointer"}}><h3 style={{marginTop:0,textDecoration:"underline"}}>{t(item.en,item.bg)}</h3></button>:<h3 style={{marginTop:0}}>{t(item.en,item.bg)}</h3>}<p>{t(item.effectEn,item.effectBg)} · {t("bonus","бонус")}</p><p><strong>{t("Tier bonuses","Бонуси по степени")}:</strong> {item.values.map(v=>v+"%").join(" / ")}</p><p style={{opacity:.8,fontSize:13}}>{t("Initiate / Advanced / Elite","Начална / Напреднала / Елитна")}</p></article>)}</div></>)}{page==="orange-empire"&&<article style={{padding:16,border:"1px solid #e77d25",borderRadius:10,background:"#172432"}}><h2 style={{color:"#ff9a45"}}>🟠 {label("The Orange Empire")}</h2><p><strong>{t("Scheduled attacks start December 1, 2026 at 10:00 UTC.","Планираните нападения започват на 1 декември 2026 г. в 10:00 UTC.")}</strong></p><h3>{t("A new alien civilization","Нова извънземна цивилизация")}</h3><p>{t("Ten autonomous alien commanders will inhabit Mars, develop their bases, economy, armies, Cyber Knights and commander protocols. Their level ceiling will be five levels above the human maximum. Their heavily defended bases will be extremely difficult to conquer early in the game.","Десет автономни извънземни командири ще населяват Марс и ще развиват своите бази, икономика, армии, Cyber Knight и протоколи. Максималното им ниво ще бъде с пет нива над човешкия максимум. В началото техните силно защитени бази ще бъдат изключително трудни за превземане.")}</p><OrangeEmpireRules /><h3>{t("The Emperor and the Space Base","Императорът и Космическата база")}</h3><p>{t("Once Space Base construction begins, alliance bases become strategic targets. Humanity must cooperate to defend its future.","При започване на строежа на Космическата база алиансовите бази ще се превърнат в стратегически цели. Човечеството трябва да се обедини, за да защити бъдещето си.")}</p><p>{t("Details may change during development and balancing.","Подробностите могат да се променят по време на разработката и балансирането.")}</p></article>}{section&&section.id!=="faq"&&section.id!=="orange-empire"&&section.id!=="units"&&section.id!=="skills"&&section.id!=="buildings"&&<><h2>{t(section.en,section.bg)}</h2><p style={{padding:14,background:"#172432",border:"1px solid #54758a",borderRadius:10}}>{section.id==="knight"?t("Cyber Knight information will be added later.","Информацията за Cyber Knight ще бъде добавена по-късно."):section.id==="campaigns"?t("Campaign types and details will be added here later.","Тук по-късно ще добавим видовете кампании и подробности за тях."):t("Information for this section will be added later.","Информацията за този раздел ще бъде добавена по-късно.")}</p></>}
+  </>:<><h2>{t(section.en,section.bg)}</h2><p style={{padding:14,background:"#172432",border:"1px solid #54758a",borderRadius:10}}>{t("Allocate Protocol Points (PP) to improve commander protocols. Each protocol has three tiers: Initiate, Advanced and Elite. Their bonuses are listed below in tier order.","Разпределяй точки за протоколи (ТП), за да подобряваш протоколите на командира. Всеки протокол има три степени: начална, напреднала и елитна. Бонусите по-долу са подредени по степени.")}<br/>{t("Upgrade costs: Initiate 1 PP · Advanced 2 PP · Elite 3 PP.","Цена за подобрение: Начална 1 ТП · Напреднала 2 ТП · Елитна 3 ТП.")}</p><div style={cardGrid}>{commanderProtocols.map(item=><article key={item.en} style={{padding:14,background:"#172432",border:"1px solid #54758a",borderRadius:10}}>{["Neural Command","Combat Augmentation","Precision Targeting","Assault Mobility","Nano Armor Systems","Hyperdrive Navigation","Quantum Logistics","Nano Regeneration","Siege Engineering","Probability Matrix","Neural Learning Matrix","Accelerated Training","Deep Core Extraction"].includes(item.en)?<button onClick={()=>setSelectedProtocol(item.en)} style={{display:"block",width:"100%",padding:0,textAlign:"left",color:"inherit",background:"none",border:0,cursor:"pointer"}}><h3 style={{marginTop:0,textDecoration:"underline"}}>{t(item.en,item.bg)}</h3></button>:<h3 style={{marginTop:0}}>{t(item.en,item.bg)}</h3>}<p>{t(item.effectEn,item.effectBg)} · {t("bonus","бонус")}</p><p><strong>{t("Tier bonuses","Бонуси по степени")}:</strong> {item.values.map(v=>v+"%").join(" / ")}</p><p style={{opacity:.8,fontSize:13}}>{t("Initiate / Advanced / Elite","Начална / Напреднала / Елитна")}</p></article>)}</div></>)}{page==="orange-empire"&&<article style={{padding:16,border:"1px solid #e77d25",borderRadius:10,background:"#172432"}}><h2 style={{color:"#ff9a45"}}>🟠 {label("The Orange Empire")}</h2><ImperialRallyRules /><h3>{t("A new alien civilization","Нова извънземна цивилизация")}</h3><p>{t("Ten autonomous alien commanders will inhabit Mars, develop their bases, economy, armies, Cyber Knights and commander protocols. Their level ceiling will be five levels above the human maximum. Their heavily defended bases will be extremely difficult to conquer early in the game.","Десет автономни извънземни командири ще населяват Марс и ще развиват своите бази, икономика, армии, Cyber Knight и протоколи. Максималното им ниво ще бъде с пет нива над човешкия максимум. В началото техните силно защитени бази ще бъдат изключително трудни за превземане.")}</p><OrangeEmpireRules /><h3>{t("The Emperor and the Space Base","Императорът и Космическата база")}</h3><p>{t("Once Space Base construction begins, alliance bases become strategic targets. Humanity must cooperate to defend its future.","При започване на строежа на Космическата база алиансовите бази ще се превърнат в стратегически цели. Човечеството трябва да се обедини, за да защити бъдещето си.")}</p><p>{t("Details may change during development and balancing.","Подробностите могат да се променят по време на разработката и балансирането.")}</p></article>}{section&&section.id!=="faq"&&section.id!=="orange-empire"&&section.id!=="units"&&section.id!=="skills"&&section.id!=="buildings"&&<><h2>{t(section.en,section.bg)}</h2><p style={{padding:14,background:"#172432",border:"1px solid #54758a",borderRadius:10}}>{section.id==="knight"?t("Cyber Knight information will be added later.","Информацията за Cyber Knight ще бъде добавена по-късно."):section.id==="campaigns"?t("Campaign types and details will be added here later.","Тук по-късно ще добавим видовете кампании и подробности за тях."):t("Information for this section will be added later.","Информацията за този раздел ще бъде добавена по-късно.")}</p></>}
   </div></div>
  </div>;
 }

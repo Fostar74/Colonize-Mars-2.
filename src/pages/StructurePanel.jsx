@@ -11,6 +11,7 @@ import goldIcon from "../images/gold.png";
 import ironIcon from "../images/iron.png";
 import waterIcon from "../images/water.png";
 import solarIcon from "../images/solar.png";
+const {crystalColors,synthesisCost} = require("../shared/mineSynthesis");
 const {unitPrice,upgradePrice,upgradeDuration,unitRequirement,buildingMaxLevel,buildingRequirements,buildingDuration,buildingPrice,defenseGridLevels,unitTrainingDuration,unitUpgradeDetails} = unitEconomy;
 
 // These profiles start at the base stat, before the first purchased upgrade.
@@ -249,6 +250,8 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
               const queueFull = !!game.buildingJob && queuedBuildings.length >= 2;
               const next = level + (game.buildingJob?.name === name ? 1 : 0) + queuedLevels + 1;
               const cost = buildingPrice(name, next, game.allianceBonuses?.discount);
+              const crystalsPerColor = synthesisCost(name,level+1);
+              const affordableCrystals = crystalColors.every(color => Number(game.labyrinthCrystals?.[color] || 0) >= crystalsPerColor);
               const affordable = !!cost && Object.entries(cost).every(([key,amount]) => Number(resources[key] || 0) >= amount);
               const requirements = Object.entries(buildingRequirements(name, next));
               const meetsRequirements = requirements.every(([building, minimum]) => {
@@ -278,9 +281,16 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
                 {game.buildingJob?.name === name && <div>{t("Construction:","Строеж:")} {formatTime(remaining(game.buildingJob))}</div>}
                 {game.queuedBuildingJob?.name === name && <div>{t("Queued: Level","На опашката: ниво")} {game.queuedBuildingJob.level}</div>}
                 {cost && <p style={{fontSize:13,opacity:.85,margin:"8px 0"}}>{t("Next:","Следващо:")} {cost.Gold} {t("Gold ·","злато ·")} {cost.Iron} {t("Iron ·","желязо ·")} {cost.Water} {t("Water ·","вода ·")} {cost.Solar} {t("Solar","слънчева енергия")}</p>}
-                <button className="upgrade-btn" disabled={!!busy || queueFull || !affordable || !meetsRequirements} onClick={() => upgrade(name)}>
+                {crystalsPerColor ? <>
+                  <p>{t("Instant crystal synthesis","Незабавен кристален синтез")} · {t("Level","Ниво")} {level+1}</p>
+                  <ul>{crystalColors.map(color => <li key={color}>{localLabel(color)} · {Number(game.labyrinthCrystals?.[color] || 0)} / {crystalsPerColor}</li>)}</ul>
+                  <button className="upgrade-btn" disabled={!!busy || !affordableCrystals}
+                    onClick={() => act("/mines/synthesize",{name,targetLevel:level+1},name)}>
+                    {t("Synthesize","Синтезирай")}
+                  </button>
+                </> : <button className="upgrade-btn" disabled={!!busy || queueFull || !affordable || !meetsRequirements} onClick={() => upgrade(name)}>
                   {busy === name ? t("Starting...","Започва…") : queueFull ? localLabel("Queue full") : next > maxLevel ? localLabel("Max level") : !cost ? t("Level unavailable","Нивото още не е достъпно") : !meetsRequirements ? t("Building requirements are not met","Изискванията за строеж не са изпълнени") : game.buildingJob ? queuedBuildings.length ? t("Queue as third","Добави трети строеж") : localLabel("Queue as second") : !affordable ? localLabel("Not enough resources") : level === 0 ? localLabel("Build") : localLabel("Upgrade")}
-                </button>
+                </button>}
               </div>;
             })}
           </div>}

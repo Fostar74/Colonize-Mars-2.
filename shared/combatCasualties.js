@@ -1,4 +1,4 @@
-const owner = (side, group) => side===0 ? "attacker" : group?.contingent ? "support:"+group.contingent.id : "defender";
+const owner = (side, group) => side===0 ? (group?.contingent ? "rally:"+group.contingent.id : "attacker") : group?.contingent ? "support:"+group.contingent.id : "defender";
 
 function trackVolleys(shots, hits, casualties, effectiveDamage, recordedDamage=effectiveDamage,trackGrid=false) {
   const contributions = new Map();

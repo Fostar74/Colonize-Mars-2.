@@ -109,6 +109,7 @@ function migrate(db) {
     CREATE INDEX IF NOT EXISTS orange_empire_support_returns ON orange_empire_support(returns_at) WHERE returned_at IS NULL;
   `);
   tactics.migrate(db);
+  migrateImperialEconomy(db);
   const grant = db.transaction(() => {
     if (!db.prepare("INSERT OR IGNORE INTO orange_empire_migrations(version) VALUES (278)").run().changes) return [];
     const rows = db.prepare("SELECT id,state FROM orange_empire_commanders ORDER BY id").all();
@@ -129,6 +130,25 @@ function migrate(db) {
     return changes;
   }).immediate();
   if (grant.length) console.info("Orange Empire Knight grant #278", JSON.stringify(grant));
+}
+
+function raiseResourceMines(state) {
+  for (const mine of Object.values(resourcesByBuilding)) {
+    state.structures[mine] = Math.max(Number(state.structures[mine]) || 0, 40);
+  }
+}
+
+function migrateImperialEconomy(db) {
+  db.transaction(() => {
+    if (!db.prepare("INSERT OR IGNORE INTO orange_empire_migrations(version) VALUES (342)").run().changes) return;
+    const save = db.prepare("UPDATE orange_empire_commanders SET state=? WHERE id=?");
+    for (const {id,state:raw} of db.prepare("SELECT id,state FROM orange_empire_commanders").all()) {
+      const state = JSON.parse(raw);
+      raiseResourceMines(state);
+      save.run(JSON.stringify(state),id);
+    }
+    db.prepare("UPDATE orange_empire_dispatch_queue SET processed_at=? WHERE processed_at IS NULL").run(Date.now());
+  }).immediate();
 }
 
 function initialState(army) {
@@ -310,6 +330,7 @@ function advance(db, {chooseSpawn, garrison, catalog}, now = Date.now()) {
         const template = garrison(id);
         const state = initialState({...template});
         bootstrap(state, id, template);
+        raiseResourceMines(state);
         advanceKnight(state,id,now);
         allocateProtocols(state);
         startJobs(state, now, catalog);

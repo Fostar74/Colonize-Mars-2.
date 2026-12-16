@@ -4,7 +4,7 @@ const {combatEnabled, eligibleHumanTarget, validAttackArmy} = require("./orangeE
 const tactics = require("./orangeEmpireTactics");
 const {calculateCargoCapacity,calculateLoot} = require("./pvpLoot");
 const {xpForKills,awardHuman} = require("./combatXp");
-const {commanderXpThresholds, maxPlayerLevel} = require("../src/shared/playerTargeting");
+const {maxPlayerLevel} = require("../src/shared/playerTargeting");
 const {defaultFormation} = require("../src/shared/formations");
 const {armyPopulation,combatProfileVersion,legacyCombatProfileVersion} = require("../src/shared/unitProfiles");
 const {equipmentCombatBonuses,rarityForEquipmentLevel,normalizeEquipmentItem,rollEquipmentBonuses} = require("../src/shared/cyberKnightEquipment");
@@ -12,11 +12,8 @@ const stations = require("../src/shared/spaceStations");
 const {fight, playerTypes} = require("../shared/combatEngine");
 const {createHash,randomInt} = require("node:crypto");
 
-const day = 86400000;
 const attackScheduleStartsAt = Date.UTC(2026, 11, 1, 10);
-const dispatchInterval = 30 * 60000;
 const {maxSupport,humanDefense} = allianceDefense;
-const fasterAttacksAt = Date.UTC(2026, 11, 3, 10);
 const resources = ["Gold","Iron","Water","Solar"];
 const equipmentSlots = ["HELMET","SHIELD","BOOTS","WEAPON","ARMOR","GLOVES"];
 
@@ -76,84 +73,17 @@ function stationForLeader(db, userId) {
     JOIN alliance_members m ON m.alliance_id=a.id AND m.user_id=a.leader_id WHERE a.leader_id=?`).get(userId);
 }
 
-function schedule(db, game, now) {
-  if (!combatEnabled() || now < attackScheduleStartsAt) return;
-  const weekday = new Date(now).getUTCDay();
-  if (weekday !== 2 && weekday !== 4) return;
-  const launchDay = Math.floor(now / day) * day;
-  const firstDispatch = launchDay + 10 * 60 * 60000;
-  if (now < firstDispatch) return;
-  const weekStart = launchDay - (weekday - 1) * day;
-  const slot = weekday === 2 ? 1 : 2;
+function retireLegacyMarches(db, now) {
   db.transaction(() => {
-    const commanders = db.prepare("SELECT id,x,y,state FROM orange_empire_commanders ORDER BY id").all();
-    if (commanders.length !== 10) return;
-    const existing = db.prepare("SELECT MAX(launched_at) FROM orange_empire_attacks WHERE week_start=? AND slot=?").pluck().get(weekStart,slot);
-    const scheduleDay = db.prepare(`INSERT OR IGNORE INTO orange_empire_dispatch_days(day_start,next_dispatch_at)
-      VALUES (?,?)`).run(launchDay,Math.max(firstDispatch,(existing??0)+dispatchInterval));
-    if (scheduleDay.changes) {
-      const eligible = db.prepare(`SELECT t.user_id AS id,t.xp FROM player_talents t
-        JOIN base_positions b ON b.user_id=t.user_id WHERE t.xp>=? AND NOT EXISTS (
-          SELECT 1 FROM orange_empire_attacks a WHERE a.player_id=t.user_id
-            AND (a.result IS NULL OR (a.week_start=? AND a.slot=?)))
-        ORDER BY t.xp DESC,t.user_id`).all(commanderXpThresholds[maxPlayerLevel - 1],weekStart,slot)
-        .filter(player=>!staffTestIdentity(player.id)&&eligibleHumanTarget({isHuman:true,xp:player.xp,protectedUntil:game.beginnerProtectionUntil(player.id,now)},now));
-      const queue = db.prepare("INSERT INTO orange_empire_dispatch_queue(day_start,position,player_id) VALUES (?,?,?)");
-      eligible.forEach((player,index)=>queue.run(launchDay,index,player.id));
+    const active = db.prepare("SELECT id,launched_at,arrives_at FROM orange_empire_attacks WHERE result IS NULL").all();
+    const recall = db.prepare("UPDATE orange_empire_attacks SET result=?,returns_at=? WHERE id=?");
+    const recallSupport = db.prepare(`UPDATE orange_empire_support SET returns_at=?+MIN(travel_ms,MAX(0,?- (arrives_at-travel_ms)))
+      WHERE attack_id=? AND returns_at IS NULL AND returned_at IS NULL`);
+    for (const {id,launched_at,arrives_at} of active) {
+      const elapsed = Math.max(0,Math.min(now,arrives_at)-launched_at);
+      recall.run(JSON.stringify({cancelled:true}),now+elapsed,id);
+      recallSupport.run(now,now,id);
     }
-    const nextAt = db.prepare("SELECT next_dispatch_at FROM orange_empire_dispatch_days WHERE day_start=?").pluck().get(launchDay);
-    if (now < Math.max(nextAt,(existing??0)+dispatchInterval)) return;
-    const pending = db.prepare(`SELECT q.position,q.player_id AS id,b.x,b.y,t.xp FROM orange_empire_dispatch_queue q
-      LEFT JOIN base_positions b ON b.user_id=q.player_id LEFT JOIN player_talents t ON t.user_id=q.player_id
-      WHERE q.day_start=? AND q.processed_at IS NULL ORDER BY q.position`).all(launchDay);
-    const player = pending[0];
-    if (!player || now < firstDispatch+player.position*dispatchInterval) return;
-
-    // Advance from the actual attempt time, so restarts cannot compress missed slots.
-    db.prepare("UPDATE orange_empire_dispatch_queue SET processed_at=? WHERE day_start=? AND position=?")
-      .run(now,launchDay,player.position);
-    db.prepare("UPDATE orange_empire_dispatch_days SET next_dispatch_at=? WHERE day_start=?").run(now+dispatchInterval,launchDay);
-
-    if(player.x===null||staffTestIdentity(player.id)||!eligibleHumanTarget({
-      isHuman:true,xp:player.xp,protectedUntil:game.beginnerProtectionUntil(player.id,now)
-    },now))return;
-    if(db.prepare(`SELECT 1 FROM orange_empire_attacks WHERE player_id=?
-      AND (result IS NULL OR (week_start=? AND slot=?))`).get(player.id,weekStart,slot))return;
-
-    const regular=commanders.filter(commander=>commander.id!==10);
-    const last=db.prepare("SELECT commander_id FROM orange_empire_attacks WHERE commander_id<>10 ORDER BY launched_at DESC,id DESC LIMIT 1").pluck().get();
-    const next=(regular.findIndex(commander=>commander.id===last)+1)%regular.length;
-    const rotation=[...regular.slice(next),...regular.slice(0,next)];
-    let selected;
-    for(const commander of rotation){
-      const state=JSON.parse(commander.state);
-      const army=tactics.fullAttackArmy(state.army);
-      if(army){selected={commander,state,army};break;}
-    }
-    const emperorFallback=!selected;
-    if(emperorFallback){
-      const commander=commanders.find(row=>row.id===10);
-      const state=JSON.parse(commander.state);
-      const army=tactics.fullAttackArmy(state.army);
-      if(!army)return;
-      selected={commander,state,army};
-    }
-    const {commander,state,army}=selected;
-    if (!validAttackArmy(army)) return;
-    const station = stationForLeader(db, player.id);
-    const stationTarget = station && station.protection_until <= now &&
-      ["building","built"].includes(station.spaceport_status) ? station : null;
-    const target = stationTarget ? stations.find(s => s.id === stationTarget.station_id) : player;
-    const distance = Math.max(1, Math.abs(commander.x - target.x), Math.abs(commander.y - target.y));
-    const plan = db.prepare("SELECT plan FROM orange_empire_practice WHERE commander_id=?").get(commander.id)?.plan || "balanced";
-    const combat = {combatProfileVersion,emperorFallback,upgrades:state.upgrades, knight:state.knight, protocols:state.protocols, plan, formation:tactics.formation(army,plan)};
-    db.prepare(`INSERT INTO orange_empire_attacks
-      (commander_id,player_id,week_start,slot,station_id,station_alliance_id,origin_x,origin_y,x,y,launched_at,arrives_at,army,combat)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(commander.id,player.id,weekStart,slot,
-      stationTarget?.station_id ?? null,stationTarget?.alliance_id ?? null,commander.x,commander.y,target.x,target.y,now,
-      now + distance * (now>=fasterAttacksAt?60000:300000),JSON.stringify(army),JSON.stringify(combat));
-    for (const [unit, count] of Object.entries(army)) state.army[unit] -= count;
-    db.prepare("UPDATE orange_empire_commanders SET state=? WHERE id=?").run(JSON.stringify(state), commander.id);
   }).immediate();
 }
 
@@ -274,8 +204,9 @@ function settleAttack(db, game, attack, now) {
         }
       }
     }
-    const setStationArmy = db.prepare("UPDATE alliance_station_defenders SET army=? WHERE station_id=? AND user_id=?");
-    const settleStationArmy = (id, contingentId, survivors) => {
+    const setStationArmy = db.prepare("UPDATE alliance_station_defenders SET army=? WHERE id=?");
+    const settleStationArmy = (row, contingentId, survivors) => {
+      const id = row.user_id;
       const stationed = {...survivors};
       const home = JSON.parse(game.runtime(id).army);
       let returned = false;
@@ -286,7 +217,7 @@ function settleAttack(db, game, attack, now) {
         returned = true;
       }
       if (returned) writeArmy(db,id,home);
-      setStationArmy.run(JSON.stringify(stationed),attack.station_id,id);
+      setStationArmy.run(JSON.stringify(stationed),row.id);
     };
     for (const force of stationed) {
       const survivors=result.contingentSurvivors[force.id],key="support:"+force.id;
@@ -294,14 +225,14 @@ function settleAttack(db, game, attack, now) {
       wounds(force.ownerId,force.army,survivors);
       allianceDefense.saveStationed(db,force,survivors,now);
     }
-    if (owner) settleStationArmy(owner.user_id,undefined,result.defenderSurvivors);
+    if (owner) settleStationArmy(owner,undefined,result.defenderSurvivors);
     for (const row of eligibleSupport) {
       const id = row.sender_id ?? row.user_id;
       const survivors = result.contingentSurvivors[row.id ?? row.user_id];
       const ownerKey="support:"+(row.id ?? row.user_id);
       result.combatXp[ownerKey]=awardHuman(db,id,result.combatXp[ownerKey]);
       wounds(id,JSON.parse(row.army),survivors);
-      if (attack.station_id) settleStationArmy(id,row.id ?? row.user_id,survivors);
+      if (attack.station_id) settleStationArmy(row,row.id ?? row.user_id,survivors);
       else db.prepare("UPDATE orange_empire_support SET army=? WHERE id=?").run(JSON.stringify(survivors),row.id);
     }
     if(!result.victory)result.defenseRewards=awardVictory(db,game,attack,result,defender,[...stationed,...contingents]);
@@ -391,4 +322,4 @@ function reports(db,userId,limit=20,includeReplay=false) {
     });
 }
 
-module.exports = {attackScheduleStartsAt, schedule, sendSupport, settle, mapAttacks, reports};
+module.exports = {attackScheduleStartsAt, retireLegacyMarches, sendSupport, settle, mapAttacks, reports};
