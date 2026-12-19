@@ -16,11 +16,11 @@ test("the slider allocates all 17 available units proportionally at each shortcu
   assert.equal(campaignCargo(available),units.reduce((sum,unit)=>sum+available[unit]*cargoCapacity[unit],0));
 });
 
-test("campaign limits retain their existing basis and cap proportional and individual selections",()=>{
+test("campaign limits use weighted population and cap proportional and individual selections",()=>{
   const army=Object.fromEntries(units.map(unit=>[unit,50000]));
   for(const [type,target,basis] of [
     ["Attack",{type:"castle"},"population"],["Attack",{type:"alien"},"population"],
-    ["Gather",{type:"mine"},"troops"],["Gather",{type:"allianceMine"},"population"],
+    ["Gather",{type:"mine"},"population"],["Gather",{type:"allianceMine"},"population"],
     ["Support",{type:"castle"},"population"],["Support",{type:"castle",playerAttackId:1},"population"],
     ["Support",{type:"castle",orangeEmpireAttackId:1},"population"],["Defend",{type:"station"},"population"],
   ]){

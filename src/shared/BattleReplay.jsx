@@ -30,7 +30,9 @@ export default function BattleReplay({result}) {
   const groupCell = (side,group) => <ReportTroopTile key={group.id} unit={group.unit} initial={group.count}
     losses={round.losses?.[side]?round.losses[side][group.id]??0:null}
     alien={side===1&&!!result.alienDefense} unitNames={side===1?result.alienDefense?.unitNames:undefined}
-    owner={side===1?ownerName(group.contingentId):undefined}/>;
+    owner={side===1?(group.owners?.map(({contingentId,count:troops})=>
+      (ownerName(contingentId)||(contingentId==null?sideName(1):String(contingentId)))+" · "+count(troops)
+    ).join(" / ")??ownerName(group.contingentId)):undefined}/>;
   const formation = side => {
     if(!round.start?.[side])return <p>{sideName(side)} · {t("Formation not recorded","Няма записана формация")}</p>;
     const groups = round.start[side].filter(group=>group.count>0);

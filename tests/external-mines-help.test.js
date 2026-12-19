@@ -34,6 +34,20 @@ test("external mines replenish independently and alliance help includes all acti
     const grant=db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?");
     for(const user of [player,player2])grant.run(JSON.stringify({"Explorer Trooper":100}),user);
     const select=db.prepare("SELECT * FROM resource_mines WHERE resource=? ORDER BY id LIMIT 2");
+    const weightedPlayer=game.createUser("weighted@example.test","Weighted","hash").userId;
+    game.runtime(weightedPlayer);
+    const weightedMine=db.prepare("SELECT id FROM resource_mines WHERE resource='iron' ORDER BY id LIMIT 1 OFFSET 2").get();
+    const weighted={"Explorer Trooper":1,"Gene Warrior":25000};
+    const {armyPopulation}=require("../src/shared/unitProfiles");
+    weighted["Gene Warrior"]=Math.floor(50000/armyPopulation({"Gene Warrior":1}));
+    weighted["Explorer Trooper"]=50001-armyPopulation({"Gene Warrior":weighted["Gene Warrior"]});
+    grant.run(JSON.stringify(weighted),weightedPlayer);
+    assert.equal(armyPopulation(weighted),50001);
+    assert.match(game.startGathering(weightedPlayer,weightedMine.id,weighted).error,/50,000 population/);
+    assert.equal(db.prepare("SELECT claimed_by FROM resource_mines WHERE id=?").get(weightedMine.id).claimed_by,null);
+    assert.deepEqual(JSON.parse(game.runtime(weightedPlayer).army),weighted);
+    assert.equal(game.startGathering(weightedPlayer,weightedMine.id,{...weighted,"Explorer Trooper":weighted["Explorer Trooper"]-1}).success,true);
+    game.recallGathering(weightedPlayer,weightedMine.id);
     const ids=[];
     const claim=db.prepare("UPDATE resource_mines SET amount=?,gathering_started_at=?,arrives_at=? WHERE id=?");
     for(const [i,{resource}] of baseline.entries()){

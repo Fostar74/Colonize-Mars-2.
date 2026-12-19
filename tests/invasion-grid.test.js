@@ -29,7 +29,8 @@ test("aliens target the Grid exclusively until siege destroys it",()=>{
   const firstTroopHit=events.findIndex(event=>event.sourceSide===0&&event.targetSide===1);
   assert.ok(breach>=0&&firstTroopHit>breach);
   assert.equal(events[breach].appliedDamage,defenseGridLevels[1].health);
-  assert.equal(events[firstTroopHit].targetGroup,1);
+  assert.equal(events[firstTroopHit].targetGroup,0);
+  assert.deepEqual(events[firstTroopHit].ownership.map(part=>part.contingentId),[null,7]);
   assert.equal(breached.report[0].grid.endHealth,0);
 });
 

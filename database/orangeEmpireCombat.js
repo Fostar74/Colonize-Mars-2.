@@ -171,7 +171,7 @@ function settleAttack(db, game, attack, now) {
     },{
       combatProfileVersion:snapshot.combatProfileVersion??legacyCombatProfileVersion,
       playerDefense:true, trackCasualties:true, recordEffectiveDamage:true, trace:true,
-      defenseGridLevel:attack.station_id?0:current.structures["Defense Grid"], hospitalSides:[1], defenderFormation:defender.formation, defenderBonuses:defender.bonuses,
+      defenseGridLevel:attack.station_id?0:current.structures["Defense Grid"], hospitalSides:[1], defenderLayout:defender.layout, defenderFormation:defender.formation, defenderBonuses:defender.bonuses,
       defenderContingents:[...stationed,...contingents], random:()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296;}
     });
     if(stationed.length||contingents.length)result.defendingArmies=allianceDefense.summarize(game,result,[defender,...stationed,...contingents]);

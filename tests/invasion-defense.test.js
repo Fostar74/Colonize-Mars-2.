@@ -4,7 +4,6 @@ const {mkdtempSync,rmSync}=require("node:fs");
 const {join}=require("node:path");
 const {tmpdir}=require("node:os");
 const {execFileSync}=require("node:child_process");
-const SQLite=require("better-sqlite3");
 const {fight}=require("../shared/combatEngine");
 const {unitTrainingDuration}=require("../src/shared/unitEconomy");
 
@@ -19,8 +18,8 @@ test("effective damage excludes overkill and shares net alien kills between owne
     defenderContingents:[{id:1,army:{[unit]:10},bonuses:{allAttack:100}}],
   };
   const overkill=fight(aliens,defender,null,{},options);
-  assert.equal(overkill.effectiveDamage.defender,400);
-  assert.equal(overkill.effectiveDamage["support:1"],500);
+  assert.equal(overkill.effectiveDamage.defender,180);
+  assert.equal(overkill.effectiveDamage["support:1"],720);
   assert.equal(sum(overkill.creditedKills.defender)+sum(overkill.creditedKills["support:1"]),12);
   const regenerated=fight({"Alien Infantry":100},defender,null,{allHealth:500}, {
     ...options,attackerBonuses:{revive:15},maxRounds:4,
@@ -30,10 +29,39 @@ test("effective damage excludes overkill and shares net alien kills between owne
   assert.equal(sum(regenerated.creditedKills.defender)+sum(regenerated.creditedKills["support:1"]),net);
 });
 
+test("a merged cell splits damage by owner, fires once per segment and ignores reinforcement arrival order",()=>{
+  const force=(id,count,allAttack,ownerId=id)=>({
+    id,ownerId,army:{[unit]:count},bonuses:{allAttack},formation:[{unit,count,row:4,column:6}],
+  });
+  const support=[force("a",40,100),force("b",30,0),force("b-second",5,0,"b")];
+  const encounter=defenderContingents=>fight({"Alien Infantry":100},{[unit]:25},null,{},{
+    attackerIsAlien:true,playerDefense:true,trackEffectiveDamage:true,trace:true,random:()=>0,maxRounds:1,
+    defenderFormation:[{unit,count:25,row:1,column:3}],defenderContingents,
+  });
+  const battle=encounter(support);
+  assert.deepEqual(battle,encounter([...support].reverse()));
+  const [round]=battle.report;
+  const [cell]=round.start[1];
+  assert.equal(round.start[1].length,1);
+  assert.deepEqual([cell.count,cell.row,cell.column],[100,1,3]);
+  const strike=round.events.find(event=>event.sourceSide===0&&event.ownership);
+  assert.deepEqual(strike.ownership.map(part=>[part.contingentId,part.appliedDamage/strike.appliedDamage]),[
+    [null,.25],["a",.4],["b",.3],["b-second",.05],
+  ]);
+  const volleys=round.events.filter(event=>event.sourceSide===1&&event.outgoing);
+  assert.equal(volleys.length,2);
+  const damage=volleys[0].outgoing.map(part=>part.baseDamage);
+  assert.equal(damage[1]/damage[0],3.2);
+  assert.equal(Object.values(battle.creditedKills).reduce((total,army)=>total+sum(army),0),
+    100-sum(battle.survivors)+100-sum(battle.defenderSurvivors)-Object.values(battle.contingentSurvivors)
+      .reduce((total,army)=>total+sum(army),0));
+});
+
 test("invasion resolves two defeats, three combined contingents, treatment and permanent reports atomically",()=>{
   const dir=mkdtempSync(join(tmpdir(),"invasion-defense-"));
   process.env.DATABASE_PATH=join(dir,"game.sqlite");
   const game=new(require("../database/database"))();
+  const SQLite=require("better-sqlite3");
   const sql=new SQLite(process.env.DATABASE_PATH);
   const realNow=Date.now;
   const start=Date.UTC(2031,0,4,12);
@@ -98,16 +126,16 @@ test("invasion resolves two defeats, three combined contingents, treatment and p
     assert.equal(combined.defeats,1);
     assert.equal(combined.victory,true);
     assert.deepEqual(combined.owners.map(owner=>owner.userId),[home,b,c]);
-    assert.equal(combined.report[0].start[1].length,2);
+    assert.equal(combined.report[0].start[1].length,1);
+    assert.deepEqual(combined.report[0].start[1][0].owners,[
+      {contingentId:"stationed:"+s1.missionId,count:40},
+      {contingentId:"stationed:"+s2.missionId,count:40},
+    ]);
     assert.equal(combined.owners[0].points,0);
     assert.ok(combined.owners[1].effectiveDamage>0);
     assert.ok(combined.owners[2].effectiveDamage>0);
-    const damagePerUnit=id=>{
-      const event=combined.report[0].events.find(row=>row.sourceSide===1&&row.baseDamage>0&&
-        combined.report[0].start[1][row.sourceGroup].contingentId==="stationed:"+id);
-      return event.baseDamage/event.units;
-    };
-    assert.ok(damagePerUnit(s2.missionId)>damagePerUnit(s1.missionId));
+    const volley=combined.report[0].events.find(row=>row.sourceSide===1&&row.outgoing?.length===2);
+    assert.ok(volley.outgoing[1].baseDamage>volley.outgoing[0].baseDamage);
     for(const owner of combined.owners){
       const wounded=owner.armies.reduce((n,army)=>n+sum(army.wounded),0);
       const hospital=sql.prepare("SELECT wounded FROM hospital_entries WHERE source='saturday-invasion' AND user_id=? AND created_at=?").all(owner.userId,now);
@@ -124,7 +152,7 @@ test("invasion resolves two defeats, three combined contingents, treatment and p
     now+=120000;arrivals();
     const three=latest(home);
     assert.equal(three.owners.length,4);
-    assert.equal(three.report[0].start[1].length,3);
+    assert.equal(three.report[0].start[1].length,1);
     for(const [id,march] of [[b,s1],[c,s2],[d,late]]){
       const row=sql.prepare("SELECT returned_at FROM alliance_reinforcements WHERE id=?").get(march.missionId);
       if(row.returned_at==null)assert.ok(game.recallAllianceReinforcement(id,march.missionId).returnsAt);
