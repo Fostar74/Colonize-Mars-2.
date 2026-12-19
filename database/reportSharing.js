@@ -149,6 +149,7 @@ function snapshot(db,game,userId,type,id,language,structured=false){
     value(t("Knight level","Ниво на рицаря"),knight.level);
     for(const item of Object.values(knight.equipped||{}))equipment(item);
   }
+  value(t("Mars Landing Tokens","Жетони за кацане на Марс"),result.landingTokens);
   value(t("Green crystals","Зелени кристали"),result.greenCrystals);
   value(t("Red crystals","Червени кристали"),result.redCrystals);
   equipment(result.equipmentReward);

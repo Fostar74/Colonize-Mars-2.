@@ -146,6 +146,7 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
       setDefense.run(JSON.stringify(fixture),level);
       setArmy.run('{"Railgunner":50000}',user);
       const boosted=level===20;
+      const beforeTokens=game.getTokens(user).balance;
       const march=game.attackAlienBase(user,level,{Railgunner:50000},[{unit:"Railgunner",count:50000,row:1}],true,undefined,boosted);
       assert.ok(march.missionId,march.error);
       const raw=report.get(march.missionId).result, stored=JSON.parse(raw);
@@ -155,6 +156,8 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
       assert.equal(stored.xpEarned,level*1000*(boosted?2:1));
       const baseReward=require("../database/alienMissionRules").secondaryReward(level,march.missionId);
       assert.equal(stored.reward.amount,baseReward.amount*(boosted?2:1));
+      assert.equal(stored.landingTokens,level*(boosted?2:1));
+      assert.equal(game.getTokens(user).balance-beforeTokens,stored.landingTokens);
       if(boosted){
         assert.equal(stored.rewardMultiplier,2);
         assert.notEqual(stored.bonusEquipmentReward.id,stored.equipmentReward.id);
@@ -179,6 +182,7 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     setDefense.run(JSON.stringify(defeated),20);
     setArmy.run('{"Railgunner":100}',user);
     const beforeXp=sql.prepare("SELECT xp FROM player_talents WHERE user_id=?").pluck().get(user);
+    const beforeDefeatTokens=game.getTokens(user).balance;
     const lost=game.attackAlienBase(user,20,{Railgunner:100},[{unit:"Railgunner",count:100,row:1}],true,undefined,true);
     assert.ok(lost.missionId,lost.error);
     const defeat=JSON.parse(report.get(lost.missionId).result);
@@ -191,6 +195,8 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     assert.equal(defeat.reward,undefined);
     assert.equal(defeat.equipmentReward,undefined);
     assert.equal(defeat.redCrystals,undefined);
+    assert.equal(defeat.landingTokens,undefined);
+    assert.equal(game.getTokens(user).balance,beforeDefeatTokens);
     game.resolveAlienMissions(user);
     assert.equal(sql.prepare("SELECT xp FROM player_talents WHERE user_id=?").pluck().get(user)-beforeXp,defeat.xpEarned);
     const old=JSON.stringify({victory:false,knights:{defender:false},defenderSurvivors:{"Alien Infantry":10}});
