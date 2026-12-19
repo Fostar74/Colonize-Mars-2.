@@ -37,7 +37,6 @@ import useAllianceMessageReads from "../utils/useAllianceMessageReads";
 import {useNotificationReads} from "../utils/useNotificationReads";
 import labyrinthKnightArt from "../images/cyber-knight-continues.jpg";
 import labyrinthMonsterArt from "../images/labyrinth-monster.svg";
-import labyrinthCavernArt from "../images/labyrinth-cavern.svg";
 import AVATARS from "../shared/avatarCatalog";
 import PlayerAvatar from "../shared/PlayerAvatar";
 // Restore the original Mars aircraft artwork on both desktop and mobile.
@@ -561,7 +560,7 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
             <button type="button" onClick={()=>setLabyrinthInside(true)} style={{background:"linear-gradient(90deg,#a94a18,#e29c39)",color:"white",padding:"17px 36px",borderRadius:10,fontWeight:900,fontSize:20}}>{t("OPEN GATE AND ENTER","ОТВОРИ ПОРТАТА И ВЛЕЗ")}</button>
           </div>
         </div>:<>
-        <div style={{border:"2px solid #5477aa",borderRadius:14,padding:16,background:"linear-gradient(#08122355,#05091599),url("+labyrinthCavernArt+") center/cover",overflow:"hidden",position:"relative",minHeight:330}}>
+        <div style={{border:"2px solid #5477aa",borderRadius:14,padding:16,background:"linear-gradient(180deg,#081223,#101c2e 55%,#050915)",overflow:"hidden",position:"relative",minHeight:330}}>
           <div style={{textAlign:"center",fontWeight:900,color:"#ffe2a3",marginBottom:8}}>{labyrinthBattle?t("UNDERGROUND CHAMBER","ПОДЗЕМНА ЗАЛА")+" "+Math.ceil(labyrinthBattle.room/10)+"-"+(((labyrinthBattle.room-1)%10)+1)+" · "+t("ROUND","РУНД")+" "+(labyrinthBattle.round+1):t("UNDERGROUND CHAMBER","ПОДЗЕМНА ЗАЛА")+" "+labyrinth.stage+"-"+labyrinth.chamber}</div>
           {labyrinthImpact>0&&labyrinthBusy&&<div key={"blast"+labyrinthImpact} aria-hidden="true" style={{position:"absolute",left:"12%",right:"12%",top:"56%",height:15,pointerEvents:"none",zIndex:7}}>
             <span style={{position:"absolute",left:0,top:0,width:55,height:12,borderRadius:"50%",background:"linear-gradient(90deg,#05a7ff,#b5ffff,#fff)",boxShadow:"0 0 16px 7px #00c9ff,0 0 35px 14px #007fff",animation:"labyrinthBolt .8s ease-in forwards"}}/>
