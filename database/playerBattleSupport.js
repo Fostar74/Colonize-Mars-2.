@@ -43,7 +43,8 @@ function send(db,game,owner,missionId,army,now,formationSlot,includeCyberKnight=
         !Object.hasOwn(playerTypes,unit)||!Number.isSafeInteger(count)||count<1||count>(current.army[unit]||0))||
       armyPopulation(army)>marchLimit)return {error:"Choose available troops within the march population limit."};
     const distance=Math.max(Math.abs(current.castle.x-attack.x),Math.abs(current.castle.y-attack.y));
-    const travel=Math.min(3600000,Math.max(1,distance)*60000);
+    const duration=Math.min(3600000,Math.max(1,distance)*60000);
+    const travel=game.vipTravel?.(owner,duration,now)??duration;
     if(now+travel>attack.arrives_at)return {error:"Reinforcements would arrive too late."};
     if(includeCyberKnight&&game.knightMissionBusy(owner))return {error:"Cyber Knight is already on a mission."};
     const snapshot=game.reinforcementFormation(owner,army,formationSlot);

@@ -1,3 +1,5 @@
+import "./LabyrinthEntrance.css";
+import marketProducts from "../shared/allianceMarket";
 import LabyrinthCrystals from "../shared/LabyrinthCrystals";
 import {canStartHospitalTreatment} from "../shared/hospitalTreatment";
 import {IncomingAttackTiming,incomingAttacker} from "../shared/IncomingAttacks";
@@ -113,7 +115,7 @@ function MarketPanel() {
   </section>;
   return <div style={{color:"#f5f0e6"}}>
     <p>{t("Create a barter offer. Offered resources are reserved until it is accepted or you cancel it. Both players need a level 3 Cargo Depot.","Създай бартерна оферта. Предложените ресурси се запазват, докато бъде приета или отменена. И двамата играчи трябва да имат Товарно депо ниво 3.")}</p>
-    <p>{t("Transaction capacity","Капацитет на сделка")}: {limits.transaction.toLocaleString(locale)} · {t("Daily transfer limit","Дневен лимит за изпращане на ресурси")}: {limits.daily.toLocaleString(locale)}</p>
+    <p>{t("Transaction capacity","Капацитет на сделка")}: {limits.transaction.toLocaleString(locale)} · {t("Daily transfer limit","Дневен лимит за изпращане на ресурси")}: {Number(limits.used||0).toLocaleString(locale)} / {limits.daily.toLocaleString(locale)}</p>
     {inputGrid(offered,setOffered,t("You offer","Ти предлагаш"))}
     {inputGrid(requested,setRequested,t("You request in exchange","Искаш в замяна"))}
     <button type="button" disabled={busy||total(offered)<=0||total(requested)<=0||total(offered)>limits.transaction||total(requested)>limits.transaction}
@@ -145,6 +147,7 @@ function HospitalPanel() {
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
   const [tick,setTick]=useState(Date.now());
+  const [speedups,setSpeedups]=useState({});
   const userId=sessionStorage.getItem("userId");
   const api=(process.env.REACT_APP_API_URL||window.location.origin).replace(/\/$/,"");
   const headers={"Content-Type":"application/json",Authorization:"Bearer "+sessionStorage.getItem("authToken")};
@@ -153,6 +156,7 @@ function HospitalPanel() {
     const data=await response.json();if(!response.ok)throw Error(data.message||"Hospital unavailable.");
     setEntries(data.entries||[]);
     setReady(data.ready||{});
+    setSpeedups(data.speedups||{});
   };
   useEffect(()=>{refresh().catch(error=>setNotice(error.message));const timer=setInterval(()=>{setTick(Date.now());refresh().catch(()=>{});},5000);return()=>clearInterval(timer);},[]);
   const treat=async()=>{
@@ -164,6 +168,16 @@ function HospitalPanel() {
       setNotice(data.queued?t("Treatment queued after the current batch.","Лечението е добавено след текущата опашка."):t("Treatment started. The recovery time is shown above.","Лечението започна. Времето за възстановяване е показано по-горе."));
       window.dispatchEvent(new Event("game-progress-updated"));
     }catch(error){setNotice(error.message);}finally{setBusy(false);}
+  };
+  const applySpeedup=async(item)=>{
+    setBusy(true);setNotice("");
+    try{
+      const response=await fetch(api+"/inventory/use-item",{method:"POST",headers,body:JSON.stringify({userId,item,amount:1})});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.message);
+      await refresh();
+      window.dispatchEvent(new Event("game-progress-updated"));
+    }catch(error){setNotice(label(error.message));}finally{setBusy(false);}
   };
   const mobilize=async(unit)=>{
     setBusy(true);setNotice("");
@@ -235,6 +249,10 @@ function HospitalPanel() {
     {!!waiting.length&&<button type="button" disabled={busy} onClick={treat} style={{padding:"11px 18px",border:0,borderRadius:7,color:"white",fontWeight:"bold",background:"#26853a",cursor:busy?"wait":"pointer",opacity:busy?.7:1}}>
       {busy?t("Adding to treatment queue…","Добавяне в опашката за лечение…"):active?t("Queue wounded troops","Добави ранените в опашката"):t("Treat wounded troops","Лекувай ранените войници")}
     </button>}
+    {Object.entries(speedups).filter(([,count])=>count>0).map(([item,count])=><button key={item}
+      type="button" disabled={!active||busy} onClick={()=>applySpeedup(item)}>
+      {t(marketProducts[item].label,marketProducts[item].bg,marketProducts[item].ru)} · {count}
+    </button>)}
     <p style={{fontSize:12,marginBottom:0}}>{t("Only 30% of troops lost in alien base and player battles are sent here. Treatment is free and takes the same time as training those units. Alien Invasion sends all casualties to the hospital. Remaining invasion casualties return automatically when your alliance finishes.","В болницата отиват 30% от загубените войници при битки с извънземни бази и играчи. Лечението е безплатно и отнема същото време като обучението на тези единици. Всички ранени от Извънземното нашествие отиват в болницата. Останалите ранени от нашествието се връщат автоматично, когато алиансът приключи участието си.")}</p>
   </div>;
 }
@@ -514,7 +532,7 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
       <summary>{t("🟠 Orange Empire","🟠 Orange Empire")}</summary>
       <OrangeEmpireRules />
     </details>
-    <div style={{marginTop:18,padding:20,border:"1px solid #6576b3",borderRadius:14,background:"linear-gradient(120deg,#111729,#39243c)",textAlign:"center"}}>
+    <div className="labyrinth-event-card" style={{"--labyrinth-art":"url(/alliance-art/market-labyrinth_attempt.webp)"}}>
       <h2>⚔️ {t("Underground Labyrinth","Подземен лабиринт")}</h2>
       <p>{t("30 floors · 10 chambers per floor · Player-controlled combat","30 нива · 10 зали на ниво · Битки, управлявани от играча")}</p>
       <button type="button" onClick={()=>{setLabyrinthOpen(true);setLabyrinthInside(Boolean(labyrinthBattle));}} style={{padding:"15px 32px",fontSize:18,fontWeight:900,background:"#ae6b27",color:"white",borderRadius:10}}>🚪 {labyrinthBattle?t("Continue battle","Продължи битката"):t("ENTER THE LABYRINTH","ВЛЕЗ В ЛАБИРИНТА")}</button>
@@ -536,14 +554,12 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
         <div style={{display:"flex",gap:5,marginBottom:14}}>
           {Array.from({length:10},(_,i)=><div key={i} title={String(i+1)} style={{flex:1,textAlign:"center",borderRadius:5,padding:"7px 0",fontSize:12,fontWeight:700,background:i+1<labyrinth.chamber?"#286b59":i+1===labyrinth.chamber?"#7952a8":"#262334",border:"1px solid #5e5275"}}>{i+1}</div>)}
         </div>
-        {!labyrinthInside?<div style={{minHeight:"min(65vh,680px)",display:"grid",placeItems:"center",border:"2px solid #826147",borderRadius:16,background:"linear-gradient(#0008,#0009),url("+labyrinthCavernArt+") center/cover",textAlign:"center",padding:24}}>
+        {!labyrinthInside?<div className="labyrinth-gate" style={{"--labyrinth-art":"url(/earth-map/labyrinth-gate.webp)"}}>
           <div>
-            <div style={{fontSize:75,textShadow:"0 0 25px #f59e45",animation:"labyrinthPortalPulse 2s ease-in-out infinite alternate"}}>🚪</div>
             <h2 style={{fontSize:"clamp(24px,4vw,42px)",color:"#ffe5b5"}}>{t("The entrance to the underground chamber","Вход към подземната зала")} {labyrinth.stage}-{labyrinth.chamber}</h2>
             <p>{t("Behind the gate awaits","Зад портата те очаква")} <strong>{label(labyrinth.monster?.name)}</strong>. {t("Enter to face it.","Влез, за да се изправиш срещу него.")}</p>
             <button type="button" onClick={()=>setLabyrinthInside(true)} style={{background:"linear-gradient(90deg,#a94a18,#e29c39)",color:"white",padding:"17px 36px",borderRadius:10,fontWeight:900,fontSize:20}}>{t("OPEN GATE AND ENTER","ОТВОРИ ПОРТАТА И ВЛЕЗ")}</button>
           </div>
-          <style>{`@keyframes labyrinthPortalPulse{from{transform:scale(.94);filter:brightness(.7)}to{transform:scale(1.06);filter:brightness(1.4)}}`}</style>
         </div>:<>
         <div style={{border:"2px solid #5477aa",borderRadius:14,padding:16,background:"linear-gradient(#08122355,#05091599),url("+labyrinthCavernArt+") center/cover",overflow:"hidden",position:"relative",minHeight:330}}>
           <div style={{textAlign:"center",fontWeight:900,color:"#ffe2a3",marginBottom:8}}>{labyrinthBattle?t("UNDERGROUND CHAMBER","ПОДЗЕМНА ЗАЛА")+" "+Math.ceil(labyrinthBattle.room/10)+"-"+(((labyrinthBattle.room-1)%10)+1)+" · "+t("ROUND","РУНД")+" "+(labyrinthBattle.round+1):t("UNDERGROUND CHAMBER","ПОДЗЕМНА ЗАЛА")+" "+labyrinth.stage+"-"+labyrinth.chamber}</div>
@@ -1228,6 +1244,7 @@ function Game() {
           </section>
           <div style={{display:"flex",gap:18,flexWrap:"wrap"}}>
             <span>{t("Alliance","Алианс")}: {playerMenu.alliance||"—"}</span>
+            {Object.hasOwn(playerMenu,"lastSeenAt")&&<span>{t("Last active","Последна активност","Последняя активность")} · {playerMenu.lastSeenAt?new Date(playerMenu.lastSeenAt).toLocaleString(locale,{timeZone:"UTC"})+" UTC":t("No recorded activity","Няма записана активност","Нет записей об активности")}</span>}
             {Number.isFinite(Number(playerMenu.rank))&&<span>{t("Rank","Място")}: {Number(playerMenu.rank)}</span>}
             {Number.isFinite(Number(playerMenu.points))&&<span>{t("XP","Опит")}: {Number(playerMenu.points).toLocaleString(locale)}</span>}
           </div>

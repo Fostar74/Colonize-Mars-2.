@@ -32,6 +32,7 @@ const earthChapter = require("./earthChapter");
 const stationRules=require("./earthStationRules");
 const orangeRace=require("./orangeEmpireRace");
 const alienMissionRules=require("./alienMissionRules");
+const vip=require("./vip");
 const fortress = require("./hiddenFortress");
 const orangeEmpire = require("./orangeEmpire");
 const orangeEmpireCombat = require("./orangeEmpireCombat");
@@ -89,32 +90,21 @@ function combatProtocolBonuses(value) {
 
 function settleDueUnitUpgrades(unitUpgrades,upgradeJobs,now) {
   const earned=[];
-  let [activeUpgrade, queuedUpgrade] = upgradeJobs;
-  // Previously both slots could run independently. Honor their existing deadlines.
-  if (queuedUpgrade?.endsAt != null && queuedUpgrade.endsAt <= now &&
-      (!activeUpgrade || queuedUpgrade.endsAt < activeUpgrade.endsAt)) {
-    const previousActive = activeUpgrade;
-    activeUpgrade = queuedUpgrade;
-    queuedUpgrade = previousActive;
+  const queue=upgradeJobs.filter(Boolean);
+  // Honor old independent upgrade deadlines during the transition to a queue.
+  if(queue[1]?.endsAt!=null&&queue[1].endsAt<=now&&queue[1].endsAt<queue[0].endsAt){
+    [queue[0],queue[1]]=[queue[1],queue[0]];
   }
-  if (!activeUpgrade && queuedUpgrade) {
-    activeUpgrade = queuedUpgrade;
-    queuedUpgrade = null;
-  }
-  while (activeUpgrade && activeUpgrade.endsAt <= now) {
-    const { unit, stat, level, completionXp, endsAt } = activeUpgrade;
-    const stats = unitUpgrades[unit] || {attack:1,defense:1};
-    stats[stat] = Math.max(Number(stats[stat] || 1), level);
-    unitUpgrades[unit] = stats;
+  while(queue[0]?.endsAt<=now){
+    const {unit,stat,level,completionXp,endsAt}=queue.shift();
+    const stats=unitUpgrades[unit]||{attack:1,defense:1};
+    stats[stat]=Math.max(Number(stats[stat]||1),level);
+    unitUpgrades[unit]=stats;
     earned.push(completionXp);
-    activeUpgrade = queuedUpgrade;
-    queuedUpgrade = null;
-    if (activeUpgrade && activeUpgrade.endsAt == null) {
-      activeUpgrade.endsAt = endsAt + activeUpgrade.durationMs;
-    }
+    if(queue[0]&&queue[0].endsAt==null)queue[0].endsAt=endsAt+queue[0].durationMs;
   }
-  upgradeJobs[0] = activeUpgrade || null;
-  upgradeJobs[1] = queuedUpgrade || null;
+  upgradeJobs.splice(0,upgradeJobs.length,...queue);
+  while(upgradeJobs.length<2)upgradeJobs.push(null);
   return earned;
 }
 
@@ -195,6 +185,7 @@ function disbandEmptyAlliance(allianceId,game){
 }
 
 function initializeDatabase() {
+  vip.migrate(db);
   try {
     console.log("Initializing database...");
 
@@ -926,6 +917,17 @@ class DatabaseManager {
   }
 
   // All economy changes are server-authoritative and performed in SQLite transactions.
+  vipExpiry(userId,at=Date.now()) { return vip.expiry(db,userId,at); }
+  vipBonus(userId,at) { return this.vipExpiry(userId,at)?10:0; }
+  vipTravel(userId,duration,at) {
+    return this.vipExpiry(userId,at)?Math.ceil(duration/1.2):duration;
+  }
+  vipActivity(viewerId,targetId) {
+    return this.vipExpiry(viewerId)
+      ? {lastSeenAt:db.prepare("SELECT last_seen_at FROM player_activity WHERE user_id=?").get(targetId)?.last_seen_at??null}
+      : {};
+  }
+
   runtime(userId) {
     db.prepare("INSERT OR IGNORE INTO game_runtime(user_id, production_at) VALUES (?, ?)").run(userId, Date.now());
     return db.prepare("SELECT * FROM game_runtime WHERE user_id = ?").get(userId);
@@ -1068,6 +1070,7 @@ class DatabaseManager {
         labyrinthCrystals: this.getPersonalLabyrinthCrystals(userId),
         productionPerHour: Object.fromEntries(Object.entries(rates).map(([key, name]) => [key, baseProductionPerHour(structures[name]) * productionMultiplier])),
         productionRates: Object.fromEntries(Object.entries(rates).map(([key,name]) => [key, Math.round(mineProductionPerTick(structures[name]) * productionMultiplier * 10) / 100])),
+        vipExpiresAt:this.vipExpiry(userId,now),
         serverTime: now
       };
     })();
@@ -1084,7 +1087,7 @@ class DatabaseManager {
       const current = this.syncGame(userId);
       if (!current) return { error: "Player progress not found." };
       const buildingQueue = current.buildingQueue || (current.queuedBuildingJob ? [current.queuedBuildingJob] : []);
-      if (current.buildingJob && buildingQueue.length >= 2) return { error: "Construction queue is full (3 total buildings)." };
+      if (current.buildingJob && buildingQueue.length >= (current.vipExpiresAt?3:2)) return { error: "Construction queue is full." };
       const queuedLevels = buildingQueue.filter(job => job.name === name).length;
       const level = Number(current.structures[name] || 0) + (current.buildingJob?.name === name ? 1 : 0) + queuedLevels;
       if (level >= maxLevel) return { error: "Maximum building level reached." };
@@ -1191,13 +1194,13 @@ class DatabaseManager {
 
   upgradeUnit(userId,unit,stat,slot){
     const {categories,upgradeDuration,unitUpgradeDetails}=require("../src/shared/unitEconomy");
-    if(!Object.values(categories).some(group=>group.includes(unit))||!["attack","defense"].includes(stat)||![0,1].includes(slot))return {error:"Invalid upgrade selection."};
+    if(!Object.values(categories).some(group=>group.includes(unit))||!["attack","defense"].includes(stat)||![0,1,2].includes(slot))return {error:"Invalid upgrade selection."};
     return db.transaction(()=>{
       const current=this.syncGame(userId);
       if(!current)return {error:"Player not found."};
       const jobs=[...current.upgradeJobs];
-      const nextSlot = jobs[0] ? 1 : 0;
-      if(jobs[nextSlot])return {error:"This upgrade slot is occupied."};
+      const nextSlot=jobs.filter(Boolean).length;
+      if(nextSlot>=(current.vipExpiresAt?3:2))return {error:"This upgrade slot is occupied."};
       if(jobs.some(j=>j&&j.unit===unit&&j.stat===stat))return {error:"This unit stat is already upgrading."};
       const level=Number(current.unitUpgrades[unit]?.[stat]||1);
       const specific=unitUpgradeDetails(unit,stat,level,current.allianceBonuses.discount,current.allianceBonuses.speed);
@@ -1295,7 +1298,7 @@ class DatabaseManager {
   }
 
   cancelUnitUpgrade(userId, slot) {
-    if (![0, 1].includes(slot)) return {error:"Invalid upgrade slot."};
+    if (![0, 1, 2].includes(slot)) return {error:"Invalid upgrade slot."};
     return db.transaction(() => {
       const current = this.syncGame(userId);
       if (!current) return {error:"Player not found."};
@@ -1323,13 +1326,8 @@ class DatabaseManager {
       }
       const cancellation = this.refundCancelledMilitaryJob(userId,current,refund);
       if (cancellation.error) return cancellation;
-      jobs[slot] = null;
-      // If the active job was cancelled, immediately activate the queued one.
-      if (slot === 0 && jobs[1]) {
-        jobs[0] = jobs[1];
-        jobs[1] = null;
-        if (jobs[0].endsAt == null) jobs[0].endsAt = Date.now() + jobs[0].durationMs;
-      }
+      jobs.splice(slot,1);
+      if(jobs[0]&&jobs[0].endsAt==null)jobs[0].endsAt=Date.now()+jobs[0].durationMs;
       db.prepare("UPDATE game_runtime SET upgrade_jobs=? WHERE user_id=?").run(JSON.stringify(jobs),userId);
       db.prepare("UPDATE game_progress SET resources=?,last_saved=CURRENT_TIMESTAMP WHERE user_id=?").run(JSON.stringify(current.resources),userId);
       return {...current,upgradeJobs:jobs,resources:current.resources};
@@ -1806,7 +1804,7 @@ class DatabaseManager {
     const cyberKnights=db.prepare("SELECT u.id,u.username,COALESCE(ar.knight_level,1) AS knightLevel,COALESCE(ar.prestige,0) AS prestige,p.avatar_id AS avatarId,avatar.version AS avatarVersion FROM users u LEFT JOIN alien_rewards ar ON ar.user_id=u.id LEFT JOIN player_profiles p ON p.user_id=u.id LEFT JOIN player_avatar_images avatar ON avatar.user_id=u.id WHERE u.id NOT IN (SELECT user_id FROM retired_accounts) ORDER BY knightLevel DESC,prestige DESC,u.username COLLATE NOCASE").all();
     for(const row of players)row.commanderLevel=this.playerLevel(row.points);
     for(const row of [...players,...cyberKnights]){
-      Object.assign(row,staffFields(row.id));
+      Object.assign(row,staffFields(row.id),this.vipActivity(userId,row.id));
       if(row.id===earthWinner?.userId)row.earthDefender=true;
     }
     if(process.env.ORANGE_EMPIRE_ENABLED==="true"){
@@ -1953,7 +1951,7 @@ class DatabaseManager {
       for(const [unit,n] of Object.entries(units))progress.army[unit]-=n;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(progress.army),userId);
       const now=Date.now();
-      const travelMs=this.invasionSupportArrival(recipientId,now)?30000:armyTravelDuration(60000,units,this.protocolBonus(userId,"Rapid Deployment"));
+      const travelMs=this.invasionSupportArrival(recipientId,now)?30000:this.vipTravel(userId,armyTravelDuration(60000,units,this.protocolBonus(userId,"Rapid Deployment")),now);
       const result=db.prepare(`INSERT INTO alliance_reinforcements(alliance_id,sender_id,recipient_id,units,launched_at,arrives_at,formation_snapshot,knight_level,combat_profile_version)
         VALUES (?,?,?,?,?,?,?,?,?)`).run(members[0].alliance_id,userId,recipientId,JSON.stringify(units),now,now+travelMs,snapshot?JSON.stringify(snapshot):null,includeCyberKnight?this.knightLevelForReport(userId):0,combatProfileVersion);
       this.sideQuests.record(userId,"path","defender");
@@ -2022,7 +2020,7 @@ class DatabaseManager {
     const buffs=db.prepare("SELECT kind,expires_at FROM alliance_market_buffs WHERE user_id=? AND expires_at>?").all(userId,now);
     buffs.push(...db.prepare(`SELECT effect || '_' || percent AS kind,expires_at FROM market_boost_windows
       WHERE user_id=? AND starts_at<=? AND expires_at>?`).all(userId,now,now));
-    return {points:wallet.points,donationsRemaining:20-(wallet.donation_date===today?wallet.donations_today:0),treasury:JSON.parse(treasury.resources),...this.researchState(allianceId),buffs};
+    return {vipExpiresAt:this.vipExpiry(userId,now),fortressRecoverable:fortress.catchup(db,userId,now).buyable,points:wallet.points,donationsRemaining:20-(wallet.donation_date===today?wallet.donations_today:0),treasury:JSON.parse(treasury.resources),...this.researchState(allianceId),buffs};
   }
   donateAlliance(userId,resource,amount=100){
     if(amount!==100&&amount!==1000)return {error:"Choose a donation amount of 100 or 1,000."};
@@ -2098,9 +2096,16 @@ class DatabaseManager {
       this.settleAllianceMines();
       const e=this.allianceEconomy(userId,member.alliance_id);
       if(e.points<product.cost)return {error:"Not enough alliance points."};
-      const inventory=this.getInventory(userId);
-      inventory.items[item]=(inventory.items[item]||0)+1;
-      db.prepare("UPDATE inventory_reserves SET items=? WHERE user_id=?").run(JSON.stringify(inventory.items),userId);
+      const now=Date.now();
+      if(item==="fortress_attempt"){
+        if(!fortress.addCatchup(db,userId,now))return {error:"No missed Fortress attempts are available."};
+      }else if(item==="vip"){
+        vip.extend(db,userId,now);
+      }else{
+        const inventory=this.getInventory(userId);
+        inventory.items[item]=(inventory.items[item]||0)+1;
+        db.prepare("UPDATE inventory_reserves SET items=? WHERE user_id=?").run(JSON.stringify(inventory.items),userId);
+      }
       db.prepare("UPDATE alliance_wallets SET points=points-? WHERE user_id=?").run(product.cost,userId);
       return {item,inventory:this.getInventory(userId),economy:this.allianceEconomy(userId,member.alliance_id)};
     }).immediate();
@@ -2112,14 +2117,18 @@ class DatabaseManager {
   useInventoryItem(userId,item,amount,requestId){
     const catalog={landing:"token",attack:"buff",health:"buff",protection:"buff",protocol_reset:"reset"};
     if(item==="alien_double_reward")return {error:"Select this item when sending an Alien Base attack."};
-    if(item==="rename_commander"||item!=="landing"&&!Object.hasOwn(marketProducts,item))return {error:"This item cannot be used."};
-    const {effect,percent,tokens}=marketProducts[item]||{};
+    if(item==="vip"||item==="rename_commander"||item!=="landing"&&!Object.hasOwn(marketProducts,item))return {error:"This item cannot be used."};
+    const {effect,percent,tokens,hours}=marketProducts[item]||{};
     const bulkAlien=effect==="alien";
     if(effect&&!bulkAlien&&amount!==1)return {error:"Activate one item at a time."};
     if(!Number.isSafeInteger(amount)||amount<1||(!bulkAlien&&amount>10000))return {error:"Enter a valid item quantity."};
     if(bulkAlien&&(amount>1||requestId!==undefined)&&!this.validMobilizationRequest(requestId))return {error:"Invalid activation request."};
     return db.transaction(()=>{
       this.advanceCampaignTimeline();
+      if(effect==="fortress"){
+        if(!fortress.addCatchup(db,userId,Date.now(),true))return {error:"No Fortress recovery item is available this week."};
+        return {item,amount,inventory:this.getInventory(userId)};
+      }
       const inventory=this.getInventory(userId);
       if(bulkAlien&&this.hasMobilized(userId,"alien_attempt",requestId))return {item,amount:0,inventory,alreadyActivated:true};
       if(Number(inventory.items[item]||0)<amount)return {error:"You do not have that many items."};
@@ -2134,7 +2143,14 @@ class DatabaseManager {
         if(!Object.values(this.playerTalents(userId).talents).some(tier=>Number(tier)>0))return {error:"No Commander Protocol points are allocated."};
         db.prepare("UPDATE player_talents SET talents='{}' WHERE user_id=?").run(userId);
       }
-      if (percent) {
+      if(effect==="healing"){
+        const now=Date.now();
+        if(!db.prepare("SELECT 1 FROM hospital_entries WHERE user_id=? AND status='healing' AND heals_at>?").get(userId,now))
+          return {error:"No hospital treatment is in progress."};
+        db.prepare("UPDATE hospital_entries SET heals_at=heals_at-? WHERE user_id=? AND status='healing' AND heals_at>?")
+          .run(hours*hour,userId,now);
+        this.getHospital(userId);
+      }else if (percent) {
         const now=Date.now();
         if (db.prepare("SELECT 1 FROM market_boost_windows WHERE user_id=? AND effect=? AND percent=? AND expires_at>?").get(userId,effect,percent,now))
           return {error:"This booster is already active."};
@@ -2405,7 +2421,7 @@ class DatabaseManager {
   getInventory(userId) {
     db.prepare("INSERT OR IGNORE INTO inventory_reserves(user_id,resources,army,items) VALUES (?,?,?,?)").run(userId,JSON.stringify({Gold:10000,Iron:10000,Water:10000,Solar:10000}),"{}","{}");
     const row=db.prepare("SELECT resources,army,items FROM inventory_reserves WHERE user_id=?").get(userId);
-    return {resources:JSON.parse(row.resources),army:JSON.parse(row.army),items:JSON.parse(row.items||"{}"),boosters:{universalForge:this.getUserEquipment(userId)?.craftingPoints?.Universal || 0}};
+    return {resources:JSON.parse(row.resources),army:JSON.parse(row.army),items:JSON.parse(row.items||"{}"),fortressItems:fortress.catchup(db,userId,Date.now()).inventory,boosters:{universalForge:this.getUserEquipment(userId)?.craftingPoints?.Universal || 0}};
   }
 
   withdrawInventory(userId,kind,name,amount) {
@@ -2536,7 +2552,7 @@ class DatabaseManager {
       if(Number(current.army["Rover Scout"]||0)<quantity)return {error:"Not enough Rover Scouts available."};
       current.army["Rover Scout"]-=quantity;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
-      const now=Date.now(),travelMs=60000;
+      const now=Date.now(),travelMs=this.vipTravel(userId,60000,now);
       const origin={username:current.castle.username,x:current.castle.x,y:current.castle.y};
       const destination={username:target.username,x:target.x,y:target.y};
       const result=db.prepare("INSERT INTO player_scout_missions(user_id,target_user_id,quantity,origin,target,launched_at,arrives_at,returns_at) VALUES(?,?,?,?,?,?,?,?)").run(userId,target.id,quantity,JSON.stringify(origin),JSON.stringify(destination),now,now+travelMs,now+travelMs*2);
@@ -2561,14 +2577,14 @@ class DatabaseManager {
         const casualties=Math.min(mission.quantity,defenders);
         const survivors=mission.quantity-casualties;
         const report={success:survivors>0&&!!target,scoutedAt:mission.arrives_at,
-          lastSeenAt:this.lastPlayerActivity(mission.target_user_id),abandoned:this.isAbandonedBase(mission.target_user_id,mission.arrives_at),
+          abandoned:this.isAbandonedBase(mission.target_user_id,mission.arrives_at),
           sent:mission.quantity,attackerLost:casualties,defenderLost:casualties,survivors};
         if(casualties>0&&target){
           targetArmy["Rover Scout"]=defenders-casualties;
           db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(targetArmy),mission.target_user_id);
         }
         if(report.success){
-          report.resources=unprotectedResources(target.resources);
+          report.resources=unprotectedResources(target.resources,this.vipExpiry(mission.target_user_id,mission.arrives_at)?20000:10000);
           report.resourcesUnprotected=true;
           report.army=targetArmy;
           report.structures=target.structures;
@@ -2588,7 +2604,14 @@ class DatabaseManager {
 
   getPlayerScoutMissions(userId,limit=30) {
     return db.prepare("SELECT * FROM player_scout_missions WHERE user_id=? ORDER BY id DESC LIMIT ?").all(userId,limit)
-      .map(({origin,target,report,...mission})=>({...mission,origin:JSON.parse(origin),target:JSON.parse(target),report:report?readSpyReport(report):null}));
+      .map(({origin,target,report,...mission})=>{
+        const parsed=report?readSpyReport(report):null;
+        if(parsed){
+          delete parsed.lastSeenAt;
+          Object.assign(parsed,this.vipActivity(userId,mission.target_user_id));
+        }
+        return {...mission,origin:JSON.parse(origin),target:JSON.parse(target),report:parsed};
+      });
   }
 
   getFormations(userId) {
@@ -2721,7 +2744,7 @@ class DatabaseManager {
       const now=Date.now();
       // PvP travel: 30 seconds per map square (diagonal movement counts as one square).
       const distance=Math.max(Math.abs(Number(current.castle.x)-Number(target.x)),Math.abs(Number(current.castle.y)-Number(target.y)));
-      const travelMs=Math.max(30000,distance*30000);
+      const travelMs=this.vipTravel(userId,Math.max(30000,distance*30000),now);
       const origin={username:this.findUserById(userId)?.username||current.castle.username,x:current.castle.x,y:current.castle.y};
       const destination={username:target.username,x:target.x,y:target.y};
       const armyData={combatProfileVersion,units:selected,formation:battleFormation,origin,target:destination,includeCyberKnight:includeCyberKnight===true,cyberKnightLevel:includeCyberKnight?Number(db.prepare("SELECT knight_level FROM alien_rewards WHERE user_id=?").get(userId)?.knight_level||1):null};
@@ -2909,8 +2932,8 @@ class DatabaseManager {
       }
       result.attackerWounded=attackerWounded;
       if(Object.keys(attackerWounded).length)this.recordHospitalWounds(mission.attacker_id,"player-attack",mission.id,attackerWounded,"waiting",null,at);
-      const cargo=calculateCargoCapacity(result.activeSurvivors);
-      const loot=result.victory ? calculateLoot(defender.resources,cargo) : {Gold:0,Iron:0,Water:0,Solar:0};
+      const cargo=calculateCargoCapacity(result.activeSurvivors)*(this.vipExpiry(mission.attacker_id,mission.launched_at)?2:1);
+      const loot=result.victory ? calculateLoot(defender.resources,cargo,this.vipExpiry(mission.defender_id,at)?20000:10000) : {Gold:0,Iron:0,Water:0,Solar:0};
       result.cargoCapacity=cargo;
       result.loot=loot;
       result.totalLoot=Object.values(loot).reduce((sum,amount)=>sum+amount,0);
@@ -2996,7 +3019,13 @@ class DatabaseManager {
   }
 
   getCargoDepotLimits(userId) {
-    return cargoDepotLimits(this.syncGame(userId)?.structures?.["Cargo Depot"]);
+    const now=Date.now(),limits=this.tradeLimits(userId,this.syncGame(userId)?.structures?.["Cargo Depot"],now);
+    return {...limits,used:this.resourcesSentToday(userId,now)};
+  }
+
+  tradeLimits(userId,level,now){
+    const limits=cargoDepotLimits(level);
+    return {...limits,daily:limits.daily*(this.vipExpiry(userId,now)?2:1)};
   }
 
   getMarketOffers(userId) {
@@ -3056,7 +3085,7 @@ class DatabaseManager {
       const sender=this.syncGame(userId),receiver=this.syncGame(recipientId);
       if(!sender||!receiver)return {error:"Player base not found."};
       const now=Date.now();
-      const limits=cargoDepotLimits(sender.structures["Cargo Depot"]);
+      const limits=this.tradeLimits(userId,sender.structures["Cargo Depot"],now);
       if(total>limits.transaction)return {error:"Cargo Depot transaction capacity exceeded.",capacity:limits.transaction};
       const sentToday=this.resourcesSentToday(userId,now);
       if(sentToday+total>limits.daily)return {error:"Daily Cargo Depot transfer limit exceeded.",dailyRemaining:Math.max(0,limits.daily-sentToday)};
@@ -3084,7 +3113,7 @@ class DatabaseManager {
       const offered=JSON.parse(offer.offered_resources),requested=JSON.parse(offer.requested_resources);
       const now=Date.now();
       const outgoing=(resources,player,id)=>{
-        const limits=cargoDepotLimits(player.structures["Cargo Depot"]);
+        const limits=this.tradeLimits(id,player.structures["Cargo Depot"],now);
         const amount=keys.reduce((sum,key)=>sum+(Number(resources[key])||0),0);
         return amount<=limits.transaction&&this.resourcesSentToday(id,now)+amount<=limits.daily;
       };
@@ -3263,7 +3292,8 @@ class DatabaseManager {
         return {...row,recoveryAt};
       }),...legacy];
       const wounded={};for(const entry of entries)for(const [unit,count] of Object.entries(entry.wounded||{}))wounded[unit]=(Number(wounded[unit])||0)+Number(count||0);
-      return {entries,wounded,ready:this.healedTroops(userId),totalWounded:Object.values(wounded).reduce((sum,count)=>sum+Number(count||0),0),capacity:null};
+      const items=this.getInventory(userId).items;
+      return {entries,wounded,speedups:{hospital_1h:items.hospital_1h||0,hospital_10h:items.hospital_10h||0},ready:this.healedTroops(userId),totalWounded:Object.values(wounded).reduce((sum,count)=>sum+Number(count||0),0),capacity:null};
     })();
   }
 
@@ -3350,7 +3380,7 @@ class DatabaseManager {
         mobile:this.protocolBonusWithEquipment(attack.user_id,"Mobile Warfare",gearEffects),
         artillery:this.protocolBonusWithEquipment(attack.user_id,"Heavy Artillery",gearEffects)
       };
-      const specialAttackBonus = specialUnitCombatBonuses(army).attack;
+      const specialAttackBonus = specialUnitCombatBonuses(army).attack+this.vipBonus(attack.user_id,attack.launched_at);
       let damage=0;
       for(const group of formation){
         const type=playerTypes[group.unit];if(!type)continue;
@@ -3961,7 +3991,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
         const room=Number.isInteger(requested)&&requested>=1&&requested<progress?requested:progress;
 
         const monster=this.labyrinthMonster(room),knight=this.labyrinthKnight(userId);
-        active=createBattle(monster,knight,Date.now());
+        const now=Date.now(),multiplier=1+this.vipBonus(userId,now)/100;
+        active=createBattle(monster,{...knight,attack:Math.round(knight.attack*multiplier),maxHp:Math.round(knight.maxHp*multiplier)},now);
         active.battleId=require("crypto").randomUUID();
         if(options.automatic)active.automaticId=active.battleId;
         db.prepare("UPDATE labyrinth_players SET combat_active=?,missions_today=missions_today+?,bonus_battles=bonus_battles-? WHERE user_id=?").run(JSON.stringify(active),extra?0:1,extra?1:0,userId);
@@ -4110,7 +4141,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       return {level,army,details:this.alienDefenseDetails(level,knight).snapshot};
     });
     const doubleRewardItems=db.prepare("SELECT json_extract(items,'$.alien_double_reward') FROM inventory_reserves WHERE user_id=?").pluck().get(userId);
-    return {doubleRewardItems:Number(doubleRewardItems||0),alienDefenses:Object.fromEntries(defenses.map(({level,details})=>[level,details])),scoutMissions,playerScoutMissions:this.getPlayerScoutMissions(userId,reportHistory?-1:30),playerMissions,invasionRoutes,supportRoutes,reinforcements,reinforcementSlots,invasionRecipients,rapidDeployment:this.protocolBonus(userId,"Rapid Deployment"),stations:this.getAlienStationStatus(userId),formations:this.getFormations(userId),allianceMineMarch:this.getAllianceMineMarch(userId),tradeModuleLevel:Math.min(3,Number(current.structures["Cargo Depot"]||0)),knightBusy,highestDefeated,nextLevel,defenders:this.getAlienArmy(nextLevel),garrisons:Object.fromEntries(defenses.map(({level,army})=>[level,army])),remaining:Math.max(0,alienMissionRules.dailyLimit-used)+Number(knight.bonus_missions||0),bonusMissions:Number(knight.bonus_missions||0),prestige:Number(knight.prestige||0),used,missions,knightLevel:knight.knight_level,victories:knight.victories,gatheringReports,mothershipEvent};
+    return {vipExpiresAt:current.vipExpiresAt,doubleRewardItems:Number(doubleRewardItems||0),alienDefenses:Object.fromEntries(defenses.map(({level,details})=>[level,details])),scoutMissions,playerScoutMissions:this.getPlayerScoutMissions(userId,reportHistory?-1:30),playerMissions,invasionRoutes,supportRoutes,reinforcements,reinforcementSlots,invasionRecipients,rapidDeployment:this.protocolBonus(userId,"Rapid Deployment"),stations:this.getAlienStationStatus(userId),formations:this.getFormations(userId),allianceMineMarch:this.getAllianceMineMarch(userId),tradeModuleLevel:Math.min(3,Number(current.structures["Cargo Depot"]||0)),knightBusy,highestDefeated,nextLevel,defenders:this.getAlienArmy(nextLevel),garrisons:Object.fromEntries(defenses.map(({level,army})=>[level,army])),remaining:Math.max(0,alienMissionRules.dailyLimit-used)+Number(knight.bonus_missions||0),bonusMissions:Number(knight.bonus_missions||0),prestige:Number(knight.prestige||0),used,missions,knightLevel:knight.knight_level,victories:knight.victories,gatheringReports,mothershipEvent};
   }
 
   getAlienStationStatus(userId){
@@ -4248,7 +4279,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       if(includeCyberKnight&&this.knightMissionBusy(userId))return {error:"Cyber Knight is already on a mission."};
       for(const [unit,count] of Object.entries(selected))current.army[unit]-=count;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
-      const now=Date.now(),travelMs=armyTravelDuration(60000,selected,this.protocolBonus(userId,"Rapid Deployment"));
+      const now=Date.now(),travelMs=this.vipTravel(userId,armyTravelDuration(60000,selected,this.protocolBonus(userId,"Rapid Deployment")),now);
       const march = db.prepare("INSERT INTO alliance_station_defenders(station_id,alliance_id,user_id,army,status,sent_at,arrives_at,knight_level) VALUES (?,?,?,?,'travelling',?,?,?)")
         .run(stationId,member.alliance_id,userId,JSON.stringify(selected),now,now+travelMs,includeCyberKnight?this.knightLevelForReport(userId):0);
       return {success:true,marchId:Number(march.lastInsertRowid),stationId,army:selected,sentAt:now,arrivesAt:now+travelMs,protectedUntil:Number(station.protection_until||0)};
@@ -4322,8 +4353,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
           const alliance=current.allianceBonuses||{};
           const equipped=this.getUserEquipment(userId)?.equippedItems||{};
           const result=this.fightAlienBase(userId,level,selected,formation,equipped,{
-            allHealth:(alliance.health||0)+(activeBuffs.some(buff=>buff.kind==="health")?10:0),
-            allAttack:(alliance.attack||0)+(activeBuffs.some(buff=>buff.kind==="attack")?10:0),
+            allHealth:(alliance.health||0)+(current.vipExpiresAt?10:0)+(activeBuffs.some(buff=>buff.kind==="health")?10:0),
+            allAttack:(alliance.attack||0)+(current.vipExpiresAt?10:0)+(activeBuffs.some(buff=>buff.kind==="attack")?10:0),
             unitUpgrades:current.unitUpgrades,
             unitResearch:Object.fromEntries(Object.keys(selected).map(unit=>[unit,alliance.units?.[unit]||{}])),
           });
@@ -4392,8 +4423,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const activeBuffs = db.prepare("SELECT kind FROM alliance_market_buffs WHERE user_id=? AND expires_at>?").all(userId,now);
       const allianceCombat = {
         units: Object.fromEntries(Object.keys(selected).map(unit => [unit, current.allianceBonuses.units[unit]])),
-        attack: current.allianceBonuses.attack + (activeBuffs.some(buff => buff.kind==="attack") ? 10 : 0),
-        health: current.allianceBonuses.health + (activeBuffs.some(buff => buff.kind==="health") ? 10 : 0)
+        attack: current.allianceBonuses.attack + this.vipBonus(userId,now) + (activeBuffs.some(buff => buff.kind==="attack") ? 10 : 0),
+        health: current.allianceBonuses.health + this.vipBonus(userId,now) + (activeBuffs.some(buff => buff.kind==="health") ? 10 : 0)
       };
       const origin={x:current.castle.x,y:current.castle.y};
       const allianceId=db.prepare("SELECT alliance_id FROM alliance_members WHERE user_id=?").get(userId)?.alliance_id||null;
@@ -4938,7 +4969,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       if (mode==="gathering" && capacity<1) return {error:"Select troops with cargo capacity."};
       const now = Date.now();
       const distance = Math.hypot(origin.x-mine.x,origin.y-mine.y);
-      const arrivesAt = now + Math.max(10000,armyTravelDuration(distance*1000,selected,this.protocolBonus(userId,"Rapid Deployment")));
+      const arrivesAt = now + this.vipTravel(userId,Math.max(10000,armyTravelDuration(distance*1000,selected,this.protocolBonus(userId,"Rapid Deployment"))),now);
       for (const [unit,count] of Object.entries(selected)) current.army[unit] -= count;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
       db.prepare(`INSERT INTO alliance_mine_marches
@@ -5162,7 +5193,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       if(armyPopulation(selected)>marchLimit)return {error:"A march can contain at most 50,000 population."};
       const now=Date.now(),distance=Math.hypot(base.x-mine.x,base.y-mine.y);
       const travelMs=armyTravelDuration(distance*1000,selected,this.protocolBonus(userId,"Rapid Deployment"));
-      const arrivesAt=now+Math.max(10000,travelMs);
+      const arrivesAt=now+this.vipTravel(userId,Math.max(10000,travelMs),now);
       const rate=1000*(1+this.protocolBonus(userId,"Mining Operations")/100);
       for(const [unit,count] of Object.entries(selected))current.army[unit]-=count;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
@@ -5262,11 +5293,12 @@ Rewards are distributed per participating player, not once per alliance. / На�
     return orangeEmpire.mapBases(db);
   }
 
-  getPublicBases() {
+  getPublicBases(viewerId=null) {
+    const showActivity=Boolean(this.vipExpiry(viewerId));
     return db.prepare(`
       SELECT u.id AS user_id, u.username, b.x, b.y, m.alliance_id,
         COALESCE(t.xp,0) AS player_xp,
-        COALESCE(act.last_seen_at,CAST(strftime('%s',u.created_at) AS INTEGER)*1000) AS last_seen_at,
+        act.last_seen_at AS lastSeenAt,
         CASE WHEN ?-COALESCE(act.last_seen_at,CAST(strftime('%s',u.created_at) AS INTEGER)*1000)>=604800000 THEN 1 ELSE 0 END AS abandoned,
         CASE WHEN f.user_id IS NULL THEN MAX(0,CAST(strftime('%s',u.created_at) AS INTEGER)*1000+604800000-?) ELSE 0 END AS beginner_protection_remaining_ms,
         (SELECT MAX(expires_at) FROM alliance_market_buffs shield
@@ -5277,7 +5309,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       LEFT JOIN player_activity act ON act.user_id=u.id
       LEFT JOIN beginner_protection_forfeits f ON f.user_id=u.id
       ORDER BY u.id
-    `).all(Date.now(),Date.now(),Date.now()).map(row=>({...row,...staffFields(row.user_id)}));
+    `).all(Date.now(),Date.now(),Date.now()).map(({lastSeenAt,...row})=>({...row,...staffFields(row.user_id),...(showActivity?{lastSeenAt}:{})}));
   }
 
   getAllUsers() {
@@ -5339,11 +5371,11 @@ Rewards are distributed per participating player, not once per alliance. / На�
     }
   }
 
-  getPlayerProfile(userId) {
+  getPlayerProfile(userId,viewerId) {
     db.prepare("INSERT OR IGNORE INTO player_profiles (user_id, avatar_id) VALUES (?, 'pilot-m')").run(Number(userId));
     const profile = db.prepare(`SELECT p.avatar_id AS avatarId,a.version AS avatarVersion FROM player_profiles p
       LEFT JOIN player_avatar_images a ON a.user_id=p.user_id WHERE p.user_id=?`).get(Number(userId));
-    const publicProfile={...profile,...staffFields(userId)};
+    const publicProfile={...profile,...staffFields(userId),...this.vipActivity(viewerId??null,userId)};
     return earthChapter.winner(db)?.userId===Number(userId) ? {...publicProfile,earthDefender:true} : publicProfile;
   }
 

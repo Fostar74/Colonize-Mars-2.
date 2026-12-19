@@ -1,0 +1,26 @@
+.labyrinth-event-card,
+.labyrinth-gate {
+  display:grid;
+  align-content:end;
+  min-height:clamp(15rem,48vh,33rem);
+  padding:clamp(1rem,4vw,2.25rem);
+  border:1px solid #8b739f;
+  border-radius:16px;
+  color:#fff6e5;
+  background:#15111f center / cover no-repeat;
+  overflow-wrap:anywhere;
+}
+
+.labyrinth-event-card {
+  margin-top:18px;
+  justify-items:start;
+  background-image:linear-gradient(0deg,#100c19 0%,#100c1980 54%,transparent),var(--labyrinth-art);
+}
+
+.labyrinth-gate {
+  background-image:linear-gradient(0deg,#110c1bf5 0%,#110c1b65 58%,transparent),var(--labyrinth-art);
+}
+
+@media (orientation:landscape) and (max-height:480px) {
+  .labyrinth-gate,.labyrinth-event-card {min-height:13rem;}
+}

@@ -25,11 +25,11 @@ const marketItems=[
     description:"Select it when sending an Alien Base attack. One item doubles all earned rewards and is consumed even on defeat.",
     bulgarianDescription:"Избери го при изпращане на атака срещу извънземна база. Един предмет удвоява всички спечелени награди и се изразходва дори при загуба."},
   ...Object.entries(marketProducts).filter(([,item])=>item.effect).map(([id,item])=>({
-    id,label:item.label,bulgarianLabel:item.bg,icon:marketItemIcon,single:item.effect!=="alien",
-    description:item.percent
+    id,label:item.label,bulgarianLabel:item.bg,russianLabel:item.ru,icon:marketItemIcon,single:item.effect!=="alien",
+    description:item.hours?"Reduces active hospital treatment time.":item.percent
       ? "Lasts eight hours. Only the strongest active bonus for this activity applies."
       : "Adds one attempt after the regular daily attempts are used. Normal access requirements still apply.",
-    bulgarianDescription:item.percent
+    bulgarianDescription:item.hours?"Намалява времето за активно лечение в болницата.":item.percent
       ? "Действа осем часа. За тази дейност важи само най-силният активен бонус."
       : "Добавя един опит след изчерпване на дневните опити. Условията за достъп остават в сила."
   }))
@@ -93,6 +93,7 @@ export default function Inventory(){
       window.dispatchEvent(new Event("game-progress-updated"));
     }catch(e){setMessage(e.message);}finally{if(bulkAlien)activatingAlien.current=false;setBusy(false);}
   };
+  const itemCount=id=>Number(id==="fortress_attempt"?reserve?.fortressItems:reserve?.items?.[id])||0;
   const card={padding:12,border:"1px solid #4a6c83",background:"#172c40",borderRadius:8};
   const button={padding:"8px 12px",background:"#205c78",border:"1px solid #668ba3",borderRadius:6,color:"white",cursor:"pointer"};
   const rows=tab==="resources"?names:Object.values(unitEconomy.categories).flat().filter(n=>Number(reserve?.army?.[n]||0)>0);
@@ -120,20 +121,20 @@ export default function Inventory(){
     </div>}
     {reserve&&tab==="items"&&<div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10}}>
-        {marketItems.filter(item=>item.id!=="landing"||Number(reserve.items?.landing)>0).map(item=>{const count=Number(reserve.items?.[item.id]||0),selected=selectedItem===item.id;return <div role="button" tabIndex={0} key={item.id} onClick={()=>{setSelectedItem(item.id);setItemAmount("1");}} onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();setSelectedItem(item.id);setItemAmount("1");}}} aria-pressed={selected} style={{...card,textAlign:"left",color:"white",cursor:"pointer",border:selected?"2px solid #83e6ff":"1px solid #4a6c83",opacity:count?1:.65}}>
+        {marketItems.filter(item=>item.id!=="landing"||Number(reserve.items?.landing)>0).map(item=>{const count=itemCount(item.id),selected=selectedItem===item.id;return <div role="button" tabIndex={0} key={item.id} onClick={()=>{setSelectedItem(item.id);setItemAmount("1");}} onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();setSelectedItem(item.id);setItemAmount("1");}}} aria-pressed={selected} style={{...card,textAlign:"left",color:"white",cursor:"pointer",border:selected?"2px solid #83e6ff":"1px solid #4a6c83",opacity:count?1:.65}}>
           <img src={item.icon} alt="" width="64" height="64" style={{objectFit:"contain",display:"block",margin:"0 auto 8px"}}/>
-          <strong>{t(item.label,item.bulgarianLabel)}</strong>
+          <strong>{t(item.label,item.bulgarianLabel,item.russianLabel)}</strong>
           <p style={{marginBottom:0}}>{t("In inventory:","В инвентара:")} <b>{count.toLocaleString(locale)}</b></p>
         </div>})}
       </div>
-      {!Object.values(reserve.items||{}).some(count=>count>0)&&<p>{t("No alliance market items in inventory.","Нямаш предмети от алиансния пазар в инвентара.")}</p>}
-      {selectedItem&&(()=>{const item=marketItems.find(entry=>entry.id===selectedItem),count=Number(reserve.items?.[selectedItem]||0);if(!item||count<1)return null;
+      {!marketItems.some(item=>itemCount(item.id)>0)&&<p>{t("No alliance market items in inventory.","Нямаш предмети от алиансния пазар в инвентара.")}</p>}
+      {selectedItem&&(()=>{const item=marketItems.find(entry=>entry.id===selectedItem),count=itemCount(selectedItem);if(!item||count<1)return null;
         if(item.id==="alien_double_reward")return <section style={{...card,marginTop:14}}>
-          <h3>{t(item.label,item.bulgarianLabel)}</h3>
+          <h3>{t(item.label,item.bulgarianLabel,item.russianLabel)}</h3>
           <p>{t(item.description,item.bulgarianDescription)}</p>
         </section>;
         if(item.id==="rename_commander")return <section style={{...card,marginTop:14,border:"1px solid #83e6ff"}}>
-          <h3>{t(item.label,item.bulgarianLabel)}</h3>
+          <h3>{t(item.label,item.bulgarianLabel,item.russianLabel)}</h3>
           <ChangeUsername api={api} eligible consumeItem onCancel={()=>setSelectedItem(null)} onChanged={result=>{
             setReserve(result.inventory);setSelectedItem(null);setMessage(t("Username changed.","Потребителското име е променено."));
           }}/>
@@ -141,7 +142,7 @@ export default function Inventory(){
         const amount=Number(itemAmount),bulkAlien=item.id==="alien_attempt";return <section style={{...card,marginTop:14,border:"1px solid #83e6ff"}}>
         <div style={{display:"flex",alignItems:"center",gap:12}}>
           <img src={item.icon} alt="" width="72" height="72" style={{objectFit:"contain"}}/>
-          <div><h3 style={{margin:"0 0 6px"}}>{t(item.label,item.bulgarianLabel)}</h3><div>{t(item.description,item.bulgarianDescription)}</div></div>
+          <div><h3 style={{margin:"0 0 6px"}}>{t(item.label,item.bulgarianLabel,item.russianLabel)}</h3><div>{t(item.description,item.bulgarianDescription)}</div></div>
         </div>
         {bulkAlien?<fieldset disabled={busy} style={{margin:"14px 0 0",padding:0,border:0,minWidth:0}}>
           <legend>{t("How many items do you want to activate?","Колко предмета искаш да активираш?")}</legend>

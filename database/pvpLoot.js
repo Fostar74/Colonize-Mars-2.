@@ -7,13 +7,13 @@ function calculateCargoCapacity(survivors={}) {
 
 const resourceNames = ["Gold","Iron","Water","Solar"];
 
-function unprotectedResources(resources) {
-  return Object.fromEntries(resourceNames.map(key => [key, Math.max(0, Math.floor(Number(resources[key]) || 0) - 10000)]));
+function unprotectedResources(resources,protectedAmount=10000) {
+  return Object.fromEntries(resourceNames.map(key => [key, Math.max(0, Math.floor(Number(resources[key]) || 0) - protectedAmount)]));
 }
 
-function calculateLoot(resources={},capacity=0) {
+function calculateLoot(resources={},capacity=0,protectedAmount=10000) {
   const keys=resourceNames;
-  const available=unprotectedResources(resources);
+  const available=unprotectedResources(resources,protectedAmount);
   for (const key of keys) available[key] = Math.floor(available[key] * 0.5);
   const loot=Object.fromEntries(keys.map(key=>[key,0]));
   let remaining=Math.min(Math.max(0,Math.floor(Number(capacity)||0)),Object.values(available).reduce((sum,n)=>sum+n,0));

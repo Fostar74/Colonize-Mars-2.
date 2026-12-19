@@ -109,5 +109,5 @@ export function useLanguage() {
   const {language,choose,applyPlayerLanguage,russian}=useContext(LanguageContext);
   const label=useCallback(value=>localizedLabel(value,language,russian),[language,russian]);
   return {language,choose,applyPlayerLanguage,label,locale:locales[language],
-    t:(english,bulgarian)=>language==="bg"?bulgarian:language==="ru"?(Array.isArray(english)?english.map(label):label(english)):english};
+    t:(english,bulgarian,russian)=>language==="bg"?bulgarian:language==="ru"?(russian??(Array.isArray(english)?english.map(label):label(english))):english};
 }

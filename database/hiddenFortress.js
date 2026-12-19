@@ -22,6 +22,12 @@ ORDER BY cleared DESC, strength DESC, cleared_at ASC, entrant COLLATE BINARY ASC
 function migrate(db) {
   migrateCredits(db);
   db.exec(`
+    CREATE TABLE IF NOT EXISTS fortress_catchup (
+      user_id INTEGER NOT NULL REFERENCES users(id), week INTEGER NOT NULL,
+      bought INTEGER NOT NULL DEFAULT 0, activated INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(user_id,week)
+    );
+    CREATE TABLE IF NOT EXISTS fortress_catchup_used (attempt_id INTEGER PRIMARY KEY REFERENCES fortress_attempts(id));
     CREATE TABLE IF NOT EXISTS fortress_attempts (
       id INTEGER PRIMARY KEY,
       entrant TEXT NOT NULL,
@@ -79,6 +85,37 @@ const latest = (db, entrant, week) => db.prepare(`
 const used = (db, entrant, day) => db.prepare(
   "SELECT COUNT(*) AS count FROM fortress_attempts WHERE entrant=? AND day=?"
 ).get(entrant, day).count;
+
+function catchup(db,userId,now){
+  const {week,day}=periodAt(now),entrant=human(userId).key;
+  const row=db.prepare("SELECT bought,activated FROM fortress_catchup WHERE user_id=? AND week=?").get(userId,week);
+  const bought=row?.bought||0,activated=row?.activated||0;
+  const recovered=db.prepare(`SELECT day,COUNT(*) AS count FROM fortress_attempts JOIN fortress_catchup_used
+    ON fortress_attempts.id=attempt_id WHERE entrant=? AND week=? GROUP BY day`).all(entrant,week);
+  const redeemed=Object.fromEntries(recovered.map(row=>[row.day,row.count]));
+  let missed=0;
+  for(let prior=week;prior<day;prior+=dayMs){
+    const compensation=db.prepare(`SELECT victories FROM fortress_progress_credits WHERE user_id=? AND day=?`).get(userId,prior)?.victories||0;
+    const regular=used(db,entrant,prior)-(redeemed[prior]||0);
+    missed+=Math.max(0,maxAttempts-Math.max(0,regular-dailyCredits(db,userId,prior))-compensation);
+  }
+  return {week,buyable:Math.max(0,missed-bought),inventory:bought-activated,
+    available:Math.max(0,Math.min(missed,activated)-recovered.reduce((sum,row)=>sum+row.count,0)),
+    usedToday:redeemed[day]||0};
+}
+
+function addCatchup(db,userId,now,activate=false){
+  const state=catchup(db,userId,now);
+  if(activate){
+    if(!state.inventory)return false;
+    db.prepare("UPDATE fortress_catchup SET activated=activated+1 WHERE user_id=? AND week=?").run(userId,state.week);
+  }else{
+    if(!state.buyable)return false;
+    db.prepare(`INSERT INTO fortress_catchup(user_id,week,bought) VALUES (?,?,1)
+      ON CONFLICT(user_id,week) DO UPDATE SET bought=bought+1`).run(userId,state.week);
+  }
+  return true;
+}
 
 function strengthFraction(army, upgrades, deployed, profileVersion) {
   let initial = 0, remaining = 0;
@@ -169,7 +206,7 @@ function offersFor(db,entrant,day,attempt) {
   return offers;
 }
 
-function reserve(db,entrant,requestId,period,now,knightLevel,expected) {
+function reserve(db,entrant,requestId,period,now,knightLevel,expected,vipBonus=0) {
   const started=used(db,entrant.key,period.day);
   const usedToday=started-(entrant.userId==null?0:dailyCredits(db,entrant.userId,period.day));
   const cleared=latest(db,entrant.key,period.week);
@@ -178,7 +215,9 @@ function reserve(db,entrant,requestId,period,now,knightLevel,expected) {
   if(expected && (expected.week!==period.week || expected.day!==period.day ||
       expected.obstacle!==cleared+1 || expected.attempt!==usedToday+1))return {error:"stale"};
   if(!stage)return {error:"complete"};
-  if(usedToday>=maxAttempts)return {error:"limit"};
+  const recovery=entrant.userId==null?null:catchup(db,entrant.userId,now);
+  const extra=usedToday-(recovery?.usedToday||0)>=maxAttempts;
+  if(extra&&!recovery?.available)return {error:"limit"};
   const seed=createHash("sha256").update(`fortress:${entrant.key}:${period.day}:${started+1}`).digest().readUInt32LE();
   const offers=offersFor(db,entrant,period.day,started+1);
   const units=expected?expected.units:draw(troopTypes,4);
@@ -187,12 +226,13 @@ function reserve(db,entrant,requestId,period,now,knightLevel,expected) {
   const army=armyFor(units);
   const garrison=armyFor(selected.units);
   const obstacle={number:stage.number,boss:stage.boss,opponentId:selected.commanderId,army:garrison,unitUpgrades:fixedUpgrades(garrison)};
-  const snapshot={knightLevel,equipped:{},bonuses:{unitUpgrades:fixedUpgrades(army)}};
+  const snapshot={knightLevel,equipped:{},bonuses:{unitUpgrades:fixedUpgrades(army),allAttack:vipBonus,allHealth:vipBonus}};
   const state=tactics.createBattle(obstacle,snapshot.bonuses,seed,{draftArmy:army});
   const {lastInsertRowid}=db.prepare(`INSERT INTO fortress_attempts
     (entrant,player_id,commander_id,request_id,week,day,fought_at,obstacle,victory,strength,report)
     VALUES (?,?,?,?,?,?,?,?,0,0,'{}')`).run(entrant.key,entrant.userId,entrant.commanderId,requestId,
       period.week,period.day,now,obstacle.number);
+  if(extra)db.prepare("INSERT INTO fortress_catchup_used VALUES (?)").run(lastInsertRowid);
   return {id:Number(lastInsertRowid),battle:{state,snapshot,obstacle,startedAt:now}};
 }
 
@@ -208,7 +248,7 @@ function humanAttempt(db,game,userId,input,now) {
     if(previous && active?.attempt_id!==previous.id)return {attempt:JSON.parse(previous.report)};
     if(weekIsSettled(db,period.week))return {error:"stale"};
     if(active)return {battle:view(active.attempt_id,JSON.parse(active.battle))};
-    const reserved=reserve(db,entrant,input.requestId,period,now,game.knightLevelForReport(userId),input);
+    const reserved=reserve(db,entrant,input.requestId,period,now,game.knightLevelForReport(userId),input,game.vipBonus?.(userId,now)||0);
     if(reserved.error)return reserved;
     const {id,battle}=reserved;
     if(battle.state.outcome)return {attempt:finish(db,id,battle,now)};
@@ -281,9 +321,10 @@ function tick(db, game, now) {
 function summary(db, game, userId, now) {
   const period = periodAt(now);
   const knightLevel = game.knightLevelForReport(userId);
+  const recovery=catchup(db,userId,now);
   return {
-    ...period, serverTime: now, knightLevel, requiredLevel, unlocked: knightLevel >= requiredLevel,
-    maxAttempts, attemptsRemaining: maxAttempts - used(db, human(userId).key, period.day) + dailyCredits(db,userId,period.day),
+    ...period, nextAttempt:used(db,human(userId).key,period.day)-dailyCredits(db,userId,period.day)+1, recoverableAttempts:recovery.buyable, recoveredAttempts:recovery.available, serverTime: now, knightLevel, requiredLevel, unlocked: knightLevel >= requiredLevel,
+    maxAttempts, attemptsRemaining: maxAttempts - used(db, human(userId).key, period.day) + dailyCredits(db,userId,period.day)+recovery.usedToday+recovery.available,
   };
 }
 
@@ -362,3 +403,6 @@ function report(db,userId,id) {
 }
 
 module.exports = { migrate, summary, status, humanAttempt, humanStrike, report, tick, compensateXenoReaperVictories };
+
+module.exports.catchup=catchup;
+module.exports.addCatchup=addCatchup;

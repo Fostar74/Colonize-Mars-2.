@@ -248,7 +248,7 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
               const maxLevel = buildingMaxLevel(name);
               const queuedBuildings = game.buildingQueue || (game.queuedBuildingJob ? [game.queuedBuildingJob] : []);
               const queuedLevels = queuedBuildings.filter(job => job.name === name).length;
-              const queueFull = !!game.buildingJob && queuedBuildings.length >= 2;
+              const queueFull = !!game.buildingJob && queuedBuildings.length >= (game.vipExpiresAt>clock?3:2);
               const next = level + (game.buildingJob?.name === name ? 1 : 0) + queuedLevels + 1;
               const cost = buildingPrice(name, next, game.allianceBonuses?.discount);
               const crystalsPerColor = synthesisCost(name,level+1);
@@ -403,9 +403,9 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
     <>
       {error && <p role="alert" style={{color:"#ff7777"}}>{localLabel(error)}</p>}
       <div className="upgrade-slots">
-        {[0,1].map(slot=>{
+        {Array.from({length:game.vipExpiresAt>clock||game.upgradeJobs?.[2]?3:2},(_,slot)=>{
           const job = game.upgradeJobs?.[slot];
-          const selectable = !job && (slot === 0 || !!game.upgradeJobs?.[0]);
+          const selectable = !job && slot===(game.upgradeJobs||[]).filter(Boolean).length && slot<(game.vipExpiresAt>clock?3:2);
           const status = job
             ? `${localLabel(job.unit)} · ${job.stat === "attack" ? localLabel("Attack") : localLabel("Health / Defense")} · ${t("Level","Ниво")} ${displayedUpgradeLevel(job.unit, job.level)} · ${job.endsAt == null ? t("Queued","На опашка") : formatTime(remaining(job))}`
             : t("Empty","Свободен");
@@ -421,7 +421,7 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
           </div>;
         })}
       </div>
-      {upgradeSlot === (game.upgradeJobs?.[0] ? 1 : 0) && !game.upgradeJobs?.[upgradeSlot] && <div className="upgrade-window">
+      {upgradeSlot === (game.upgradeJobs||[]).filter(Boolean).length && upgradeSlot<(game.vipExpiresAt>clock?3:2) && !game.upgradeJobs?.[upgradeSlot] && <div className="upgrade-window">
         <h4>{t("Choose Unit Category","Избери категория войски")}</h4>
         <div className="subtab-buttons">
           {Object.keys(unitCategories).map(cat=><button key={cat} onClick={()=>setUpgradeCategory(cat)}>{localLabel(cat)}</button>)}

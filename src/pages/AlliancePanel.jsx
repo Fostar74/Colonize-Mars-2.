@@ -93,6 +93,7 @@ export function AllianceNavigation({messageCount,applicationCount,openAlliance})
 export default function AlliancePanel({supportTarget,playerAction,tab,setTab,markMessagesDisplayed,unreadMessages=0,initialMessageView,seenMessages,onApplicationsResolved}){
   const {locale, t , label: localLabel} = useLanguage();
   const navigate=useNavigate();
+ const clock=Date.now();
  const playerName=player=>playerAction ? playerAction(player) : player.username;
  const [activityOrder,setActivityOrder]=useState("default");
  const members=state=>[...(state.members||[])].sort((first,second)=>activityOrder==="default"?0:
@@ -294,11 +295,17 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
     </div>
     {Number.isSafeInteger(Number(exchangeAmount))&&Number(exchangeAmount)>0&&Number(exchangeAmount)%5===0&&<p>{t("You receive","Получаваш")}: {Number(exchangeAmount)*0.8} {localLabel(exchangeTo)} · {t("Alliance donation","Дарение за алианса")}: {Number(exchangeAmount)*0.2} {localLabel(exchangeFrom)}</p>}
     <h4>{t("Alliance Market","Пазар на алианса")}</h4>
-    <div className="alliance-market-grid">{Object.entries(marketProducts).map(([item,{label,bg,cost}])=><article className="alliance-market-card" key={item}>
-      <MarketArt name={"market-"+(item==="rename_commander"?"protocol_reset":item==="alien_double_reward"?"alien_attempt":item)}/>
-      <strong>{t(label,bg)}</strong>
+    <div className="alliance-market-grid">{Object.entries(marketProducts).map(([item,{label,bg,ru,cost}])=><article className="alliance-market-card" key={item}>
+      <MarketArt name={"market-"+(item==="rename_commander"?"protocol_reset":item==="alien_double_reward"?"alien_attempt":item==="fortress_attempt"?"labyrinth_attempt":item.startsWith("hospital_")?"health":item==="vip"?"protection":item)}/>
+      <strong>{t(label,bg,ru)}</strong>
+      {item==="fortress_attempt"&&<span>{t("Missed attempts available","Пропуснати опити за възстановяване","Доступно пропущенных попыток")} · {state.economy?.fortressRecoverable??0}</span>}
+      {item==="vip"&&<>
+        <span>{state.economy?.vipExpiresAt>clock?t("Active until","Активен до","Активен до")+" "+new Date(state.economy.vipExpiresAt).toISOString().replace("T"," ").slice(0,16)+" UTC":t("Inactive","Неактивен","Неактивен")}</span>
+        {state.economy?.vipExpiresAt>clock&&<span>{Math.ceil((state.economy.vipExpiresAt-clock)/3600000)} {t("hours left","часа остават","ч. осталось")}</span>}
+        <span>{t("4 construction slots · 3 upgrade slots · +10% PvE attack and health · +20% march speed · Player activity · 2× protected resources, daily trading limit and PvP loot capacity","4 слота за строеж · 3 за подобрения · +10% атака и живот в PvE · +20% скорост на похода · Активност на играчите · 2× защита на ресурси, дневен лимит за търговия и капацитет за PvP плячка","4 слота строительства · 3 слота улучшений · +10% атаки и здоровья в PvE · +20% скорости марша · Активность игроков · 2× защита ресурсов, дневной лимит торговли и вместимость добычи в PvP")}</span>
+      </>}
       <span>{cost.toLocaleString(locale)} {t("AP","АТ")}</span>
-      <button disabled={busy||(state.economy?.points||0)<cost} onClick={()=>action("market/buy",{item})}>{localLabel("Buy")}</button>
+      <button disabled={busy||(state.economy?.points||0)<cost||(item==="fortress_attempt"&&!state.economy?.fortressRecoverable)} onClick={()=>action("market/buy",{item})}>{localLabel("Buy")}</button>
     </article>)}</div>
     <p style={{fontSize:12}}>{t("Activate items from Inventory or select Double Alien Base Reward when sending an Alien Base attack. For production and external gathering, only the strongest active bonus applies.","Активирай предметите от инвентара или избери двойната награда при изпращане на атака срещу извънземна база. За производството и добива от външни мини действа само най-силният активен бонус.")}</p>
     {(state.economy?.buffs||[]).filter(buff=>Object.hasOwn(marketProducts,buff.kind)).map(buff=><p key={buff.kind}>

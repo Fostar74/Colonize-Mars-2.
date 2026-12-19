@@ -178,7 +178,7 @@ router.get("/map/bases", requireSessionForMap, (req, res) => {
     const orangeEmpireBases = db.getOrangeEmpireBases();
     res.json({
       serverTime: Date.now(),
-      bases: db.getPublicBases(),
+      bases: db.getPublicBases(req.mapUserId),
       incomingPlayerBattles: db.getIncomingPlayerBattles(req.mapUserId),
       ...db.getMapResources(req.mapUserId),
       ...db.getOrangeEmpireCombat(req.mapUserId),
@@ -902,11 +902,14 @@ router.get("/get-progress/:userId", requireSession, async (req, res) => {
   }
 });
 
-router.get("/profile/:userId", requireSession, (req, res) => {
+router.get("/profile/:userId", (req, res) => {
+  const session=sessionFor(req);
+  if(!session)return res.status(401).json({message:"Please log in again."});
+  db.markPlayerActive(session.userId);
   try {
     const user = db.findUserById(req.params.userId);
     if (!user) return res.status(404).json({message:"User not found."});
-    res.set("Cache-Control","no-store").json({...db.getPlayerProfile(user.id),username:user.username,canChangeUsername:db.canChangeUsername(user.id)});
+    res.set("Cache-Control","no-store").json({...db.getPlayerProfile(user.id,session.userId),username:user.username,...(session.userId===Number(user.id)?{canChangeUsername:db.canChangeUsername(user.id)}:{})});
   } catch (error) {
     console.error("Get player profile:", error);
     res.status(500).json({message:"Unable to load player profile."});

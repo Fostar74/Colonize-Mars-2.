@@ -16,6 +16,11 @@ function resolve(db,game,event,attack,participant,random) {
     ...defense.stationed(db,game,attack.user_id,at),
   ];
   const [owner,...support]=defenders;
+  for(const force of defenders){
+    const bonus=game.vipBonus?.(force.ownerId,at)||0;
+    force.bonuses.allAttack+=bonus;
+    force.bonuses.allHealth+=bonus;
+  }
   const aliens=Object.fromEntries(Object.entries(game.getLegacyAlienArmy(level))
     .map(([unit,count])=>[unit,Math.ceil(count*1.5)]));
   const result=fight(aliens,home,null,owner.bonuses,{
