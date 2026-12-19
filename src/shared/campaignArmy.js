@@ -6,9 +6,7 @@ const troopCount=army=>Object.values(army||{}).reduce((sum,count)=>sum+(Number(c
 const campaignCargo=(army={})=>Object.entries(army).reduce((sum,[unit,count])=>sum+Math.max(0,Number(count)||0)*Number(cargoCapacity[unit]||0),0);
 const unitPopulation=unit=>profileFor(unit)?.population??1;
 
-function campaignLimit(type,target) {
-  if(type==="Gather"&&target.type==="mine")
-    return {max:marchLimit,basis:"troops"};
+function campaignLimit() {
   return {max:marchLimit,basis:"population"};
 }
 

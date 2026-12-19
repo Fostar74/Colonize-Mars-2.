@@ -2700,7 +2700,7 @@ class DatabaseManager {
       const {playerTypes}=require("../shared/combatEngine");
       let total=0;
       for(const [unit,count] of Object.entries(selectedArmy)){
-        if(!playerTypes[unit]||!Number.isSafeInteger(count)||count<0||count>Number(current.army[unit]||0)) return {error:"Invalid troop selection."};
+        if(!Object.hasOwn(playerTypes,unit)||!Number.isSafeInteger(count)||count<0||count>Number(current.army[unit]||0)) return {error:"Invalid troop selection."};
         total+=count;
       }
       if(!total) return {error:"Select at least one unit."};
@@ -2867,6 +2867,7 @@ class DatabaseManager {
         defenseGridLevel:defender.structures["Defense Grid"],
         random:missionRandom(mission),
         defenderUnitUpgrades:defender.unitUpgrades||{},
+        defenderLayout:{...fallback,...defenseRows},
         defenderFormation:defenseFormation.filter(group=>validDefenders[group.unit]),
         defenderBonuses:defenderCombat
       });
@@ -3761,7 +3762,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       if(!selectedArmy||typeof selectedArmy!=="object"||Array.isArray(selectedArmy))return {error:"Choose troops."};
       const selected={};let total=0;
       for(const [unit,count] of Object.entries(selectedArmy)){
-        if(!playerTypes[unit]||!Number.isSafeInteger(count)||count<0||count>Number(current.army[unit]||0))return {error:"Invalid troop selection."};
+        if(!Object.hasOwn(playerTypes,unit)||!Number.isSafeInteger(count)||count<0||count>Number(current.army[unit]||0))return {error:"Invalid troop selection."};
         if(count){selected[unit]=count;total+=count;}
       }
       if(!total||armyPopulation(selected)>marchLimit)return {error:"Select troops with a total population between 1 and 50,000."};
@@ -5153,12 +5154,12 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const {playerTypes}=require("../shared/combatEngine");
       let total=0;
       for(const [unit,count] of Object.entries(selectedArmy)){
-        if(!playerTypes[unit]||!Number.isSafeInteger(count)||count<0||count>Number(current.army[unit]||0))return {error:"Invalid troop selection."};
+        if(!Object.hasOwn(playerTypes,unit)||!Number.isSafeInteger(count)||count<0||count>Number(current.army[unit]||0))return {error:"Invalid troop selection."};
         total+=count;
       }
       if(!total)return {error:"Select at least one unit for the gathering march."};
-      if(total>marchLimit)return {error:"A march can contain at most 50,000 troops."};
       const selected=Object.fromEntries(Object.entries(selectedArmy).filter(([,count])=>count>0));
+      if(armyPopulation(selected)>marchLimit)return {error:"A march can contain at most 50,000 population."};
       const now=Date.now(),distance=Math.hypot(base.x-mine.x,base.y-mine.y);
       const travelMs=armyTravelDuration(distance*1000,selected,this.protocolBonus(userId,"Rapid Deployment"));
       const arrivesAt=now+Math.max(10000,travelMs);

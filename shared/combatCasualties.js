@@ -22,7 +22,22 @@ function trackVolleys(shots, hits, casualties, effectiveDamage, recordedDamage=e
   }
 }
 
-function creditedKills(sides, hospitalSides, gridCredit) {
+function proportionalCredits(credit,totalCount) {
+  const total=Object.values(credit).reduce((sum,weight)=>sum+weight,0);
+  const split=Object.entries(credit).map(([id,weight])=>{
+    const share=weight*totalCount/total;
+    const count=Math.floor(share);
+    return {id,count,fraction:share-count};
+  }).sort((a,b)=>b.fraction-a.fraction||a.id.localeCompare(b.id));
+  let remainder=totalCount-split.reduce((sum,row)=>sum+row.count,0);
+  return split.map(({id,count})=>{
+    const extra=Number(remainder>0);
+    remainder-=extra;
+    return {id,count:count+extra};
+  });
+}
+
+function creditedKills(sides, hospitalSides, gridCredit, defenseOwners) {
   const casualties = new Map();
   for (let side=0;side<2;side++) for (const group of sides[side]) {
     const lost = group.original-group.count-(group.deserted||0);
@@ -40,21 +55,24 @@ function creditedKills(sides, hospitalSides, gridCredit) {
   for (const {unit,lost,side,credit,gridWeight} of casualties.values()) {
     if (!lost) continue;
     const deaths = lost - (hospitalSides.includes(side) ? Math.floor(lost*0.3) : 0);
-    const total = Object.values(credit).reduce((sum,weight)=>sum+weight,0);
-    const split = Object.entries(credit).map(([id,weight])=>{
-      const share=weight*deaths/total;
-      return {id,count:Math.floor(share),fraction:share-Math.floor(share)};
-    }).sort((a,b)=>b.fraction-a.fraction||a.id.localeCompare(b.id));
-    let remainder=deaths-split.reduce((sum,row)=>sum+row.count,0);
-    for (const row of split) {
-      const extra = remainder > 0 ? 1 : 0;
-      remainder -= extra;
-      const count = row.count + extra;
+    let split;
+    if(side===0&&defenseOwners){
+      // Round the player's total before assigning whole kills to their marches.
+      const weights={},marches={};
+      for(const [id,weight] of Object.entries(credit)){
+        const player=defenseOwners.get(id)??id;
+        weights[player]=(weights[player]||0)+weight;
+        (marches[player]??={})[id]=weight;
+      }
+      split=proportionalCredits(weights,deaths)
+        .flatMap(({id,count})=>proportionalCredits(marches[id],count));
+    }else split=proportionalCredits(credit,deaths);
+    for (const {id,count} of split) {
       if (!count) continue;
-      result[row.id] ??= {};
-      result[row.id][unit]=(result[row.id][unit]||0)+count;
+      result[id] ??= {};
+      result[id][unit]=(result[id][unit]||0)+count;
       // Split the defender's already-assigned credit. This cannot alter any owner's score.
-      if(gridCredit&&row.id==="defender"&&gridWeight){
+      if(gridCredit&&id==="defender"&&gridWeight){
         const gridKills=Math.min(count,Math.round(count*gridWeight/credit.defender));
         if(gridKills>0)gridCredit[unit]=(gridCredit[unit]||0)+gridKills;
       }

@@ -22,7 +22,7 @@ function resolve(db,game,event,attack,participant,random) {
     combatProfileVersion:attack.combat_profile_version??legacyCombatProfileVersion,
     playerDefense:true,attackerIsAlien:true,trackEffectiveDamage:true,trackGridContribution:true,trace:true,random,
     defenseGridLevel:current?.structures["Defense Grid"],
-    defenderFormation:owner.formation,defenderContingents:support,
+    defenderLayout:owner.layout,defenderFormation:owner.formation,defenderContingents:support,
   });
   // A wave is a defeat when no defending force remains active and aliens survive.
   const victory=!result.victory;
@@ -43,7 +43,8 @@ function resolve(db,game,event,attack,participant,random) {
     const regenerated={};
     for(const round of result.report)for(const action of round.events){
       if(action.sourceSide!==1||!action.restored)continue;
-      if(round.start[1][action.sourceGroup].contingentId!==force.id)continue;
+      const id=Object.hasOwn(action,"contingentId")?action.contingentId:round.start[1][action.sourceGroup].contingentId;
+      if(id!==force.id)continue;
       regenerated[action.unit]=(regenerated[action.unit]||0)+action.restored;
     }
     const snapshot=game.battleParticipant(force.ownerId);

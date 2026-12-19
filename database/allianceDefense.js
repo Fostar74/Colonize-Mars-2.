@@ -21,22 +21,31 @@ function reservedForAttack(db, recipient) {
   )`).get(recipient,recipient).n || 0;
 }
 
-function formation(game, ownerId, army, defaults=defaultFormation(true), home=true) {
+function layout(game, ownerId, defaults, home) {
   const presets=game.getFormations(ownerId);
   const rows=(home&&presets.defenseLayout) || presets.defensePresets?.[presets.defenseSlot] || {};
+  return {...defaults,...rows};
+}
+
+function formationFromLayout(army, rows) {
   return Object.entries(army).filter(([,count])=>count>0).map(([unit,count])=>({
-    unit,count,row:rows[unit]||defaults[unit]||1,column:rows.columns?.[unit],
+    unit,count,row:rows[unit]||1,column:rows.columns?.[unit],
   }));
 }
 
-function humanDefense(game, ownerId, army, at, enemyGear={}, defaults, knightLevel, home=true, sharedGear) {
+function formation(game, ownerId, army, defaults=defaultFormation(true), home=true) {
+  return formationFromLayout(army,layout(game,ownerId,defaults,home));
+}
+
+function humanDefense(game, ownerId, army, at, enemyGear={}, defaults=defaultFormation(true), knightLevel, home=true, sharedGear) {
   const level=knightLevel ?? (game.knightOnReinforcement?.(ownerId)?0:game.knightLevelForReport?.(ownerId)??1);
   const current=game.syncGame(ownerId,at);
   const equipped=level?game.getUserEquipment(ownerId)?.equippedItems||{}:{};
   const gear=sharedGear || equipmentCombatBonuses(equipped);
   const protocols=game.protocolCombatBonuses(ownerId,gear,enemyGear);
   const alliance=current?.allianceBonuses||{};
-  return {ownerId,army,formation:formation(game,ownerId,army,defaults,home),equipped,gear,knight:level?{kind:"cyber",level,equipped}:false,bonuses:{
+  const rows=layout(game,ownerId,defaults,home);
+  return {ownerId,army,layout:rows,formation:formationFromLayout(army,rows),equipped,gear,knight:level?{kind:"cyber",level,equipped}:false,bonuses:{
     ...protocols,protocolTrace:protocols,unitUpgrades:current?.unitUpgrades,unitResearch:alliance.units,
     allAttack:Number(alliance.attack)||0,allHealth:protocols.allHealth+(Number(alliance.health)||0),
     unitEffects:gear.unitEffects,enemyDebuffs:gear.enemyDebuffs,
@@ -86,7 +95,7 @@ function summarize(game,result,forces) {
   const regenerated=new Map();
   for(const round of result.report)for(const event of round.events){
     if(event.sourceSide!==1||!event.restored)continue;
-    const id=round.start[1][event.sourceGroup].contingentId;
+    const id=Object.hasOwn(event,"contingentId")?event.contingentId:round.start[1][event.sourceGroup].contingentId;
     const army=regenerated.get(id)||{};
     army[event.unit]=(army[event.unit]||0)+event.restored;
     regenerated.set(id,army);
@@ -94,10 +103,12 @@ function summarize(game,result,forces) {
   return forces.map(force=>{
     const id=force.id??null,snapshot=game.battleParticipant(force.ownerId);
     const survivors=id==null?result.defenderSurvivors:result.contingentSurvivors[id];
+    const creditKey=id==null?"defender":"support:"+id;
     return {userId:force.ownerId,name:snapshot?.name,contingentId:id,initial:force.army,
       survivors,losses:wounds(force.army,survivors,1),regenerated:regenerated.get(id)||{},
       protocols:force.bonuses.protocolTrace,knight:force.knight,
-      effectiveDamage:result.effectiveDamage[id==null?"defender":"support:"+id]||0};
+      wounded:wounds(force.army,survivors,.3),creditedKills:result.creditedKills?.[creditKey]||{},
+      effectiveDamage:result.effectiveDamage[creditKey]||0};
   });
 }
 
