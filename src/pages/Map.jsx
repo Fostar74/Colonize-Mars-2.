@@ -944,8 +944,11 @@ function Map() {
   const selectedSize=armySize(marchUnits,marchConstraint.basis);
   const overCampaignLimit=marchConstraint.max!==null&&selectedSize>marchConstraint.max;
   const selectedFormation=campaignFormation(marchUnits,formationRows,marchDraft?.type==="Support");
-  const travelMs=marchDraft?campaignTravel(marchDraft,marchUnits,campaign.rapidDeployment,
-    campaign.invasionRecipients?.includes(Number(marchDraft.target.user_id))):0;
+  const invasionSupport=campaign.invasionRecipients?.includes(Number(marchDraft?.target.user_id));
+  const fixedTravel=marchDraft?.target.type==="mothership"||
+    (marchDraft?.type==="Support"&&(invasionSupport||marchDraft?.target.orangeEmpireAttackId));
+  const marchDuration=marchDraft?campaignTravel(marchDraft,marchUnits,campaign.rapidDeployment,invasionSupport):0;
+  const travelMs=campaign.vipExpiresAt>Date.now()&&!fixedTravel?Math.ceil(marchDuration/1.2):marchDuration;
   const formationSettings=campaign.formations || {};
   const attackPresets=formationSettings.attackPresets || formationSettings.presets || {};
   const attackNames=formationSettings.attackNames || formationSettings.names || {};
@@ -1573,6 +1576,9 @@ function Map() {
             </div>
             {staffCombatBlocked&&<p role="status" style={{color:"#a9edff"}}>🛡 {t("Permanent staff test shield. Player attacks and espionage are blocked.","Постоянен администраторски щит. Атаките и шпионажът между играчи са блокирани.")}</p>}
             {!staffCombatBlocked&&selectedTarget?.type==="castle"&&!targetIsOwn&&(Number(selectedTarget?.protected_until||selectedTarget?.protectedUntil||0)>Date.now()||Number(selectedTarget?.beginner_protection_remaining_ms||0)>0)&&<p role="status" style={{color:"#c4f4ff",background:"rgba(41,117,145,.35)",padding:10,borderRadius:7}}>{t("This player has active protection (beginner protection or Plasma Shield). Attacks are blocked until it expires.","Този играч има активна защита (начална или плазмен щит). Атаките са блокирани до изтичането ѝ.")}</p>}
+            {selectedTarget?.type==="castle"&&Object.hasOwn(selectedTarget,"lastSeenAt")&&<p>
+              {t("Last active","Последна активност","Последняя активность")} · {selectedTarget.lastSeenAt?new Date(selectedTarget.lastSeenAt).toLocaleString(locale,{timeZone:"UTC"})+" UTC":t("No recorded activity","Няма записана активност","Нет записей об активности")}
+            </p>}
             {selectedTarget?.type==="castle"&&!!selectedTarget.abandoned&&<p role="status" style={{color:"#d1d1d1"}}>{t("Abandoned base — inactive for 7+ days. The PvP level difference limit does not apply.","Необитаема база — неактивна от поне 7 дни. Ограничението за разлика в нивата не важи.")}</p>}
             {!staffCombatBlocked&&levelGapBlocked&&<p role="status">{t("Attacks and espionage require a level difference of less than 6.","Атаката и шпионажът изискват разлика по-малка от 6 нива.")}</p>}
             {targetIsOwn && <p>{t("This is your own base. Choose another destination.","Това е твоята база. Избери друга цел.")}</p>}

@@ -157,6 +157,11 @@ function settleAttack(db, game, attack, now) {
       id:row.id ?? row.user_id,
       ...allianceDefense.supportDefense(game,row.sender_id ?? row.user_id,JSON.parse(row.army),now,npcGear,row.formation_snapshot,row.knight_level)
     }));
+    for(const force of [defender,...stationed,...contingents]){
+      const bonus=game.vipBonus?.(force.ownerId,now)||0;
+      force.bonuses.allAttack+=bonus;
+      force.bonuses.allHealth+=bonus;
+    }
     const opposingGear = allianceDefense.opponentProtocolGear(defender.gear,[...stationed,...contingents]);
     const catalog = game.talentCatalog();
     const value = name => Math.max(0,(catalog.find(item=>item.name===name)?.values[(snapshot.protocols?.[name]||0)-1]||0)

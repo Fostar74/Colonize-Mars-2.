@@ -128,6 +128,11 @@ function resolveBattle(db,game,rally,forces) {
   // Each owner keeps their troops, formation and commander protocols on one defending side.
   const defenders = selected.map(({row,original,army})=>({id:row.id,original,
     ...allianceDefense.supportDefense(game,row.user_id,army,at,enemyGear,null,row.id===commander?.id?commander.current_level:0,commanderGear)}));
+  for(const force of defenders){
+    const bonus=game.vipBonus?.(force.ownerId,at)||0;
+    force.bonuses.allAttack+=bonus;
+    force.bonuses.allHealth+=bonus;
+  }
   const opposingGear = allianceDefense.opponentProtocolGear({},defenders);
   const attacking = forces.map((force,index)=>({...force,
     bonuses:attackingBonuses(game,force,attackingGear[index],opposingGear)}));

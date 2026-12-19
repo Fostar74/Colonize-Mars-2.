@@ -123,7 +123,7 @@ export default function HiddenFortress() {
     setNotice("");
     try{
       const candidate={requestId:crypto.randomUUID(),week:status.week,day:status.day,
-        obstacle:status.nextObstacle.number,attempt:status.maxAttempts-status.attemptsRemaining+1,units,opponentId};
+        obstacle:status.nextObstacle.number,attempt:status.nextAttempt??(status.maxAttempts-status.attemptsRemaining+1),units,opponentId};
       const pending=JSON.parse(sessionStorage.getItem(pendingKey)||"null");
       const body=pending?.week===candidate.week&&pending?.day===candidate.day&&
         pending?.obstacle===candidate.obstacle&&pending?.attempt===candidate.attempt&&pending?.opponentId===opponentId&&
@@ -186,7 +186,8 @@ export default function HiddenFortress() {
           <h2>{t("Your challenge","Твоето предизвикателство")}</h2>
           <div className="fortress-stats">
             <span>{t("Cleared","Преодолени")} <b>{status.cleared}/{status.totalObstacles}</b></span>
-            <span>{t("Attempts left today","Оставащи опити днес")} <b>{status.attemptsRemaining}/{status.maxAttempts}</b></span>
+            <span>{t("Attempts left today","Оставащи опити днес")} <b>{status.attemptsRemaining}</b></span>
+            <span>{t("Missed attempts available to recover","Пропуснати опити за възстановяване","Пропущенные попытки для восстановления")} <b>{status.recoverableAttempts??0}</b></span>
           </div>
           {status.progressCredit&&<p>{t("Compensated victories","Компенсирани победи")} · {status.progressCredit.victories}</p>}
           {battle?null:!status.unlocked?<p>{t(...errors.locked)} ({status.knightLevel}/{status.requiredLevel})</p>:status.nextObstacle?<>
