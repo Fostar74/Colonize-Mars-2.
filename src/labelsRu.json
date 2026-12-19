@@ -1,5 +1,8 @@
 {
   "labels": {
+    "Mars Landing Tokens": "Жетоны высадки на Марс",
+    "Available rewards": "Доступные награды",
+    "One reward unlocks every UTC day. Missed rewards remain available to collect, even for new players.": "Каждый день по UTC открывается одна награда. Пропущенные награды остаются доступными, в том числе для новых игроков.",
     "Only the leader or co-leader can place an alliance mine.": "Только лидер или заместитель может разместить шахту альянса.",
     "Only the leader or co-leader can unlock an alliance station.": "Только лидер или заместитель может открыть станцию альянса.",
     "Only the leader or co-leader can start alliance station construction.": "Только лидер или заместитель может начать строительство на станции альянса.",

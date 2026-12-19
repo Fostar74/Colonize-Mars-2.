@@ -161,6 +161,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     {equipment&&<><p>🎁 {t("Cyber Knight gear reward","Получена екипировка за Cyber Knight")}: <strong>{gearNames[String(equipment.slot||equipment.type||"").toUpperCase()]||localLabel(equipment.name)}</strong> · {localLabel(equipment.rarity)} · {"★".repeat(Number(equipment.stars)||1)}{m.result.bonusEquipmentReward&&" ×2"}</p>{(equipment.effects||[]).length>0&&<ul>{equipment.effects.map((effect,index)=><li key={index}>{effectLabel(effect)}</li>)}</ul>}</>}
     {secondary&&<p>🎁 {t("Additional reward","Допълнителна награда")}: {secondary}</p>}
     <p>⭐ <strong>{t("Experience earned (XP)","Получен опит (XP)")}:</strong> {m.result.xpEarned==null?t("Not recorded","Няма данни"):Number(m.result.xpEarned).toLocaleString(locale)}</p>
+    {Number(m.result.landingTokens)>0&&<p>🎁 🚀 {t("Mars Landing Tokens","Жетони за кацане на Марс")}: {Number(m.result.landingTokens).toLocaleString(locale)}</p>}
     {Number(m.result.greenCrystals)>0&&<p>🎁 💚 {t("Green crystals","Зелени кристали")}: {Number(m.result.greenCrystals).toLocaleString(locale)}</p>}
     {Number(m.result.redCrystals)>0&&<p>🎁 🔴 {t("Red crystals","Червени кристали")}: {Number(m.result.redCrystals).toLocaleString(locale)}</p>}
 

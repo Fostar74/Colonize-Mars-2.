@@ -20,8 +20,9 @@ function equipmentReward(level,id) {
 }
 function secondaryReward(level,missionId) {
   const type=["crafting","resources","army"][(missionId-1)%3];
-  if(type==="crafting")return {type,amount:20+5*(level-1)};
-  if(type==="resources")return {type,amount:level*750};
-  return {type,unit:"Explorer Trooper",amount:10*level};
+  if(type==="crafting")return {type,amount:5*(20+5*(level-1))};
+  if(type==="resources")return {type,amount:level*750*5};
+  return {type,unit:"Explorer Trooper",amount:50*level};
 }
-module.exports={dailyLimit,crystalReward,woundedTroops,trainingMs,equipmentReward,secondaryReward};
+const landingTokenReward=level=>level;
+module.exports={landingTokenReward,dailyLimit,crystalReward,woundedTroops,trainingMs,equipmentReward,secondaryReward};

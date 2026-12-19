@@ -177,17 +177,17 @@ const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenPr
   const renderLoginRewards = () => (
     <div className="quest-section">
       <h3>{t("Daily Login Rewards","Дневни награди за вход")}</h3>
-      <p>{t("Collect one reward per UTC calendar day. Each player has their own Cyber Knight and equipment inventory.","Вземай по една награда на календарен ден по UTC. Всеки играч има собствен Cyber Knight и екипировка.")}</p>
+      <p>{t("One reward unlocks every UTC day. Missed rewards remain available to collect, even for new players.","Всеки UTC ден се отключва по една награда. Пропуснатите награди остават достъпни, включително за нови играчи.")}</p>
       {loginMessage && <p role="status">{localLabel(loginMessage)}</p>}
       {!loginRewards ? <p>{t("Loading daily rewards...","Зареждане на дневните награди…")}</p> : <>
-        <p>{loginRewards.claimedToday?t("Today's reward collected. Come back tomorrow!","Днешната награда е взета. Върни се утре!"):t("Day "+loginRewards.nextDay+" is ready to claim.","Наградата за ден "+loginRewards.nextDay+" е достъпна.")}</p>
+        <p>{loginRewards.availableCount>0?<><strong>{t("Available rewards","Достъпни награди")}: {loginRewards.availableCount.toLocaleString(locale)}</strong> · {t("Day "+loginRewards.nextDay+" is ready to claim.","Наградата за ден "+loginRewards.nextDay+" е достъпна.")}</>:t("Today's reward collected. Come back tomorrow!","Днешната награда е взета. Върни се утре!")}</p>
         <div className="login-calendar">
           {loginRewards.days.map(d=>(
             <div key={d.day} className="login-day" style={{opacity:d.claimed?0.6:1,padding:10}}>
               <strong>{t("Day","Ден")} {d.day}</strong>
               <div>{loginRewardText(d.reward)}</div>
-              <div>{d.claimed?localLabel("✓ Collected"):d.day===loginRewards.nextDay&&!loginRewards.claimedToday?localLabel("Available"):t("Locked","Заключена")}</div>
-              {d.day===loginRewards.nextDay&&!loginRewards.claimedToday&&<button disabled={loginBusy} onClick={claimLoginReward}>{loginBusy?localLabel("Claiming..."):localLabel("Claim reward")}</button>}
+              <div>{d.claimed?localLabel("✓ Collected"):d.available?localLabel("Available"):t("Locked","Заключена")}</div>
+              {d.day===loginRewards.nextDay&&d.available&&<button disabled={loginBusy} onClick={claimLoginReward}>{loginBusy?localLabel("Claiming..."):localLabel("Claim reward")}</button>}
             </div>
           ))}
         </div>

@@ -18,7 +18,7 @@ const migrateAllianceMines = require("./allianceMineSchema");
 const allianceMineLimit = 2;
 const {hour, constructionTarget, constructionApUnit, firstTime, gatheringStart, cargoFullAt, settleWork} = require("./allianceMineWork");
 const marketProducts = require("../src/shared/allianceMarket");
-const {extendedLoginReward} = require("../src/shared/extendedLoginRewards");
+const {initializeDailyLogin,dailyLoginReward,dailyLoginState}=require("./dailyLoginCalendar");
 const {boostedDuration} = require("./marketBoosts");
 const {labyrinthMonster,createBattle,strike,strikeAutomatically} = require("./labyrinthCombat");
 const {replenishMissingMines,releaseMine,refillIdleMines} = require("./externalMines");
@@ -302,17 +302,7 @@ function initializeDatabase() {
     }
     db.exec("CREATE TABLE IF NOT EXISTS tutorial_claims (user_id INTEGER NOT NULL REFERENCES users(id), mission_id INTEGER NOT NULL, claimed_at DATETIME DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id, mission_id))");
     db.exec("CREATE TABLE IF NOT EXISTS alien_campaign (user_id INTEGER PRIMARY KEY REFERENCES users(id), highest_defeated INTEGER NOT NULL DEFAULT 0)");
-    const loginClaimSchema="CREATE TABLE IF NOT EXISTS daily_login_claims (user_id INTEGER NOT NULL REFERENCES users(id), day INTEGER NOT NULL CHECK(day >= 1), claimed_date TEXT NOT NULL, claimed_at DATETIME DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id, day), UNIQUE(user_id, claimed_date))";
-    const loginClaims=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='daily_login_claims'").get();
-    if(/day\s+between\s+1\s+and\s+30/i.test(loginClaims?.sql||"")){
-      db.transaction(()=>{
-        db.exec("ALTER TABLE daily_login_claims RENAME TO daily_login_claims_30");
-        db.exec(loginClaimSchema);
-        db.exec(`INSERT INTO daily_login_claims(user_id,day,claimed_date,claimed_at)
-          SELECT user_id,day,claimed_date,claimed_at FROM daily_login_claims_30;
-          DROP TABLE daily_login_claims_30`);
-      }).immediate();
-    }else db.exec(loginClaimSchema);
+    initializeDailyLogin(db);
     db.exec("CREATE TABLE IF NOT EXISTS inventory_reserves (user_id INTEGER PRIMARY KEY REFERENCES users(id), resources TEXT NOT NULL, army TEXT NOT NULL, items TEXT NOT NULL DEFAULT '{}')");
     if (!db.prepare("PRAGMA table_info(inventory_reserves)").all().some(column => column.name === "items")) db.exec("ALTER TABLE inventory_reserves ADD COLUMN items TEXT NOT NULL DEFAULT '{}'");
     db.exec(`CREATE TABLE IF NOT EXISTS alien_base_defenses (
@@ -4481,6 +4471,9 @@ Rewards are distributed per participating player, not once per alliance. / На�
             for(const key of ["Gold","Iron","Water","Solar"])this.addInventoryReward(userId,"resources",key,reward.amount);
           }else this.addInventoryReward(userId,"army",reward.unit,reward.amount);
           result.reward=reward;
+          const landingTokens=alienMissionRules.landingTokenReward(mission.level)*multiplier;
+          this.creditTokens(userId,landingTokens);
+          result.landingTokens=landingTokens;
         }
         db.prepare("INSERT OR IGNORE INTO alien_rewards(user_id) VALUES (?)").run(userId);
         db.prepare("UPDATE alien_rewards SET prestige=prestige+1,knight_level=MIN(50,1+CAST((prestige+1)/20 AS INTEGER)) WHERE user_id=?").run(userId);
@@ -4593,32 +4586,19 @@ Rewards are distributed per participating player, not once per alliance. / На�
   }
 
   dailyLoginReward(day) {
-    if(day>30)return extendedLoginReward(day);
-    const multiplier = 5;
-    if (day % 7 === 0) return {type:"equipment",label:"Cyber Knight Armor",amount:multiplier,item:{id:"login-armor-"+day,name:"Cyber Knight Armor",slot:"ARMOR",rarity:"Rare",level:1,stats:["+5 Defense"]}};
-    if (day % 5 === 0) return {type:"army",label:"Explorer Trooper",amount:(5+day)*multiplier};
-    return {type:"resources",label:"Gold, Iron, Water, Solar",amount:(250+day*100)*multiplier};
+    return dailyLoginReward(day);
   }
 
   getDailyLogin(userId) {
     if (!this.findUserById(userId)) return null;
-    const today=new Date().toISOString().slice(0,10);
-    const lastDay=db.prepare("SELECT COALESCE(MAX(day),0) FROM daily_login_claims WHERE user_id=?").pluck().get(userId);
-    const claimedToday=Boolean(db.prepare("SELECT 1 FROM daily_login_claims WHERE user_id=? AND claimed_date=?").get(userId,today));
-    const nextDay=lastDay+1;
-    const firstDay=Math.floor(((claimedToday?lastDay:nextDay)-1)/30)*30+1;
-    const claimed=new Set(db.prepare("SELECT day FROM daily_login_claims WHERE user_id=? AND day BETWEEN ? AND ?").pluck().all(userId,firstDay,firstDay+29));
-    return {today,nextDay,claimedToday,days:Array.from({length:30},(_,i)=>{
-      const day=firstDay+i;
-      return {day,reward:this.dailyLoginReward(day),claimed:claimed.has(day)};
-    })};
+    return dailyLoginState(db,userId);
   }
 
   claimDailyLogin(userId) {
     return db.transaction(()=>{
       const state=this.getDailyLogin(userId);
       if (!state) return {error:"Player not found."};
-      if (state.claimedToday) return {error:"Today's login reward has already been claimed."};
+      if (!state.availableCount) return {error:"Today's login reward has already been claimed."};
       const progress=this.syncGame(userId);
       if (!progress) return {error:"Player progress not found."};
       const day=state.nextDay, reward=this.dailyLoginReward(day);
