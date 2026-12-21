@@ -476,7 +476,7 @@ router.post("/alliance/help",requireSession,(req,res)=>{
 });
 
 router.get("/inventory/:userId",requireSession,(req,res)=>{
-  try {res.json(db.getInventory(Number(req.params.userId)));} catch(e){console.error(e);res.status(500).json({message:"Inventory unavailable."});}
+  try {res.json(db.getInventory(Number(req.params.userId),true));} catch(e){console.error(e);res.status(500).json({message:"Inventory unavailable."});}
 });
 router.post("/inventory/withdraw",requireSession,(req,res)=>{
   try {
@@ -494,7 +494,7 @@ router.post("/inventory/use-item",requireSession,(req,res)=>{
       if(renamed.error)return res.status(renamed.status).json({message:renamed.error});
       return res.json(renamed);
     }
-    const result=db.useInventoryItem(Number(userId),item,item==="alien_attempt"?amount:Number(amount),requestId);
+    const result=db.useInventoryItem(Number(userId),item,amount,requestId);
     if(result.error)return res.status(400).json({message:result.error});
     res.json(result);
   } catch(e){console.error(e);res.status(500).json({message:"Item use failed."});}

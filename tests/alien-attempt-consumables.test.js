@@ -36,7 +36,7 @@ test("bulk alien attempts are atomic, validated, and safe to replay",async()=>{
     }
     assert.match(game.useInventoryItem(own,"alien_attempt",2).error,/Invalid activation request/);
     assert.match(game.useInventoryItem(own,"alien_attempt",15,randomUUID()).error,/that many items/);
-    assert.match(game.useInventoryItem(own,"labyrinth_attempt",2).error,/one item/);
+    assert.match(game.useInventoryItem(own,"labyrinth_attempt",2).error,/Invalid activation request/);
     assert.equal(amount(own),14);
     assert.equal(bonus(own),41);
     assert.equal(game.useInventoryItem(own,"alien_attempt",14,randomUUID()).amount,14);

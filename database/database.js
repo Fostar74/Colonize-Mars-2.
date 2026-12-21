@@ -17,6 +17,7 @@ const {recoveryEnabled, initializeRecovery, reserveEmailReset, redeemRecoveryTok
 const migrateAllianceMines = require("./allianceMineSchema");
 const allianceMineLimit = 2;
 const {hour, constructionTarget, constructionApUnit, firstTime, gatheringStart, cargoFullAt, settleWork} = require("./allianceMineWork");
+const {isBulkConsumable}=require("../src/shared/inventoryActivation");
 const marketProducts = require("../src/shared/allianceMarket");
 const {initializeDailyLogin,dailyLoginReward,dailyLoginState}=require("./dailyLoginCalendar");
 const {boostedDuration} = require("./marketBoosts");
@@ -2118,18 +2119,22 @@ class DatabaseManager {
     if(item==="alien_double_reward")return {error:"Select this item when sending an Alien Base attack."};
     if(item==="vip"||item==="rename_commander"||item!=="landing"&&!Object.hasOwn(marketProducts,item))return {error:"This item cannot be used."};
     const {effect,percent,tokens,hours}=marketProducts[item]||{};
-    const bulkAlien=effect==="alien";
-    if(effect&&!bulkAlien&&amount!==1)return {error:"Activate one item at a time."};
-    if(!Number.isSafeInteger(amount)||amount<1||(!bulkAlien&&amount>10000))return {error:"Enter a valid item quantity."};
-    if(bulkAlien&&(amount>1||requestId!==undefined)&&!this.validMobilizationRequest(requestId))return {error:"Invalid activation request."};
+    const bulk=isBulkConsumable(item);
+    if(!Number.isSafeInteger(amount)||amount<1||(effect!=="alien"&&amount>10000))return {error:"Enter a valid item quantity."};
+    if(!bulk&&amount!==1)return {error:"Activate one item at a time."};
+    if((amount>1||requestId!==undefined)&&!this.validMobilizationRequest(requestId))return {error:"Invalid activation request."};
+    const origin=effect==="alien"?"alien_attempt":"inventory:"+item;
     return db.transaction(()=>{
+      const result=alreadyActivated=>({item,amount:alreadyActivated?0:amount,inventory:this.getInventory(userId,true),
+        ...(alreadyActivated?{alreadyActivated:true}:{})});
+      if(this.hasMobilized(userId,origin,requestId))return result(true);
       this.advanceCampaignTimeline();
       if(effect==="fortress"){
-        if(!fortress.addCatchup(db,userId,Date.now(),true))return {error:"No Fortress recovery item is available this week."};
-        return {item,amount,inventory:this.getInventory(userId)};
+        if(!fortress.addCatchup(db,userId,Date.now(),true,amount))return {error:"Not enough Fortress recovery items are available this week."};
+        this.recordMobilization(userId,origin,requestId);
+        return result(false);
       }
       const inventory=this.getInventory(userId);
-      if(bulkAlien&&this.hasMobilized(userId,"alien_attempt",requestId))return {item,amount:0,inventory,alreadyActivated:true};
       if(Number(inventory.items[item]||0)<amount)return {error:"You do not have that many items."};
       if(item==="protocol_reset"){
         if(amount!==1)return {error:"Activate one Protocol Reset at a time."};
@@ -2143,11 +2148,13 @@ class DatabaseManager {
         db.prepare("UPDATE player_talents SET talents='{}' WHERE user_id=?").run(userId);
       }
       if(effect==="healing"){
-        const now=Date.now();
-        if(!db.prepare("SELECT 1 FROM hospital_entries WHERE user_id=? AND status='healing' AND heals_at>?").get(userId,now))
-          return {error:"No hospital treatment is in progress."};
+        this.getHospital(userId);
+        const now=Date.now(),duration=hours*hour;
+        const remaining=this.hospitalQueueRemaining(userId,now);
+        if(!remaining)return {error:"No hospital treatment is in progress."};
+        if(amount>Math.ceil(remaining/duration))return {error:"That many speedups cannot be used on the current treatment."};
         db.prepare("UPDATE hospital_entries SET heals_at=heals_at-? WHERE user_id=? AND status='healing' AND heals_at>?")
-          .run(hours*hour,userId,now);
+          .run(Math.min(remaining,duration*amount),userId,now);
         this.getHospital(userId);
       }else if (percent) {
         const now=Date.now();
@@ -2159,11 +2166,11 @@ class DatabaseManager {
         const bonus=db.prepare("SELECT bonus_missions FROM alien_rewards WHERE user_id=?").get(userId)?.bonus_missions||0;
         if(!Number.isSafeInteger(bonus+amount))return {error:"Enter a valid item quantity."};
         db.prepare("INSERT INTO alien_rewards(user_id,bonus_missions) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET bonus_missions=bonus_missions+excluded.bonus_missions").run(userId,amount);
-        this.recordMobilization(userId,"alien_attempt",requestId);
       } else if (effect==="labyrinth") {
         const status=this.getLabyrinthStatus(userId);
         if (!status.unlocked || status.medicineFound) return {error:"Labyrinth battle is unavailable."};
-        db.prepare("UPDATE labyrinth_players SET bonus_battles=bonus_battles+1 WHERE user_id=?").run(userId);
+        if(!Number.isSafeInteger(status.bonusBattles+amount))return {error:"Enter a valid item quantity."};
+        db.prepare("UPDATE labyrinth_players SET bonus_battles=bonus_battles+? WHERE user_id=?").run(amount,userId);
       }
       inventory.items[item]-=amount;
       if(inventory.items[item]<=0)delete inventory.items[item];
@@ -2175,7 +2182,8 @@ class DatabaseManager {
         db.prepare("INSERT INTO alliance_market_buffs(user_id,kind,expires_at) VALUES (?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET expires_at=MAX(expires_at,excluded.expires_at-?)+?")
           .run(userId,item,now+duration,duration,duration);
       }
-      return {item,amount,inventory:this.getInventory(userId)};
+      this.recordMobilization(userId,origin,requestId);
+      return result(false);
     }).immediate();
   }
   knightOnReinforcement(userId) {
@@ -2417,10 +2425,26 @@ class DatabaseManager {
     })();
   }
 
-  getInventory(userId) {
+  hospitalQueueRemaining(userId,now){
+    const end=db.prepare("SELECT MAX(heals_at) AS end FROM hospital_entries WHERE user_id=? AND status='healing'").get(userId).end;
+    return Math.max(0,(end??now)-now);
+  }
+
+  getInventory(userId,includeActivation=false) {
     db.prepare("INSERT OR IGNORE INTO inventory_reserves(user_id,resources,army,items) VALUES (?,?,?,?)").run(userId,JSON.stringify({Gold:10000,Iron:10000,Water:10000,Solar:10000}),"{}","{}");
     const row=db.prepare("SELECT resources,army,items FROM inventory_reserves WHERE user_id=?").get(userId);
-    return {resources:JSON.parse(row.resources),army:JSON.parse(row.army),items:JSON.parse(row.items||"{}"),fortressItems:fortress.catchup(db,userId,Date.now()).inventory,boosters:{universalForge:this.getUserEquipment(userId)?.craftingPoints?.Universal || 0}};
+    const now=Date.now(),recovery=fortress.catchup(db,userId,now);
+    const inventory={resources:JSON.parse(row.resources),army:JSON.parse(row.army),items:JSON.parse(row.items||"{}"),
+      fortressItems:recovery.inventory,boosters:{universalForge:this.getUserEquipment(userId)?.craftingPoints?.Universal||0}};
+    if(includeActivation){
+      const remaining=this.hospitalQueueRemaining(userId,now);
+      const knight=db.prepare("SELECT knight_level FROM alien_rewards WHERE user_id=?").get(userId)?.knight_level||1;
+      const labyrinth=db.prepare("SELECT combat_room,bonus_battles FROM labyrinth_players WHERE user_id=?").get(userId);
+      inventory.activationLimits={fortress_attempt:recovery.eligible,hospital_1h:Math.ceil(remaining/hour),
+        hospital_10h:Math.ceil(remaining/(10*hour)),labyrinth_attempt:knight>=7&&(labyrinth?.combat_room||1)<=300?10000:0};
+      inventory.extraAttempts={labyrinth:labyrinth?.bonus_battles||0,fortress:recovery.available};
+    }
+    return inventory;
   }
 
   withdrawInventory(userId,kind,name,amount) {
