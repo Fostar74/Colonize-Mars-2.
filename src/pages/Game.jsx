@@ -738,7 +738,7 @@ function Game() {
   const [allianceMessageView,setAllianceMessageView]=useState("chat");
   const openAlliance=(tab="members",target=null)=>{
     setSupportTarget(target);
-    if(tab==="messages")setAllianceMessageView(unreadAllianceCategories.some(receipt=>receipt.category==="mass")?"mass":unreadAllianceCategories[0]?.category||"chat");
+    if(tab==="messages")setAllianceMessageView(unreadAllianceCategories[0]?.category==="reports"?"reports":"chat");
     setAllianceTab(tab);
     setShowAlliance(true);
   };

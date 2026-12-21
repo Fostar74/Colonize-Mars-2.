@@ -10,7 +10,7 @@ const work=mkdtempSync(join(tmpdir(),"cm118-"));
 process.env.DATABASE_PATH=join(work,"game.sqlite");
 const Game=require("../database/database");
 
-test("alliance broadcasts are shared, isolated and acknowledged persistently per recipient",()=>{
+test("chat receipts stay per-recipient and retired broadcasts and replies remain private in storage",()=>{
   const game=new Game(),db=new SQLite(process.env.DATABASE_PATH);
   const clock=Date.now;
   let now=clock();
@@ -24,8 +24,8 @@ test("alliance broadcasts are shared, isolated and acknowledged persistently per
     const join=db.prepare("INSERT INTO alliance_members(user_id,alliance_id,role) VALUES (?,?,?)");
     join.run(member,alliance,"Member");
     join.run(officer,alliance,"Co-Leader");
-    assert.match(game.sendMessage(member,"broadcast",null,"no permission").error,/leader or co-leader/);
-    assert.match(game.sendMessage(outsider,"broadcast",null,"nobody").error,/no other members/);
+    assert.match(game.sendMessage(member,"broadcast",null,"no permission").error,/Unknown message channel/);
+    assert.match(game.sendMessage(outsider,"broadcast",null,"nobody").error,/Unknown message channel/);
     assert.match(game.listMessages(unaffiliated,"alliance").error,/Join an alliance/);
 
     // Same-text, same-time private copies have no historical alliance ID and stay private.
@@ -39,7 +39,7 @@ test("alliance broadcasts are shared, isolated and acknowledged persistently per
     assert.deepEqual(game.listMessages(member,"alliance").messages.map(m=>m.body),["Already scoped history"]);
     assert.deepEqual(game.listPlayerNotifications(member).allianceUnreadIds,[]);
 
-    assert.match(game.sendMessage(leader,"broadcast",null,"First shared notice").message,/2 members/);
+    assert.equal(game.sendMessage(leader,"alliance",null,"First shared notice").message,"Message sent.");
     const first=game.listMessages(member,"alliance").messages[0];
     const other=game.listMessages(officer,"alliance").messages[0];
     assert.equal(first.sender,"RadioLeader");
@@ -48,13 +48,13 @@ test("alliance broadcasts are shared, isolated and acknowledged persistently per
     assert.notEqual(first.unreadId,other.unreadId);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM player_messages WHERE body='First shared notice' AND recipient_id IS NULL").get().n,1);
     assert.deepEqual(game.listMessages(outsider,"alliance").messages,[]);
-    assert.deepEqual(game.listPlayerNotifications(member).allianceUnread,[{id:first.unreadId,category:"mass"}]);
+    assert.deepEqual(game.listPlayerNotifications(member).allianceUnread,[{id:first.unreadId,category:"chat"}]);
     assert.equal(game.acknowledgeAllianceMessages(outsider,[first.unreadId]).success,true);
     assert.deepEqual(game.listPlayerNotifications(member).allianceUnreadIds,[first.unreadId]);
 
     // The reader opens the first notice just as the co-leader sends a second one.
     now+=2000;
-    assert.match(game.sendMessage(officer,"broadcast",null,"New since open").message,/2 members/);
+    assert.equal(game.sendMessage(officer,"alliance",null,"New since open").message,"Message sent.");
     const next=game.listMessages(member,"alliance").messages[0].unreadId;
     assert.equal(game.acknowledgeAllianceMessages(member,[first.unreadId,first.unreadId]).success,true);
     assert.deepEqual(game.listPlayerNotifications(member).allianceUnreadIds,[next]);
@@ -68,14 +68,21 @@ test("alliance broadcasts are shared, isolated and acknowledged persistently per
     assert.deepEqual(game.listMessages(member,"trade").messages.map(m=>m.body),["Old trade"]);
 
     now+=2000;
-    assert.ok(game.sendMessage(member,"alliance",null,"Sending water",first.id).message);
-    const reply=game.listMessages(leader,"alliance").messages.find(m=>m.replyTo===first.id);
-    assert.equal(reply.body,"Sending water");
-    assert.equal(game.listPlayerNotifications(leader).allianceUnread.find(row=>row.id===reply.unreadId).category,"mass");
-    assert.equal(game.listMessages(member,"alliance").messages.find(m=>m.id===reply.id).unreadId,null);
-    assert.ok(!game.listMessages(officer,"alliance").messages.some(m=>m.id===reply.id));
-    assert.equal(game.acknowledgeAllianceMessages(leader,[reply.unreadId]).success,true);
-    assert.ok(!game.listPlayerNotifications(leader).allianceUnreadIds.includes(reply.unreadId));
+    const broadcast=insert.run(leader,null,alliance,"Archived announcement",now,"alliance_broadcast").lastInsertRowid;
+    const reply=insert.run(member,null,alliance,"Archived reply",now,"alliance_reply").lastInsertRowid;
+    db.prepare("UPDATE player_messages SET reply_to=? WHERE id=?").run(broadcast,reply);
+    const deliver=db.prepare("INSERT INTO alliance_message_receipts(recipient_id,message_id) VALUES (?,?)");
+    const oldBroadcastReceipt=deliver.run(member,broadcast).lastInsertRowid;
+    const oldReplyReceipt=deliver.run(leader,reply).lastInsertRowid;
+    assert.match(game.sendMessage(leader,"broadcast",null,"Blocked").error,/Unknown message channel/);
+    assert.match(game.sendMessage(member,"alliance",null,"Blocked reply",Number(broadcast)).error,/Unknown message channel/);
+    for(const viewer of [leader,member,officer]){
+      assert.ok(game.listMessages(viewer,"alliance").messages.every(row=>row.id!==broadcast&&row.id!==reply));
+      assert.ok(game.listPlayerNotifications(viewer).allianceUnreadIds.every(id=>id!==oldBroadcastReceipt&&id!==oldReplyReceipt));
+    }
+    assert.equal(receipt.get(oldBroadcastReceipt).read_at,null);
+    assert.equal(receipt.get(oldReplyReceipt).read_at,null);
+    assert.equal(db.prepare("SELECT body FROM player_messages WHERE id=?").get(reply).body,"Archived reply");
 
     const restarted=spawnSync(process.execPath,["-e",`
       const assert=require("node:assert/strict");
