@@ -1590,7 +1590,7 @@ function Map() {
             <h3>{localLabel(marchDraft.type)}: {marchDraft.origin.username} ({marchDraft.origin.x}:{marchDraft.origin.y}) → {marchDraft.target.username||localLabel(marchDraft.target.resource||({"alien":"Alien Base","mothership":"Alien Command Ship","allianceMine":"Alliance Mine"}[marchDraft.target.type]||""))} ({marchDraft.target.x}:{marchDraft.target.y})</h3>
             {marchDraft.type==="Trade" ? <div>
               <ResourceTransferForm recipient={{id:marchDraft.target.user_id,username:marchDraft.target.username,npc:marchDraft.target.npc}}
-                cargoDepotLevel={marchDraft.cargoDepotLevel} api={(process.env.REACT_APP_API_URL||window.location.origin).replace(/\/$/,"")}/>
+                cargoLimits={campaign.cargoLimits} cargoDepotLevel={marchDraft.cargoDepotLevel} api={(process.env.REACT_APP_API_URL||window.location.origin).replace(/\/$/,"")}/>
               <button type="button" onClick={()=>navigate("/game?market=1")}>{t("Open marketplace","Отвори пазара")}</button>
               <button type="button" onClick={()=>setMarchDraft(null)}>{t("← Back to mission types","← Към видовете мисии")}</button>
             </div> : <>

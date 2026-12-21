@@ -529,10 +529,19 @@ function initializeDatabase() {
     if(!reinforcementColumns.has("recall_started_at"))db.exec("ALTER TABLE alliance_reinforcements ADD COLUMN recall_started_at INTEGER");
     if(!reinforcementColumns.has("delivered_at"))db.exec("ALTER TABLE alliance_reinforcements ADD COLUMN delivered_at INTEGER");
     db.exec("CREATE TABLE IF NOT EXISTS alliance_treasury (alliance_id INTEGER PRIMARY KEY REFERENCES alliances(id), resources TEXT NOT NULL DEFAULT '{}', bonuses TEXT NOT NULL DEFAULT '{}')");
-    db.exec(`CREATE TABLE IF NOT EXISTS alliance_research_jobs (
-      alliance_id INTEGER PRIMARY KEY REFERENCES alliances(id) ON DELETE CASCADE,
-      kind TEXT NOT NULL, level INTEGER NOT NULL, ends_at INTEGER NOT NULL
-    )`);
+    db.transaction(()=>{
+      const legacy=db.prepare("PRAGMA table_info(alliance_research_jobs)").all().some(column=>column.name==="kind"&&column.pk===0);
+      if(legacy)db.exec("ALTER TABLE alliance_research_jobs RENAME TO alliance_research_jobs_legacy");
+      db.exec(`CREATE TABLE IF NOT EXISTS alliance_research_jobs (
+        alliance_id INTEGER NOT NULL REFERENCES alliances(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL, level INTEGER NOT NULL, ends_at INTEGER NOT NULL,
+        PRIMARY KEY(alliance_id,kind)
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS alliance_research_slot ON alliance_research_jobs(alliance_id,
+        CASE WHEN kind GLOB 'attack:*' THEN 'attack' WHEN kind GLOB 'health:*' THEN 'health' ELSE 'development' END)`);
+      if(legacy)db.exec(`INSERT INTO alliance_research_jobs SELECT alliance_id,kind,level,ends_at FROM alliance_research_jobs_legacy;
+        DROP TABLE alliance_research_jobs_legacy`);
+    }).immediate();
     db.exec("CREATE TABLE IF NOT EXISTS alliance_wallets (user_id INTEGER PRIMARY KEY REFERENCES users(id), points INTEGER NOT NULL DEFAULT 0, donations_today INTEGER NOT NULL DEFAULT 0, donation_date TEXT NOT NULL DEFAULT '')");
     db.exec("CREATE TABLE IF NOT EXISTS alliance_market_buffs (user_id INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(user_id,kind))");
     db.exec(`CREATE TABLE IF NOT EXISTS market_boost_windows (
@@ -933,7 +942,7 @@ class DatabaseManager {
     return db.prepare("SELECT * FROM game_runtime WHERE user_id = ?").get(userId);
   }
 
-  syncGame(userId, now = Date.now(), {settlePlayerScouts=true}={}) {
+  syncGame(userId, now = Date.now(), {settlePlayerScouts=true,productionBoundary=false}={}) {
     if (arguments.length === 1 && !db.inTransaction) this.advanceCampaignTimeline(now);
     return db.transaction(() => {
       const allianceBonuses = this.activeAllianceBonuses(userId,now);
@@ -959,7 +968,8 @@ class DatabaseManager {
       let buildingQueue = Array.isArray(storedBuildingQueue) ? storedBuildingQueue : (storedBuildingQueue ? [storedBuildingQueue] : []);
       let changed = false;
       // Resource production is calculated from server time, including while logged out.
-      const elapsedTicks = Math.floor(Math.max(0, now - state.production_at) / 10000);
+      const availableTicks=Math.max(0,now-state.production_at)/10000;
+      const elapsedTicks=productionBoundary?availableTicks:Math.floor(availableTicks);
       const economyBonus = this.protocolBonus(userId, "Resource Management") / 100;
       const productionCarry = JSON.parse(state.production_carry || "{}");
       const productionMultiplier = (1 + economyBonus) * (1 + allianceBonuses.growth / 100);
@@ -1070,6 +1080,7 @@ class DatabaseManager {
         labyrinthCrystals: this.getPersonalLabyrinthCrystals(userId),
         productionPerHour: Object.fromEntries(Object.entries(rates).map(([key, name]) => [key, baseProductionPerHour(structures[name]) * productionMultiplier])),
         productionRates: Object.fromEntries(Object.entries(rates).map(([key,name]) => [key, Math.round(mineProductionPerTick(structures[name]) * productionMultiplier * 10) / 100])),
+        cargoLimits:this.tradeLimits(userId,structures["Cargo Depot"],now,allianceBonuses.transport),
         vipExpiresAt:this.vipExpiry(userId,now),
         serverTime: now
       };
@@ -1140,7 +1151,7 @@ class DatabaseManager {
       // Each level of the unit's required military building reduces training time by 3%.
       const buildingLevel=Math.max(0,Number(current.structures[requirement.building])||0);
       const buildingTrainingBonus=Math.min(0.9,buildingLevel*0.03);
-      const duration=Math.max(1000,Math.ceil(quantity*unitTrainingDuration(unit)*1000*(1-trainingBonus)*(1-buildingTrainingBonus)));
+      const duration=Math.max(1000,Math.ceil(quantity*unitTrainingDuration(unit)*1000*(1-trainingBonus)*(1-buildingTrainingBonus)*(1-current.allianceBonuses.training/100)));
       const startsAt=Math.max(Date.now(),queue.length?queue[queue.length-1].endsAt:0);
       const job={unit,quantity,startsAt,endsAt:startsAt+duration,trainingSpeedVersion:10,resourceCost:{...cost}};
       const trainingQueues={...current.trainingQueues,[category]:[...queue,job]};
@@ -1988,7 +1999,8 @@ class DatabaseManager {
     const membership = db.prepare("SELECT alliance_id FROM alliance_members WHERE user_id=?").get(userId);
     const levels = membership ? this.researchState(membership.alliance_id,now).bonuses : {};
     return {
-      ...Object.fromEntries(["attack","health","growth","speed","discount"].map(kind => [kind, research.bonusPerLevel * (levels[kind] || 0)])),
+      ...Object.fromEntries(["attack","health","speed","discount","gridHealth","gridAttack","training","transport"].map(kind=>[kind,research.effect(kind,levels[kind]||0)])),
+      growth:research.effect("growth",(levels.growth||0)+(levels.growth2||0)),
       units: Object.fromEntries(research.units.map(unit => [unit, {
         attack: research.bonusPerLevel * (levels[research.combatKey("attack", unit)] || 0),
         health: research.bonusPerLevel * (levels[research.combatKey("health", unit)] || 0)
@@ -1999,16 +2011,19 @@ class DatabaseManager {
     return db.transaction(() => {
       const treasury = db.prepare("SELECT bonuses FROM alliance_treasury WHERE alliance_id=?").get(allianceId);
       const bonuses = treasury ? JSON.parse(treasury.bonuses) : {};
-      const job = db.prepare("SELECT kind,level,ends_at AS endsAt FROM alliance_research_jobs WHERE alliance_id=?").get(allianceId);
-      if (!job || job.endsAt > now) return { bonuses, researchJob: job || null };
-      db.prepare("DELETE FROM alliance_research_jobs WHERE alliance_id=?").run(allianceId);
-      if (job.kind === "growth") {
-        const members = db.prepare("SELECT user_id FROM alliance_members WHERE alliance_id=?").all(allianceId);
-        for (const member of members) this.syncGame(member.user_id, job.endsAt);
+      const jobs = db.prepare("SELECT kind,level,ends_at AS endsAt FROM alliance_research_jobs WHERE alliance_id=? ORDER BY ends_at,kind").all(allianceId);
+      const due=jobs.filter(job=>job.endsAt<=now);
+      for(const endsAt of new Set(due.map(job=>job.endsAt))){
+        const completing=due.filter(job=>job.endsAt===endsAt);
+        db.prepare("DELETE FROM alliance_research_jobs WHERE alliance_id=? AND ends_at=?").run(allianceId,endsAt);
+        if(completing.some(job=>research.isProduction(job.kind))){
+          const members=db.prepare("SELECT user_id FROM alliance_members WHERE alliance_id=?").all(allianceId);
+          for(const member of members)this.syncGame(member.user_id,endsAt,{productionBoundary:true,settlePlayerScouts:false});
+        }
+        for(const job of completing)bonuses[job.kind]=job.level;
+        db.prepare("UPDATE alliance_treasury SET bonuses=? WHERE alliance_id=?").run(JSON.stringify(bonuses),allianceId);
       }
-      bonuses[job.kind] = job.level;
-      db.prepare("UPDATE alliance_treasury SET bonuses=? WHERE alliance_id=?").run(JSON.stringify(bonuses), allianceId);
-      return { bonuses, researchJob: null };
+      return {bonuses,researchJobs:Object.fromEntries(jobs.filter(job=>job.endsAt>now).map(job=>[research.researchSlot(job.kind),job]))};
     }).immediate();
   }
   allianceEconomy(userId,allianceId,now=Date.now()){
@@ -2073,17 +2088,18 @@ class DatabaseManager {
     return db.transaction(() => {
       const member = db.prepare("SELECT alliance_id,role FROM alliance_members WHERE user_id=?").get(userId);
       if (!member || !canManageAlliance(member.role)) return {error:"Alliance leadership required."};
-      const economy = this.allianceEconomy(userId, member.alliance_id);
+      const now=Date.now();
+      const economy = this.allianceEconomy(userId, member.alliance_id,now);
       const level = economy.bonuses[kind] || 0;
-      if (economy.researchJob) return {error:"An alliance research is already in progress."};
+      if (economy.researchJobs[research.researchSlot(kind)]) return {error:"This alliance research slot is occupied."};
       if (level >= research.maxLevel) return {error:"Maximum alliance bonus level."};
       if (item.parent && (economy.bonuses[item.parent] || 0) < research.prerequisiteLevel) return {error:"Research prerequisite is locked."};
-      const { price, durationMs } = research.nextResearch(item, level);
-      if ((economy.treasury[item.resource] || 0) < price) return {error:"Alliance treasury lacks resources."};
-      economy.treasury[item.resource] -= price;
+      const {cost,durationMs}=research.nextResearch(item,level);
+      if(Object.entries(cost).some(([resource,amount])=>(economy.treasury[resource]||0)<amount))return {error:"Alliance treasury lacks resources."};
+      for(const [resource,amount] of Object.entries(cost))economy.treasury[resource]-=amount;
       db.prepare("UPDATE alliance_treasury SET resources=? WHERE alliance_id=?").run(JSON.stringify(economy.treasury), member.alliance_id);
       db.prepare("INSERT INTO alliance_research_jobs(alliance_id,kind,level,ends_at) VALUES (?,?,?,?)")
-        .run(member.alliance_id, kind, level + 1, Date.now() + durationMs);
+        .run(member.alliance_id, kind, level + 1, now + durationMs);
       return {economy:this.allianceEconomy(userId, member.alliance_id)};
     }).immediate();
   }
@@ -2887,7 +2903,7 @@ class DatabaseManager {
         combatProfileVersion:data.combatProfileVersion??legacyCombatProfileVersion,
         defenderContingents:support.length?support:undefined,
         playerDefense:true,trackCasualties:true,recordEffectiveDamage:true,trace:true,hospitalSides:[0,1],
-        defenseGridLevel:defender.structures["Defense Grid"],
+        defenseGridLevel:defender.structures["Defense Grid"],defenseGridBonuses:defender.allianceBonuses,
         random:missionRandom(mission),
         defenderUnitUpgrades:defender.unitUpgrades||{},
         defenderLayout:{...fallback,...defenseRows},
@@ -3019,13 +3035,14 @@ class DatabaseManager {
   }
 
   getCargoDepotLimits(userId) {
-    const now=Date.now(),limits=this.tradeLimits(userId,this.syncGame(userId)?.structures?.["Cargo Depot"],now);
+    const now=Date.now(),limits=this.tradeLimits(userId,this.syncGame(userId,now)?.structures?.["Cargo Depot"],now);
     return {...limits,used:this.resourcesSentToday(userId,now)};
   }
 
-  tradeLimits(userId,level,now){
+  tradeLimits(userId,level,now,transport=this.activeAllianceBonuses(userId,now).transport){
     const limits=cargoDepotLimits(level);
-    return {...limits,daily:limits.daily*(this.vipExpiry(userId,now)?2:1)};
+    const multiplier=1+transport/100;
+    return {transaction:Math.round(limits.transaction*multiplier),daily:Math.round(limits.daily*multiplier)*(this.vipExpiry(userId,now)?2:1)};
   }
 
   getMarketOffers(userId) {
@@ -3046,8 +3063,10 @@ class DatabaseManager {
     if(!offeredTotal||!requestedTotal)return {error:"An offer must include both resources for sale and requested payment."};
     return db.transaction(()=>{
       const seller=this.syncGame(userId);if(!seller)return {error:"Player base not found."};
-      const level=Number(seller.structures["Cargo Depot"]||0),capacity=cargoDepotLimits(level).transaction;
+      const level=Number(seller.structures["Cargo Depot"]||0),now=Date.now();
+      const {transaction:capacity,daily}=this.tradeLimits(userId,level,now);
       if(level<3)return {error:"Upgrade the Cargo Depot to level 3 to use the marketplace."};
+      if(this.resourcesSentToday(userId,now)+offeredTotal>daily)return {error:"Daily Cargo Depot transfer limit exceeded."};
       if(offeredTotal>capacity||requestedTotal>capacity)return {error:"Each side of an offer is limited to "+capacity.toLocaleString()+" resources."};
       for(const k of keys)if(offered[k]>Number(seller.resources[k]||0))return {error:"Not enough resources to reserve this offer."};
       for(const k of keys)seller.resources[k]-=offered[k];
@@ -4141,7 +4160,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       return {level,army,details:this.alienDefenseDetails(level,knight).snapshot};
     });
     const doubleRewardItems=db.prepare("SELECT json_extract(items,'$.alien_double_reward') FROM inventory_reserves WHERE user_id=?").pluck().get(userId);
-    return {vipExpiresAt:current.vipExpiresAt,doubleRewardItems:Number(doubleRewardItems||0),alienDefenses:Object.fromEntries(defenses.map(({level,details})=>[level,details])),scoutMissions,playerScoutMissions:this.getPlayerScoutMissions(userId,reportHistory?-1:30),playerMissions,invasionRoutes,supportRoutes,reinforcements,reinforcementSlots,invasionRecipients,rapidDeployment:this.protocolBonus(userId,"Rapid Deployment"),stations:this.getAlienStationStatus(userId),formations:this.getFormations(userId),allianceMineMarch:this.getAllianceMineMarch(userId),tradeModuleLevel:Math.min(3,Number(current.structures["Cargo Depot"]||0)),knightBusy,highestDefeated,nextLevel,defenders:this.getAlienArmy(nextLevel),garrisons:Object.fromEntries(defenses.map(({level,army})=>[level,army])),remaining:Math.max(0,alienMissionRules.dailyLimit-used)+Number(knight.bonus_missions||0),bonusMissions:Number(knight.bonus_missions||0),prestige:Number(knight.prestige||0),used,missions,knightLevel:knight.knight_level,victories:knight.victories,gatheringReports,mothershipEvent};
+    return {cargoLimits:this.tradeLimits(userId,current.structures["Cargo Depot"],Date.now()),vipExpiresAt:current.vipExpiresAt,doubleRewardItems:Number(doubleRewardItems||0),alienDefenses:Object.fromEntries(defenses.map(({level,details})=>[level,details])),scoutMissions,playerScoutMissions:this.getPlayerScoutMissions(userId,reportHistory?-1:30),playerMissions,invasionRoutes,supportRoutes,reinforcements,reinforcementSlots,invasionRecipients,rapidDeployment:this.protocolBonus(userId,"Rapid Deployment"),stations:this.getAlienStationStatus(userId),formations:this.getFormations(userId),allianceMineMarch:this.getAllianceMineMarch(userId),tradeModuleLevel:Math.min(3,Number(current.structures["Cargo Depot"]||0)),knightBusy,highestDefeated,nextLevel,defenders:this.getAlienArmy(nextLevel),garrisons:Object.fromEntries(defenses.map(({level,army})=>[level,army])),remaining:Math.max(0,alienMissionRules.dailyLimit-used)+Number(knight.bonus_missions||0),bonusMissions:Number(knight.bonus_missions||0),prestige:Number(knight.prestige||0),used,missions,knightLevel:knight.knight_level,victories:knight.victories,gatheringReports,mothershipEvent};
   }
 
   getAlienStationStatus(userId){

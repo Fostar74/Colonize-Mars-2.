@@ -10,13 +10,13 @@ export function canSendResources(recipient,userId){
   return !recipient?.npc&&Number.isSafeInteger(id)&&id>0&&id!==Number(userId);
 }
 
-export default function ResourceTransferForm({recipient,cargoDepotLevel,api,onSent}){
+export default function ResourceTransferForm({recipient,cargoDepotLevel,cargoLimits,api,onSent}){
   const {t,locale,label}=useLanguage();
   const [amounts,setAmounts]=useState(emptyAmounts);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
   const userId=Number(sessionStorage.getItem("userId"));
-  const limits=cargoDepotLimits(cargoDepotLevel);
+  const limits=cargoLimits??cargoDepotLimits(cargoDepotLevel);
   const total=Object.values(amounts).reduce((sum,value)=>sum+(Number(value)||0),0);
 
   async function send(event){
