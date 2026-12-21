@@ -183,7 +183,6 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
    </div>
    <AllianceScene art={sectionArt[tab]}>
    {tab==="messages"&&<AllianceMessages key={state.alliance.id} api={api}
-     canBroadcast={canManageAlliance(state.alliance.role)}
      markDisplayed={markMessagesDisplayed} playerAction={playerAction} initialView={initialMessageView} seen={seenMessages}/>}
    {tab==="members"&&<div className="alliance-members">
     <button onClick={()=>setTab("reinforcements")}>{t("Reinforcements","Подкрепления")} ({state.reinforcements?.length||0})</button>
