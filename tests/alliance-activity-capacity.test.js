@@ -6,7 +6,7 @@ const {join}=require("node:path");
 const SQLite=require("better-sqlite3");
 const research=require("../src/shared/allianceResearch");
 
-test("only the leader receives persisted activity; all join paths respect completed expansion",()=>{
+test("leaders and deputies receive persisted activity; all join paths respect completed expansion",()=>{
   const folder=mkdtempSync(join(tmpdir(),"alliance-activity-capacity-"));
   process.env.DATABASE_PATH=join(folder,"game.sqlite");
   const game=new(require("../database/database"))();
@@ -30,23 +30,24 @@ test("only the leader receives persisted activity; all join paths respect comple
     assert.match(game.allianceApplication(leader,applicant,true).error,/at capacity/);
     sql.prepare("INSERT INTO alliance_invitations(user_id,alliance_id) VALUES (?,?)").run(invitee,id);
     assert.match(game.respondToAllianceInvite(invitee,id,true).error,/at capacity/);
+    sql.prepare("DELETE FROM player_activity WHERE user_id=?").run(deputy);
     assert.equal(game.allianceState(leader).members.find(row=>row.id===deputy).activity.lastSeenAt,null);
     game.markPlayerActive(deputy,true);
     const lastLoginAt=now;
     now+=5000;
     game.markPlayerActive(deputy);
     assert.deepEqual(game.allianceState(leader).members.find(row=>row.id===deputy).activity,{lastSeenAt:now,lastLoginAt,online:true});
-    assert.ok(game.allianceState(deputy).members.every(row=>!Object.hasOwn(row,"activity")));
+    assert.ok(game.allianceState(deputy).members.every(row=>Object.hasOwn(row,"activity")));
     now+=300001;
     assert.equal(game.allianceState(leader).members.find(row=>row.id===deputy).activity.online,false);
     assert.equal(research.allianceCapacity({expansion:10}),20);
-    assert.deepEqual(research.nextResearch(research.catalog.expansion,9),{price:10000,durationMs:36000000});
-    sql.prepare("UPDATE alliance_treasury SET resources=? WHERE alliance_id=?").run('{"Iron":15000}',id);
+    assert.deepEqual(research.nextResearch(research.catalog.expansion,9),{price:10000,cost:{Gold:667,Iron:667,Water:666,Solar:8000},durationMs:36000000});
+    sql.prepare("UPDATE alliance_treasury SET resources=? WHERE alliance_id=?").run('{"Gold":15000,"Iron":15000,"Water":15000,"Solar":15000}',id);
     const job=game.upgradeAllianceBonus(leader,"expansion");
-    assert.equal(job.economy.researchJob.endsAt,now+3600000);
-    assert.equal(job.economy.treasury.Iron,14000);
+    assert.equal(job.economy.researchJobs.development.endsAt,now+3600000);
+    assert.equal(job.economy.treasury.Iron,14933);
     assert.match(game.respondToAllianceInvite(invitee,id,true).error,/at capacity/);
-    now=job.economy.researchJob.endsAt;
+    now=job.economy.researchJobs.development.endsAt;
     assert.equal(game.allianceState(leader).alliance.capacity,11);
     assert.equal(game.respondToAllianceInvite(invitee,id,true).message,"Invitation accepted.");
     assert.match(game.allianceApplication(leader,applicant,true).error,/at capacity/);

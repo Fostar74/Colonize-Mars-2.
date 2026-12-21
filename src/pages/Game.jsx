@@ -1255,7 +1255,7 @@ function Game() {
           <button disabled={!playerMenu.canInvite || inviting} onClick={invitePlayer}>{t("Invite to Alliance","Покани в алианса")}</button>
           <button type="button" disabled={!canSendResources(playerMenu,notificationUserId)} onClick={()=>{setGiftOpen(v=>!v);setPlayerNotice("");}}>{t("Send resources","Изпрати ресурси")}</button>
           {giftOpen&&<ResourceTransferForm key={playerMenu.id} recipient={playerMenu} api={api}
-            cargoDepotLevel={JSON.parse(sessionStorage.getItem("structures")||"{}")["Cargo Depot"]}
+            cargoLimits={baseProgress?.cargoLimits} cargoDepotLevel={JSON.parse(sessionStorage.getItem("structures")||"{}")["Cargo Depot"]}
             onSent={notice=>{setGiftOpen(false);setPlayerNotice(notice);}}/>}
           {playerNotice&&<p role="status">{localLabel(playerNotice)}</p>}
           </div>

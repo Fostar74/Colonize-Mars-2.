@@ -194,7 +194,11 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
     }
     return [...bonuses.values()];
   });
-  const gridStats=defenseGridLevels[options.defenseGridLevel];
+  const baseGrid=defenseGridLevels[options.defenseGridLevel];
+  const gridStats=baseGrid&&{
+    health:Math.round(baseGrid.health*(1+(options.defenseGridBonuses?.gridHealth||0)/100)),
+    attack:Math.round(baseGrid.attack*(1+(options.defenseGridBonuses?.gridAttack||0)/100)),
+  };
   let gridHealth=gridStats?.health||0;
   const effectiveDamage=options.trackEffectiveDamage||options.recordEffectiveDamage?{}:null;
   const report=[];let rounds=0;

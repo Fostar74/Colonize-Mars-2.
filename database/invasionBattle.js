@@ -26,7 +26,7 @@ function resolve(db,game,event,attack,participant,random) {
   const result=fight(aliens,home,null,owner.bonuses,{
     combatProfileVersion:attack.combat_profile_version??legacyCombatProfileVersion,
     playerDefense:true,attackerIsAlien:true,trackEffectiveDamage:true,trackGridContribution:true,trace:true,random,
-    defenseGridLevel:current?.structures["Defense Grid"],
+    defenseGridLevel:current?.structures["Defense Grid"],defenseGridBonuses:current?.allianceBonuses,
     defenderLayout:owner.layout,defenderFormation:owner.formation,defenderContingents:support,
   });
   // A wave is a defeat when no defending force remains active and aliens survive.
