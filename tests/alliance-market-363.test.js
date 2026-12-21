@@ -4,6 +4,7 @@ const {mkdtempSync,rmSync}=require("node:fs");
 const {tmpdir}=require("node:os");
 const {join}=require("node:path");
 const SQLite=require("better-sqlite3");
+const {randomUUID}=require("node:crypto");
 const products=require("../src/shared/allianceMarket");
 const {calculateLoot,unprotectedResources}=require("../database/pvpLoot");
 
@@ -32,6 +33,21 @@ test("market catch-up, hospital acceleration and weekly VIP use isolated per-pla
     assert.equal(points(),175000);
     assert.equal(game.useInventoryItem(buyer,"fortress_attempt",1).inventory.fortressItems,4);
     assert.equal(require("../database/hiddenFortress").catchup(db,buyer,now).available,1);
+    assert.equal(game.useInventoryItem(buyer,"fortress_attempt",2,randomUUID()).inventory.extraAttempts.fortress,3);
+    assert.match(game.useInventoryItem(buyer,"fortress_attempt",3,randomUUID()).error,/Not enough Fortress/);
+    assert.equal(game.getInventory(buyer).fortressItems,2);
+    game.getInventory(other);
+    db.prepare("UPDATE inventory_reserves SET items=? WHERE user_id=?").run('{"labyrinth_attempt":50,"landing_pack":3}',other);
+    db.prepare("INSERT INTO alien_rewards(user_id,knight_level) VALUES (?,7)").run(other);
+    const key=randomUUID();
+    assert.match(game.useInventoryItem(other,"labyrinth_attempt",51,key).error,/that many items/);
+    const activated=game.useInventoryItem(other,"labyrinth_attempt",50,key);
+    assert.equal(activated.amount,50);
+    assert.equal(activated.inventory.extraAttempts.labyrinth,50);
+    assert.equal(activated.inventory.items.labyrinth_attempt,undefined);
+    assert.equal(game.useInventoryItem(other,"labyrinth_attempt",50,key).alreadyActivated,true);
+    assert.equal(game.getLabyrinthStatus(other).bonusBattles,50);
+    assert.equal(game.useInventoryItem(other,"landing_pack",2,randomUUID()).inventory.items.landing_pack,1);
 
     assert.equal(game.buyAllianceMarket(buyer,"hospital_1h").error,undefined);
     assert.match(game.useInventoryItem(buyer,"hospital_1h",1).error,/No hospital treatment/);
@@ -39,8 +55,10 @@ test("market catch-up, hospital acceleration and weekly VIP use isolated per-pla
     game.startHospitalTreatment(buyer);
     const ends=()=>db.prepare("SELECT heals_at FROM hospital_entries WHERE user_id=? ORDER BY id").all(buyer).map(row=>row.heals_at);
     const before=ends();
-    assert.equal(game.useInventoryItem(buyer,"hospital_1h",1).error,undefined);
-    assert.deepEqual(ends(),before.map(end=>end-3600000));
+    assert.equal(game.buyAllianceMarket(buyer,"hospital_1h").error,undefined);
+    assert.match(game.useInventoryItem(buyer,"hospital_1h",3,randomUUID()).error,/that many items/);
+    assert.equal(game.useInventoryItem(buyer,"hospital_1h",2,randomUUID()).error,undefined);
+    assert.deepEqual(ends(),before.map(end=>end-7200000));
     assert.ok(game.getHospital(buyer).ready["Explorer Trooper"]>0);
 
     assert.equal(game.buyAllianceMarket(buyer,"vip").economy.vipExpiresAt,now+7*day);

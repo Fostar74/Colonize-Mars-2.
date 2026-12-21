@@ -109,7 +109,9 @@ export default function HiddenFortress() {
     if(!userId||!token)return;
     request().catch(()=>setNotice("network"));
     const timer=window.setInterval(()=>setClock(Date.now()),1000);
-    return ()=>window.clearInterval(timer);
+    const update=()=>request().catch(()=>{});
+    window.addEventListener("game-progress-updated",update);
+    return ()=>{window.clearInterval(timer);window.removeEventListener("game-progress-updated",update);};
   },[request,userId,token]);
 
   const expired=Boolean(status && clock+offset>=status.nextDay);

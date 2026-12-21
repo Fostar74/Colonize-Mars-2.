@@ -332,9 +332,13 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
   };
   useEffect(()=>{
     refresh().catch(error=>setNotice(error.message));
-    const timer=setInterval(()=>refresh().catch(()=>{}),10000);
+    const update=()=>refresh().catch(()=>{});
+    const timer=setInterval(update,10000);
     const tick=setInterval(()=>setLabyrinthTick(Date.now()),1000);
-    return()=>{labyrinthWork.current=null;labyrinthRevision.current++;clearInterval(timer);clearInterval(tick);};
+    window.addEventListener("game-progress-updated",update);
+    return()=>{labyrinthWork.current=null;labyrinthRevision.current++;clearInterval(timer);clearInterval(tick);
+      window.removeEventListener("game-progress-updated",update);};
+
   },[]);
   const beginLabyrinthWork=()=>{
     if(labyrinthWork.current)return null;

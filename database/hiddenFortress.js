@@ -99,16 +99,16 @@ function catchup(db,userId,now){
     const regular=used(db,entrant,prior)-(redeemed[prior]||0);
     missed+=Math.max(0,maxAttempts-Math.max(0,regular-dailyCredits(db,userId,prior))-compensation);
   }
-  return {week,buyable:Math.max(0,missed-bought),inventory:bought-activated,
+  return {week,buyable:Math.max(0,missed-bought),inventory:bought-activated,eligible:Math.max(0,Math.min(missed,bought)-activated),
     available:Math.max(0,Math.min(missed,activated)-recovered.reduce((sum,row)=>sum+row.count,0)),
     usedToday:redeemed[day]||0};
 }
 
-function addCatchup(db,userId,now,activate=false){
+function addCatchup(db,userId,now,activate=false,amount=1){
   const state=catchup(db,userId,now);
   if(activate){
-    if(!state.inventory)return false;
-    db.prepare("UPDATE fortress_catchup SET activated=activated+1 WHERE user_id=? AND week=?").run(userId,state.week);
+    if(amount>state.eligible)return false;
+    db.prepare("UPDATE fortress_catchup SET activated=activated+? WHERE user_id=? AND week=?").run(amount,userId,state.week);
   }else{
     if(!state.buyable)return false;
     db.prepare(`INSERT INTO fortress_catchup(user_id,week,bought) VALUES (?,?,1)

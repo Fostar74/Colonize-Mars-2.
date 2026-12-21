@@ -1,3 +1,4 @@
+import {isBulkConsumable} from "../shared/inventoryActivation";
 import marketProducts from "../shared/allianceMarket";
 import ChangeUsername from "../shared/ChangeUsername";
 import { useLanguage } from "../language";
@@ -25,7 +26,7 @@ const marketItems=[
     description:"Select it when sending an Alien Base attack. One item doubles all earned rewards and is consumed even on defeat.",
     bulgarianDescription:"Избери го при изпращане на атака срещу извънземна база. Един предмет удвоява всички спечелени награди и се изразходва дори при загуба."},
   ...Object.entries(marketProducts).filter(([,item])=>item.effect).map(([id,item])=>({
-    id,label:item.label,bulgarianLabel:item.bg,russianLabel:item.ru,icon:marketItemIcon,single:item.effect!=="alien",
+    id,label:item.label,bulgarianLabel:item.bg,russianLabel:item.ru,icon:marketItemIcon,
     description:item.hours?"Reduces active hospital treatment time.":item.percent
       ? "Lasts eight hours. Only the strongest active bonus for this activity applies."
       : "Adds one attempt after the regular daily attempts are used. Normal access requirements still apply.",
@@ -44,8 +45,8 @@ export default function Inventory(){
   const [busy,setBusy]=useState(false);
   const [selectedItem,setSelectedItem]=useState(null);
   const [itemAmount,setItemAmount]=useState("1");
-  const pendingAlienActivation=useRef(null);
-  const activatingAlien=useRef(false);
+  const pendingActivation=useRef(null);
+  const activating=useRef(false);
   const userId=sessionStorage.getItem("userId");
   const refresh=useCallback(async()=>{
     if(!userId)return;
@@ -71,27 +72,25 @@ export default function Inventory(){
     }catch(e){setMessage(e.message);}finally{setBusy(false);}
   };
   const activateItem=async(item,amount)=>{
-    const bulkAlien=item==="alien_attempt";
-    if(bulkAlien){
-      if(activatingAlien.current)return;
-      if(pendingAlienActivation.current?.amount!==amount){
-        pendingAlienActivation.current={amount,requestId:crypto.randomUUID()};
-      }
-      activatingAlien.current=true;
+    if(activating.current)return;
+    activating.current=true;
+    if(pendingActivation.current?.item!==item||pendingActivation.current?.amount!==amount){
+      pendingActivation.current={item,amount,requestId:crypto.randomUUID()};
     }
     setBusy(true);setMessage("");
     try{
-      const requestId=bulkAlien?pendingAlienActivation.current.requestId:undefined;
+      const {requestId}=pendingActivation.current;
       const r=await fetch(api+"/inventory/use-item",{method:"POST",headers:{...headers(),"Content-Type":"application/json"},body:JSON.stringify({userId,item,amount,requestId})});
       const d=await r.json();
-      if(bulkAlien&&(r.ok||r.status>=400&&r.status<500))pendingAlienActivation.current=null;
+      if(r.ok||r.status>=400&&r.status<500)pendingActivation.current=null;
       if(!r.ok){
-        if(bulkAlien&&r.status===400)await refresh();
+        if(r.status===400)await refresh();
         throw Error(d.message||"Item could not be used.");
       }
-      setReserve(d.inventory);setSelectedItem(null);setItemAmount("1");setMessage(d.alreadyActivated?t("This activation was already completed.","Това активиране вече е изпълнено."):t(amount===1?"1 item activated.":amount+" items activated.",amount===1?"Предметът е активиран.":amount+" предмета са активирани."));
+      setReserve(d.inventory);setSelectedItem(null);setItemAmount("1");
+      setMessage(d.alreadyActivated?t("This activation was already completed.","Това активиране вече е изпълнено."):t("Items activated","Активирани предмети","Предметов активировано")+" · "+amount.toLocaleString(locale));
       window.dispatchEvent(new Event("game-progress-updated"));
-    }catch(e){setMessage(e.message);}finally{if(bulkAlien)activatingAlien.current=false;setBusy(false);}
+    }catch(e){setMessage(e.message);}finally{activating.current=false;setBusy(false);}
   };
   const itemCount=id=>Number(id==="fortress_attempt"?reserve?.fortressItems:reserve?.items?.[id])||0;
   const card={padding:12,border:"1px solid #4a6c83",background:"#172c40",borderRadius:8};
@@ -127,6 +126,10 @@ export default function Inventory(){
           <p style={{marginBottom:0}}>{t("In inventory:","В инвентара:")} <b>{count.toLocaleString(locale)}</b></p>
         </div>})}
       </div>
+      {reserve.extraAttempts&&<p>
+        {t("Extra Labyrinth battles","Допълнителни битки в Лабиринта","Дополнительные бои в Лабиринте")} · {reserve.extraAttempts.labyrinth.toLocaleString(locale)}
+        {" / "}{t("Recovered Fortress attempts","Възстановени опити в Крепостта","Восстановленные попытки в крепости")} · {reserve.extraAttempts.fortress.toLocaleString(locale)}
+      </p>}
       {!marketItems.some(item=>itemCount(item.id)>0)&&<p>{t("No alliance market items in inventory.","Нямаш предмети от алиансния пазар в инвентара.")}</p>}
       {selectedItem&&(()=>{const item=marketItems.find(entry=>entry.id===selectedItem),count=itemCount(selectedItem);if(!item||count<1)return null;
         if(item.id==="alien_double_reward")return <section style={{...card,marginTop:14}}>
@@ -139,24 +142,27 @@ export default function Inventory(){
             setReserve(result.inventory);setSelectedItem(null);setMessage(t("Username changed.","Потребителското име е променено."));
           }}/>
         </section>;
-        const amount=Number(itemAmount),bulkAlien=item.id==="alien_attempt";return <section style={{...card,marginTop:14,border:"1px solid #83e6ff"}}>
+        const amount=Number(itemAmount),bulk=isBulkConsumable(item.id);
+        const maximum=Math.min(count,reserve.activationLimits?.[item.id]??count,bulk?(item.id==="alien_attempt"?Infinity:10000):1);
+        return <section style={{...card,marginTop:14,border:"1px solid #83e6ff"}}>
         <div style={{display:"flex",alignItems:"center",gap:12}}>
           <img src={item.icon} alt="" width="72" height="72" style={{objectFit:"contain"}}/>
           <div><h3 style={{margin:"0 0 6px"}}>{t(item.label,item.bulgarianLabel,item.russianLabel)}</h3><div>{t(item.description,item.bulgarianDescription)}</div></div>
         </div>
-        {bulkAlien?<fieldset disabled={busy} style={{margin:"14px 0 0",padding:0,border:0,minWidth:0}}>
+        {bulk&&maximum>0&&<fieldset disabled={busy} style={{margin:"14px 0 0",padding:0,border:0,minWidth:0}}>
           <legend>{t("How many items do you want to activate?","Колко предмета искаш да активираш?")}</legend>
           <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:6,marginTop:6}}>
-            <button type="button" style={button} aria-label={t("Decrease quantity","Намали количеството")} disabled={amount<=1} onClick={()=>setItemAmount(String(Math.max(1,Math.min(count,Math.floor(amount)||1)-1)))}>−</button>
-            <input aria-label={t("Activation quantity","Количество за активиране")} type="number" inputMode="numeric" min="1" max={count} step="1" value={itemAmount} onChange={event=>setItemAmount(event.target.value)} style={{width:"5rem",maxWidth:"100%",padding:8,boxSizing:"border-box"}}/>
-            <button type="button" style={button} aria-label={t("Increase quantity","Увеличи количеството")} disabled={amount>=count} onClick={()=>setItemAmount(String(Math.min(count,Math.max(1,(Math.floor(amount)||0)+1))))}>+</button>
-            <button type="button" style={button} onClick={()=>setItemAmount(String(count))}>{t("MAX","МАКС.")}</button>
+            <button type="button" style={button} aria-label={t("Decrease quantity","Намали количеството")} disabled={amount<=1} onClick={()=>setItemAmount(String(Math.max(1,Math.min(maximum,Math.floor(amount)||1)-1)))}>−</button>
+            <input aria-label={t("Activation quantity","Количество за активиране")} type="number" inputMode="numeric" min="1" max={maximum} step="1" onBlur={()=>setItemAmount(String(Math.max(1,Math.min(maximum,Math.floor(amount)||1))))} value={itemAmount} onChange={event=>{const value=event.target.value;setItemAmount(Number(value)>maximum?String(maximum):value);}} style={{width:"5rem",maxWidth:"100%",padding:8,boxSizing:"border-box"}}/>
+            <button type="button" style={button} aria-label={t("Increase quantity","Увеличи количеството")} disabled={amount>=maximum} onClick={()=>setItemAmount(String(Math.min(maximum,Math.max(1,(Math.floor(amount)||0)+1))))}>+</button>
+            <button type="button" style={button} onClick={()=>setItemAmount(String(maximum))}>{t("MAX","МАКС.")}</button>
           </div>
-        </fieldset>:selectedItem!=="protocol_reset"&&!item.single&&<label style={{display:"block",marginTop:14}}>{t("How many items do you want to activate?","Колко предмета искаш да активираш?")}
-          <input type="number" min="1" max={count} step="1" value={itemAmount} onChange={event=>setItemAmount(event.target.value)} style={{display:"block",width:130,padding:8,marginTop:6}}/>
-        </label>}
-        <p>{t("Available:","Налични:")} {count.toLocaleString(locale)}</p>
-        <button type="button" disabled={busy||!Number.isSafeInteger(amount)||amount<1||amount>count} style={button} onClick={()=>activateItem(selectedItem,amount)}>{t("Confirm and activate","Потвърди и активирай")}</button>
+        </fieldset>}
+        <p>{t("Available:","Налични:")} {count.toLocaleString(locale)} · {t("Eligible now","Могат да се активират сега","Доступно для активации сейчас")} {maximum.toLocaleString(locale)}</p>
+        {bulk&&maximum>0&&Number.isSafeInteger(amount)&&amount>=1&&amount<=maximum&&<p>
+          {t("Selected","Избрани","Выбрано")} {amount.toLocaleString(locale)} · {t("Stock after activation","Наличност след активиране","Остаток после активации")} {(count-amount).toLocaleString(locale)}
+        </p>}
+        <button type="button" disabled={busy||!Number.isSafeInteger(amount)||amount<1||amount>maximum} style={button} onClick={()=>activateItem(selectedItem,amount)}>{t("Confirm and activate","Потвърди и активирай")}</button>
       </section>})()}
     </div>}
     {reserve&&tab==="boosters"&&<div style={card}>
