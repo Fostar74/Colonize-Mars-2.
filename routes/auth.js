@@ -754,12 +754,12 @@ router.post("/player-campaign/trade",requireSession,(req,res)=>{
 });
 
 router.get("/market/:userId",requireSession,(req,res)=>{
-  try{res.json({offers:db.getMarketOffers(Number(req.params.userId)),cargoLimits:db.getCargoDepotLimits(Number(req.params.userId))});}
+  try{res.json({offers:db.getMarketOffers(Number(req.params.userId)),cargoLimits:db.getCargoDepotLimits(Number(req.params.userId)),crystals:db.getPersonalLabyrinthCrystals(Number(req.params.userId))});}
   catch(error){console.error("Market offers:",error);res.status(500).json({message:"Marketplace unavailable."});}
 });
 router.post("/market/offers",requireSession,(req,res)=>{
   try{
-    const result=db.createMarketOffer(Number(req.body.userId),req.body.offered,req.body.requested);
+    const result=db.createMarketOffer(Number(req.body.userId),req.body.offered,req.body.requested,req.body.crystals);
     if(result.error)return res.status(400).json({message:result.error});
     res.json(result);
   }catch(error){console.error("Create market offer:",error);res.status(500).json({message:"Offer could not be created."});}

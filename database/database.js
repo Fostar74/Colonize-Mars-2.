@@ -1,3 +1,4 @@
+const crystalTrade=require("./crystalTrade");
 const {assignableAllianceRoles,canManageAlliance,canAssignAllianceRole} = require("../src/shared/alliancePermissions");
 const genesisPlanning = require("./genesisPlanning");
 const imperialRally = require("./imperialRally");
@@ -342,6 +343,8 @@ function initializeDatabase() {
       traded_at INTEGER NOT NULL
     )`);
     db.exec(`CREATE TABLE IF NOT EXISTS market_offers (id INTEGER PRIMARY KEY AUTOINCREMENT,seller_id INTEGER NOT NULL REFERENCES users(id),offered_resources TEXT NOT NULL,requested_resources TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',accepted_by INTEGER REFERENCES users(id),created_at INTEGER NOT NULL,resolved_at INTEGER)`);
+    if(!db.prepare("PRAGMA table_info(market_offers)").all().some(column=>column.name==="crystal_trade"))
+      db.exec("ALTER TABLE market_offers ADD COLUMN crystal_trade TEXT");
     db.exec("CREATE INDEX IF NOT EXISTS market_offers_status ON market_offers(status,id DESC)");
     db.exec("CREATE INDEX IF NOT EXISTS player_missions_attacker ON player_missions(attacker_id,id)");
     db.exec("CREATE INDEX IF NOT EXISTS player_missions_defender ON player_missions(defender_id,id)");
@@ -3054,10 +3057,15 @@ class DatabaseManager {
 
   getMarketOffers(userId) {
     return db.prepare("SELECT o.*,s.username AS seller_name FROM market_offers o JOIN users s ON s.id=o.seller_id WHERE o.status='open' ORDER BY o.id DESC LIMIT 100").all()
-      .map(o=>({...o,offeredResources:JSON.parse(o.offered_resources),requestedResources:JSON.parse(o.requested_resources)}));
+      .map(({crystal_trade,...o})=>({...o,offeredResources:JSON.parse(o.offered_resources),requestedResources:JSON.parse(o.requested_resources),
+        ...(crystal_trade?{crystalTrade:JSON.parse(crystal_trade)}:{})}));
   }
 
-  createMarketOffer(userId,offeredInput,requestedInput) {
+  createMarketOffer(userId,offeredInput,requestedInput,crystals) {
+    if(crystals!==undefined){
+      if(offeredInput!==undefined||requestedInput!==undefined)return {error:"Crystal and resource offers must be separate."};
+      return crystalTrade.post(db,this,userId,crystals);
+    }
     const keys=["Gold","Iron","Water","Solar"];
     const normalize=input=>{
       if(!input||typeof input!=="object"||Array.isArray(input)||Object.keys(input).some(k=>!keys.includes(k)))return null;
@@ -3136,6 +3144,7 @@ class DatabaseManager {
       const seller=this.syncGame(offer.seller_id),buyer=this.syncGame(userId);
       if(!seller||!buyer)return {error:"Player base not found."};
       if(Number(seller.structures["Cargo Depot"]||0)<3||Number(buyer.structures["Cargo Depot"]||0)<3)return {error:"Both players need a level 3 Cargo Depot to trade."};
+      if(offer.crystal_trade)return crystalTrade.accept(db,offer,userId,Date.now());
       const offered=JSON.parse(offer.offered_resources),requested=JSON.parse(offer.requested_resources);
       const now=Date.now();
       const outgoing=(resources,player,id)=>{
@@ -3165,7 +3174,7 @@ class DatabaseManager {
       tradeAlert.run(userId,now);
       db.prepare("INSERT INTO interbase_trades(sender_id,recipient_id,resources,traded_at) VALUES (?,?,?,?)").run(offer.seller_id,userId,JSON.stringify(offered),now);
       return {offerId:Number(offerId),buyerResources:buyer.resources,sellerResources:seller.resources};
-    })();
+    }).immediate();
   }
 
   cancelMarketOffer(userId,offerId) {
@@ -3173,12 +3182,13 @@ class DatabaseManager {
       const offer=db.prepare("SELECT * FROM market_offers WHERE id=? AND seller_id=? AND status='open'").get(offerId,userId);
       if(!offer)return {error:"Open offer not found."};
       const seller=this.syncGame(userId);if(!seller)return {error:"Player base not found."};
+      if(offer.crystal_trade)return crystalTrade.cancel(db,offer,userId,Date.now());
       const offered=JSON.parse(offer.offered_resources);
       for(const k of ["Gold","Iron","Water","Solar"])seller.resources[k]=(Number(seller.resources[k])||0)+Number(offered[k]||0);
       db.prepare("UPDATE game_progress SET resources=?,last_saved=CURRENT_TIMESTAMP WHERE user_id=?").run(JSON.stringify(seller.resources),userId);
       db.prepare("UPDATE market_offers SET status='cancelled',resolved_at=? WHERE id=? AND status='open'").run(Date.now(),offerId);
       return {offerId:Number(offerId),remaining:seller.resources};
-    })();
+    }).immediate();
   }
 
   tradeBetweenBases() { return {error:"Instant transfers are disabled. Use the marketplace offer and acceptance flow."}; }
@@ -4562,7 +4572,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const mineNames = ["Gold Synthesizer", "Iron Driller", "Water Extractor", "Solar Array"];
     const level = name => Number(current.structures[name] || 0);
     const tradeModuleLevel=Math.min(3,level("Cargo Depot"));
-    const sentTrade=!!db.prepare("SELECT 1 FROM interbase_trades WHERE sender_id=? LIMIT 1").get(userId) || !!db.prepare("SELECT 1 FROM market_offers WHERE seller_id=? AND status=? LIMIT 1").get(userId,"accepted");
+    const sentTrade=!!db.prepare("SELECT 1 FROM interbase_trades WHERE sender_id=? LIMIT 1").get(userId) || !!db.prepare("SELECT 1 FROM market_offers WHERE seller_id=? AND status=? AND crystal_trade IS NULL LIMIT 1").get(userId,"accepted");
     const upgradeLabLevel=Math.min(4,level("Upgrade Lab"));
     const troopUpgradeDone=Object.values(current.unitUpgrades||{}).some(stats=>["attack","defense"].some(stat=>Number(stats?.[stat]||1)>1));
     const allocatedProtocols=Object.values(this.playerTalents(userId).talents||{}).some(tier=>Number(tier)>0);
