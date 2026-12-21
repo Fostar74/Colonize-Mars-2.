@@ -1,6 +1,6 @@
 import "./LabyrinthEntrance.css";
 import marketProducts from "../shared/allianceMarket";
-import LabyrinthCrystals from "../shared/LabyrinthCrystals";
+import LabyrinthCrystals,{labyrinthCrystalLabels,novaArt} from "../shared/LabyrinthCrystals";
 import {canStartHospitalTreatment} from "../shared/hospitalTreatment";
 import {IncomingAttackTiming,incomingAttacker} from "../shared/IncomingAttacks";
 import OrangeEmpireRules from "../shared/OrangeEmpireRules";
@@ -69,6 +69,11 @@ function readDismissedAttackBanners(storageKey) {
 }
 
 function MarketPanel() {
+  const [mode,setMode]=useState("resources");
+  const [crystals,setCrystals]=useState({});
+  const [offeredColor,setOfferedColor]=useState("yellow");
+  const [requestedColor,setRequestedColor]=useState("blue");
+  const [quantity,setQuantity]=useState("1");
   const [limits,setLimits]=useState({transaction:0,daily:0});
   const {locale,t,label}=useLanguage();
   const resources=["Gold","Iron","Water","Solar"];
@@ -86,6 +91,7 @@ function MarketPanel() {
     const data=await response.json();
     if(!response.ok)throw Error(data.message||"Marketplace unavailable.");
     setOffers(data.offers||[]);
+    setCrystals(data.crystals||{});
     setLimits(data.cargoLimits||{transaction:0,daily:0});
   };
   useEffect(()=>{refresh().catch(error=>setNotice(error.message));},[]);
@@ -99,8 +105,10 @@ function MarketPanel() {
         ? t("Offer published successfully.","Офертата е публикувана успешно.")
         : path.endsWith("/accept")
           ? t("Trade completed. Both players have been notified in Messages.","Сделката приключи. И двамата играчи получиха съобщение.")
-          : t("Offer cancelled and resources returned.","Офертата е отменена и ресурсите са върнати."));
-      setOffered(empty());setRequested(empty());window.dispatchEvent(new Event("game-progress-updated"));
+          : mode==="crystals"
+            ? t("Offer cancelled and crystals returned.","Офертата е отменена и кристалите са върнати.","Предложение отменено, кристаллы возвращены.")
+            : t("Offer cancelled and resources returned.","Офертата е отменена и ресурсите са върнати."));
+      setOffered(empty());setRequested(empty());setQuantity("1");window.dispatchEvent(new Event("game-progress-updated"));
     }catch(error){setNotice(error.message);}finally{setBusy(false);}
   };
   const total=obj=>Object.values(obj).reduce((sum,value)=>sum+Number(value||0),0);
@@ -112,24 +120,52 @@ function MarketPanel() {
       </label>)}
     </div><small>{t("Total","Общо")}: {total(values).toLocaleString(locale)} / {limits.transaction.toLocaleString(locale)}</small>
   </section>;
+  const crystalMode=mode==="crystals";
+  const shownOffers=offers.filter(offer=>Boolean(offer.crystalTrade)===crystalMode);
+  const available=crystals[offeredColor]||0;
+  const quantityNumber=Number(quantity);
+  const crystalChoices=labyrinthCrystalLabels.map(([id,en,bg,ru])=><option key={id} value={id}>{t(en,bg,ru)}</option>);
+  const crystalAmount=(color,count)=>{
+    const name=labyrinthCrystalLabels.find(row=>row[0]===color);
+    return name&&<span style={{display:"inline-flex",alignItems:"center",gap:4}}>
+      <img src={novaArt+"/crystal-"+color+".webp"} width="24" height="24" alt=""/>
+      {Number(count).toLocaleString(locale)} {t(...name.slice(1))}
+    </span>;
+  };
   return <div style={{color:"#f5f0e6"}}>
+    <div role="group" aria-label={t("Marketplace mode","Вид размяна","Вид обмена")} style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+      <button type="button" aria-pressed={!crystalMode} onClick={()=>{setMode("resources");setNotice("");}}>{t("Resources","Ресурси","Ресурсы")}</button>
+      <button type="button" aria-pressed={crystalMode} onClick={()=>{setMode("crystals");setNotice("");}}>{t("Crystal exchange","Размяна на кристали","Обмен кристаллов")}</button>
+    </div>
+    {crystalMode?<section>
+      <p>{t("Exchange two different crystal colors 1:1. Both players need a level 3 Cargo Depot.","Размени два различни цвята кристали 1:1. И двамата играчи трябва да имат Товарно депо ниво 3.","Обменивайте кристаллы двух разных цветов 1:1. Обоим игрокам нужен грузовой склад 3-го уровня.")}</p>
+      <LabyrinthCrystals balances={crystals}/>
+      <div style={{display:"flex",gap:12,flexWrap:"wrap",margin:"10px 0"}}>
+        <label>{t("You offer","Ти предлагаш","Вы предлагаете")} <select value={offeredColor} onChange={e=>setOfferedColor(e.target.value)}>{crystalChoices}</select></label>
+        <label>{t("You request in exchange","Искаш в замяна","Вы запрашиваете взамен")} <select value={requestedColor} onChange={e=>setRequestedColor(e.target.value)}>{crystalChoices}</select></label>
+        <label>{t("Quantity per side","Количество от всяка страна","Количество с каждой стороны")} <input type="number" min="1" max={available} step="1" value={quantity} onChange={e=>setQuantity(e.target.value)} style={{width:"6rem"}}/></label>
+      </div>
+      <button type="button" disabled={busy||offeredColor===requestedColor||!Number.isSafeInteger(quantityNumber)||quantityNumber<1||quantityNumber>available}
+        onClick={()=>send("/market/offers",{crystals:{offeredColor,requestedColor,quantity:quantityNumber}})}>{t("Publish offer","Публикувай оферта")}</button>
+    </section>:<>
     <p>{t("Create a barter offer. Offered resources are reserved until it is accepted or you cancel it. Both players need a level 3 Cargo Depot.","Създай бартерна оферта. Предложените ресурси се запазват, докато бъде приета или отменена. И двамата играчи трябва да имат Товарно депо ниво 3.")}</p>
     <p>{t("Transaction capacity","Капацитет на сделка")}: {limits.transaction.toLocaleString(locale)} · {t("Daily transfer limit","Дневен лимит за изпращане на ресурси")}: {Number(limits.used||0).toLocaleString(locale)} / {limits.daily.toLocaleString(locale)}</p>
     {inputGrid(offered,setOffered,t("You offer","Ти предлагаш"))}
     {inputGrid(requested,setRequested,t("You request in exchange","Искаш в замяна"))}
     <button type="button" disabled={busy||total(offered)<=0||total(requested)<=0||total(offered)>limits.transaction||total(requested)>limits.transaction}
       onClick={()=>send("/market/offers",{offered,requested})}>{t("Publish offer","Публикувай оферта")}</button>
+    </>}
     {notice&&<p role="status">{label(notice)}</p>}
     <h3>{t("Marketplace offers","Оферти на пазара")}</h3>
-    {!offers.length&&<p>{t("No offers yet.","Все още няма оферти.")}</p>}
+    {!shownOffers.length&&<p>{t("No offers yet.","Все още няма оферти.")}</p>}
     <div style={{display:"grid",gap:10}}>
-      {offers.map(offer=><article key={offer.id} style={{padding:12,background:"#20384d",border:"1px solid #668196",borderRadius:8}}>
+      {shownOffers.map(offer=><article key={offer.id} style={{padding:12,background:"#20384d",border:"1px solid #668196",borderRadius:8}}>
         <strong>#{offer.id} · {t("Seller:","Продавач:")} {offer.seller_name}</strong>
-        <div style={{marginTop:6}}><b>{t("Offers:","Предлага:")}</b> {format(offer.offeredResources)}</div>
-        <div><b>{t("Wants:","Иска:")}</b> {format(offer.requestedResources)}</div>
+        <div style={{marginTop:6}}><b>{t("Offers:","Предлага:")}</b> {offer.crystalTrade?crystalAmount(offer.crystalTrade.offeredColor,offer.crystalTrade.quantity):format(offer.offeredResources)}</div>
+        <div><b>{t("Wants:","Иска:")}</b> {offer.crystalTrade?crystalAmount(offer.crystalTrade.requestedColor,offer.crystalTrade.quantity):format(offer.requestedResources)}</div>
         <div style={{display:"flex",gap:8,marginTop:8}}>
-          {offer.status==="open"&&String(offer.seller_id)!==String(userId)&&<button disabled={busy} onClick={()=>send("/market/offers/"+offer.id+"/accept")}>{t("Accept offer","Приеми офертата")}</button>}
-          {offer.status==="open"&&String(offer.seller_id)===String(userId)&&<button disabled={busy} onClick={()=>send("/market/offers/"+offer.id+"/cancel")}>{t("Cancel and return resources","Отмени и върни ресурсите")}</button>}
+          {offer.status==="open"&&String(offer.seller_id)!==String(userId)&&<button disabled={busy||(offer.crystalTrade&&(crystals[offer.crystalTrade.requestedColor]||0)<offer.crystalTrade.quantity)} onClick={()=>send("/market/offers/"+offer.id+"/accept")}>{t("Accept offer","Приеми офертата")}</button>}
+          {offer.status==="open"&&String(offer.seller_id)===String(userId)&&<button disabled={busy} onClick={()=>send("/market/offers/"+offer.id+"/cancel")}>{offer.crystalTrade?t("Cancel and return crystals","Отмени и върни кристалите","Отменить и вернуть кристаллы"):t("Cancel and return resources","Отмени и върни ресурсите")}</button>}
           {offer.status!=="open"&&<span>{offer.status==="accepted"?t("Accepted","Приета"):t("Cancelled","Отменена")}</span>}
         </div>
       </article>)}

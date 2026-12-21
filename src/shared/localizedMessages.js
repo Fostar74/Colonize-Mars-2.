@@ -25,6 +25,14 @@ export function localizedMessageBody(body, kind, language, label) {
   const ru=language==="ru";
   const select = (en, translation) => bg ? translation : ru ? label(en) : en;
   if (kind === "trade") {
+    const crystals=body.match(/^Crystal exchange #(\d+): (\d+) (yellow|blue|orange|purple) → \2 (yellow|blue|orange|purple)$/);
+    if(crystals){
+      const [,id,count,given,received]=crystals;
+      const names={yellow:["yellow","жълти","жёлтые"],blue:["blue","сини","синие"],
+        orange:["orange","оранжеви","оранжевые"],purple:["purple","лилави","фиолетовые"]};
+      const color=name=>names[name][ru?2:bg?1:0];
+      return (ru?"Обмен кристаллов":bg?"Размяна на кристали":"Crystal exchange")+" #"+id+" · "+count+" "+color(given)+" → "+count+" "+color(received);
+    }
     if(ru)return russianTradeBody(body);
     const marker = " / Получена търговия от ";
     const index = body.indexOf(marker);
