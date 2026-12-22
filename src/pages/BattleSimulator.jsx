@@ -1,3 +1,4 @@
+import {AlienBattleItemReport,AlienBattleItemSelection} from "../shared/AlienBattleItems";
 import FormationBoard from "../shared/FormationBoard";
 import UnitArtwork from "../shared/UnitArtwork";
 import {unitPopulation} from "../shared/campaignArmy";
@@ -25,6 +26,7 @@ export default function BattleSimulator(){
   const [campaign,setCampaign]=useState(null);
   const [level,setLevel]=useState(1);
   const [mode,setMode]=useState("current");
+  const [battleItems,setBattleItems]=useState({});
   const [currentArmy,setCurrentArmy]=useState({});
   const [customArmy,setCustomArmy]=useState({});
   const [customRows,setCustomRows]=useState(null);
@@ -98,7 +100,7 @@ export default function BattleSimulator(){
     setBusy(true);setNotice("");setResult(null);
     try{
       const formation=units.filter(unit=>Number(selected[unit]||0)>0).map(unit=>({unit,count:Number(selected[unit]),row:rows[unit]||1,column:rows.columns[unit]}));
-      const response=await fetch(api+"/battle-simulator/simulate",{method:"POST",headers:headers(),body:JSON.stringify({userId,level:Number(level),army:selected,formation,mode})});
+      const response=await fetch(api+"/battle-simulator/simulate",{method:"POST",headers:headers(),body:JSON.stringify({userId,level:Number(level),army:selected,formation,mode,battleItems})});
       const data=await response.json();
       if(!response.ok)throw Error(data.message||"Simulation failed.");
       setResult(data.result);
@@ -171,6 +173,7 @@ export default function BattleSimulator(){
         </React.Fragment>)}
       </div></div>
       <div style={{margin:"10px 0",padding:8,textAlign:"center",fontWeight:"bold",background:"#25465a"}}>{t("Plasma Wall / Target","Плазмена стена / цел")}</div>
+      <AlienBattleItemSelection selection={battleItems} onChange={setBattleItems} disabled={busy} preview/>
       <button type="button" disabled={busy||!total||total>marchLimit||Number(structures["Combat Simulator"]||0)<1} onClick={runSimulation}
         style={{padding:"10px 18px",background:"#28734f",color:"#fff",fontWeight:"bold",borderRadius:6}}>
         {busy?t("Simulating…","Симулация…"):t("Run simulation","Проведи симулация")}
@@ -180,6 +183,7 @@ export default function BattleSimulator(){
       {result&&<section style={{padding:12,marginTop:12,border:"1px solid #4f7991",borderRadius:8,background:"#102333"}}>
         <h3>{result.victory?t("Estimated victory","Прогнозна победа"):t("Estimated defeat","Прогнозно поражение")} · {t("Rounds","Рундове")} {result.rounds}</h3>
         <p>{t("Your surviving troops in this simulation:","Твои оцелели войници в симулацията:")} {Object.values(result.survivors||{}).reduce((sum,count)=>sum+Number(count||0),0).toLocaleString(locale)} · {t("Alien defenders remaining:","Оставащи извънземни защитници:")} {result.defendersRemaining}</p>
+        <AlienBattleItemReport result={result}/>
         <AlienDefenseDetails defense={result.alienDefense} />
         <BattleKnights knights={result.knights} alienUnitNames={result.alienDefense?.unitNames} />
         <BattleArmySummary result={result} />

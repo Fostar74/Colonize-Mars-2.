@@ -1,7 +1,7 @@
 const {randomInt} = require("node:crypto");
 const config = require("../src/shared/alienBaseCombatConfig");
 const {categories} = require("../src/shared/unitEconomy");
-const {profileFor} = require("../src/shared/unitProfiles");
+const {profileFor,armyPopulation} = require("../src/shared/unitProfiles");
 const {defaultFormation, normalizeFormation, cellsPerRow} = require("../src/shared/formations");
 const {combatProtocols, rollEquipmentBonuses, rarityByStars, rarityBonusPercent} = require("../src/shared/cyberKnightEquipment");
 
@@ -85,7 +85,24 @@ function generateDefense(level, random = randomInt) {
       }];
     }))
   };
-  return {army,knight:defenderKnight};
+  return {army,knight:defenderKnight,...(level===20?{balance377:true}:{})};
+}
+
+function resizeFinalGarrison(db){
+  db.transaction(()=>{
+    const row=db.prepare("SELECT snapshot FROM alien_base_defenses WHERE level=20").get();
+    if(!row)return;
+    const snapshot=JSON.parse(row.snapshot);
+    if(snapshot.balance377)return;
+    const standard=Object.fromEntries(standardUnits.filter(unit=>snapshot.army[unit]>0).map(unit=>[unit,snapshot.army[unit]]));
+    const population=armyPopulation(standard);
+    if(!population)return;
+    const fixedPopulation=armyPopulation(snapshot.army)-population;
+    const scale=(56500-fixedPopulation)/population;
+    for(const [unit,count] of Object.entries(standard))snapshot.army[unit]=Math.max(1,Math.round(count*scale));
+    snapshot.balance377=true;
+    db.prepare("UPDATE alien_base_defenses SET snapshot=? WHERE level=20").run(JSON.stringify(snapshot));
+  }).immediate();
 }
 
 function defenseFormation(army) {
@@ -100,4 +117,4 @@ function defenseFormation(army) {
   }));
 }
 
-module.exports = {levels,unitNames,generateDefense,defenseFormation};
+module.exports = {levels,unitNames,generateDefense,defenseFormation,resizeFinalGarrison};

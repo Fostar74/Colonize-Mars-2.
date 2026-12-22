@@ -582,7 +582,7 @@ router.post("/alien-campaign/formations",requireSession,(req,res)=>{
 
 router.post("/battle-simulator/simulate",requireAuthenticatedPlayer,(req,res)=>{
   try{
-    const result=db.simulateAlienBattle(Number(req.body.userId),Number(req.body.level),req.body.army,req.body.formation,req.body.mode);
+    const result=db.simulateAlienBattle(Number(req.body.userId),Number(req.body.level),req.body.army,req.body.formation,req.body.mode,req.body.battleItems);
     if(result.error)return res.status(400).json({message:result.error});
     res.json(result);
   }catch(error){console.error("Battle simulation:",error);res.status(500).json({message:"Battle simulation unavailable."});}
@@ -716,7 +716,7 @@ router.post("/mothership/hospital/heal",requireSession,(req,res)=>{
 
 router.post("/alien-campaign/attack",requireSession,(req,res)=>{
   try {
-    const result=db.attackAlienBase(Number(req.body.userId),Number(req.body.level),req.body.army,req.body.formation,req.body.includeCyberKnight,req.body.target,req.body.useDoubleReward);
+    const result=db.attackAlienBase(Number(req.body.userId),Number(req.body.level),req.body.army,req.body.formation,req.body.includeCyberKnight,req.body.target,req.body.useDoubleReward,req.body.battleItems);
     if(result.error) return res.status(400).json({message:result.error});
     res.json(result);
   } catch(error) {console.error(error);res.status(500).json({message:"Attack unavailable."});}

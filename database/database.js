@@ -1,3 +1,4 @@
+const alienBattleItems=require("../src/shared/alienBattleItems");
 const crystalTrade=require("./crystalTrade");
 const {assignableAllianceRoles,canManageAlliance,canAssignAllianceRole} = require("../src/shared/alliancePermissions");
 const genesisPlanning = require("./genesisPlanning");
@@ -301,6 +302,7 @@ function initializeDatabase() {
     db.exec(`CREATE TABLE IF NOT EXISTS alien_base_defenses (
       level INTEGER PRIMARY KEY CHECK(level BETWEEN 1 AND 20), snapshot TEXT NOT NULL
     )`);
+    alienBaseCombat.resizeFinalGarrison(db);
     db.exec("CREATE TABLE IF NOT EXISTS alien_missions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), level INTEGER NOT NULL, army TEXT NOT NULL, launched_at INTEGER NOT NULL, arrives_at INTEGER NOT NULL, resolved_at INTEGER, result TEXT)");
     db.exec(`CREATE TABLE IF NOT EXISTS battle_simulations (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2119,7 +2121,7 @@ class DatabaseManager {
   }
   useInventoryItem(userId,item,amount,requestId){
     const catalog={landing:"token",attack:"buff",health:"buff",protection:"buff",protocol_reset:"reset"};
-    if(item==="alien_double_reward")return {error:"Select this item when sending an Alien Base attack."};
+    if(item==="alien_double_reward"||alienBattleItems.keys.includes(item))return {error:"Select this item when sending an Alien Base attack."};
     if(item==="vip"||item==="rename_commander"||item!=="landing"&&!Object.hasOwn(marketProducts,item))return {error:"This item cannot be used."};
     const {effect,percent,tokens,hours}=marketProducts[item]||{};
     const bulk=isBulkConsumable(item);
@@ -4176,8 +4178,10 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const {army,knight}=this.getAlienDefense(level);
       return {level,army,details:this.alienDefenseDetails(level,knight).snapshot};
     });
-    const doubleRewardItems=db.prepare("SELECT json_extract(items,'$.alien_double_reward') FROM inventory_reserves WHERE user_id=?").pluck().get(userId);
-    return {cargoLimits:this.tradeLimits(userId,current.structures["Cargo Depot"],Date.now()),vipExpiresAt:current.vipExpiresAt,doubleRewardItems:Number(doubleRewardItems||0),alienDefenses:Object.fromEntries(defenses.map(({level,details})=>[level,details])),scoutMissions,playerScoutMissions:this.getPlayerScoutMissions(userId,reportHistory?-1:30),playerMissions,invasionRoutes,supportRoutes,reinforcements,reinforcementSlots,invasionRecipients,rapidDeployment:this.protocolBonus(userId,"Rapid Deployment"),stations:this.getAlienStationStatus(userId),formations:this.getFormations(userId),allianceMineMarch:this.getAllianceMineMarch(userId),tradeModuleLevel:Math.min(3,Number(current.structures["Cargo Depot"]||0)),knightBusy,highestDefeated,nextLevel,defenders:this.getAlienArmy(nextLevel),garrisons:Object.fromEntries(defenses.map(({level,army})=>[level,army])),remaining:Math.max(0,alienMissionRules.dailyLimit-used)+Number(knight.bonus_missions||0),bonusMissions:Number(knight.bonus_missions||0),prestige:Number(knight.prestige||0),used,missions,knightLevel:knight.knight_level,victories:knight.victories,gatheringReports,mothershipEvent};
+    const inventoryItems=JSON.parse(db.prepare("SELECT items FROM inventory_reserves WHERE user_id=?").pluck().get(userId)||"{}");
+    const battleItems=Object.fromEntries(alienBattleItems.keys.map(key=>[key,Number(inventoryItems[key])||0]));
+    const doubleRewardItems=inventoryItems.alien_double_reward;
+    return {cargoLimits:this.tradeLimits(userId,current.structures["Cargo Depot"],Date.now()),vipExpiresAt:current.vipExpiresAt,battleItems,doubleRewardItems:Number(doubleRewardItems||0),alienDefenses:Object.fromEntries(defenses.map(({level,details})=>[level,details])),scoutMissions,playerScoutMissions:this.getPlayerScoutMissions(userId,reportHistory?-1:30),playerMissions,invasionRoutes,supportRoutes,reinforcements,reinforcementSlots,invasionRecipients,rapidDeployment:this.protocolBonus(userId,"Rapid Deployment"),stations:this.getAlienStationStatus(userId),formations:this.getFormations(userId),allianceMineMarch:this.getAllianceMineMarch(userId),tradeModuleLevel:Math.min(3,Number(current.structures["Cargo Depot"]||0)),knightBusy,highestDefeated,nextLevel,defenders:this.getAlienArmy(nextLevel),garrisons:Object.fromEntries(defenses.map(({level,army})=>[level,army])),remaining:Math.max(0,alienMissionRules.dailyLimit-used)+Number(knight.bonus_missions||0),bonusMissions:Number(knight.bonus_missions||0),prestige:Number(knight.prestige||0),used,missions,knightLevel:knight.knight_level,victories:knight.victories,gatheringReports,mothershipEvent};
   }
 
   getAlienStationStatus(userId){
@@ -4356,7 +4360,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
     }).immediate();
   }
 
-  simulateAlienBattle(userId,level,selectedArmy,formation,mode="current") {
+  simulateAlienBattle(userId,level,selectedArmy,formation,mode="current",battleItems={}) {
+    if(!alienBattleItems.valid(battleItems))return {error:"Invalid Alien Base item selection."};
     if(!["current","custom"].includes(mode))return {error:"Invalid simulation mode."};
     if(!Number.isInteger(level)||level<1||level>20)return {error:"Choose an alien base level between 1 and 20."};
     if(!selectedArmy||typeof selectedArmy!=="object"||Array.isArray(selectedArmy))return {error:"Choose troops for the simulation."};
@@ -4389,11 +4394,12 @@ Rewards are distributed per participating player, not once per alliance. / На�
           const alliance=current.allianceBonuses||{};
           const equipped=this.getUserEquipment(userId)?.equippedItems||{};
           const result=this.fightAlienBase(userId,level,selected,formation,equipped,{
-            allHealth:(alliance.health||0)+(current.vipExpiresAt?10:0)+(activeBuffs.some(buff=>buff.kind==="health")?10:0),
-            allAttack:(alliance.attack||0)+(current.vipExpiresAt?10:0)+(activeBuffs.some(buff=>buff.kind==="attack")?10:0),
+            allHealth:(battleItems.alien_stimulator?20:0)+(alliance.health||0)+(current.vipExpiresAt?10:0)+(activeBuffs.some(buff=>buff.kind==="health")?10:0),
+            allAttack:(battleItems.alien_stimulator?20:0)+(alliance.attack||0)+(current.vipExpiresAt?10:0)+(activeBuffs.some(buff=>buff.kind==="attack")?10:0),
             unitUpgrades:current.unitUpgrades,
             unitResearch:Object.fromEntries(Object.keys(selected).map(unit=>[unit,alliance.units?.[unit]||{}])),
           });
+          Object.assign(result,alienMissionRules.battleWounds(selected,result.survivors,battleItems));
           return {selected,result};
         })();
       } finally {
@@ -4408,7 +4414,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
     })();
   }
 
-  attackAlienBase(userId,level,selectedArmy,formation,includeCyberKnight,targetCoords,useDoubleReward=false) {
+  attackAlienBase(userId,level,selectedArmy,formation,includeCyberKnight,targetCoords,useDoubleReward=false,battleItems={}) {
+    if(!alienBattleItems.valid(battleItems))return {error:"Invalid Alien Base item selection."};
     if(typeof useDoubleReward!=="boolean")return {error:"Invalid Alien Base reward selection."};
     if(includeCyberKnight!==true)return {error:"Add Cyber Knight before launching the attack."};
     if(!Number.isInteger(level)||level<1||level>20)return {error:"Invalid alien base level."};
@@ -4444,10 +4451,13 @@ Rewards are distributed per participating player, not once per alliance. / На�
         }
         if(Object.keys({...selected,...tally}).some(u=>(selected[u]||0)!==(tally[u]||0)))return {error:"Formation does not match selected troops."};
       }
-      if(useDoubleReward){
+      const selectedItems=alienBattleItems.keys.filter(key=>battleItems[key]);
+      if(useDoubleReward)selectedItems.push("alien_double_reward");
+      if(selectedItems.length){
         const inventory=this.getInventory(userId);
-        if(!(inventory.items.alien_double_reward>0))return {error:"You do not have a Double Alien Base Reward item."};
-        inventory.items.alien_double_reward--;
+        if(useDoubleReward&&!(inventory.items.alien_double_reward>0))return {error:"You do not have a Double Alien Base Reward item."};
+        if(selectedItems.some(key=>!(inventory.items[key]>0)))return {error:"You do not have the selected battle item."};
+        for(const key of selectedItems)inventory.items[key]--;
         db.prepare("UPDATE inventory_reserves SET items=? WHERE user_id=?").run(JSON.stringify(inventory.items),userId);
       }
       for(const [unit,n] of Object.entries(selected))current.army[unit]-=n;
@@ -4464,7 +4474,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       };
       const origin={x:current.castle.x,y:current.castle.y};
       const allianceId=db.prepare("SELECT alliance_id FROM alliance_members WHERE user_id=?").get(userId)?.alliance_id||null;
-      const mission=db.prepare("INSERT INTO alien_missions(user_id,level,army,launched_at,arrives_at) VALUES (?,?,?,?,?)").run(userId,level,JSON.stringify({combatProfileVersion,units:selected,formation:battleFormation,cyberKnightLevel:campaign.knightLevel,allianceCombat,unitUpgrades:current.unitUpgrades,allianceId,origin,target,...(useDoubleReward?{rewardMultiplier:2}:{})}),now,arrivesAt);
+      const mission=db.prepare("INSERT INTO alien_missions(user_id,level,army,launched_at,arrives_at) VALUES (?,?,?,?,?)").run(userId,level,JSON.stringify({combatProfileVersion,units:selected,formation:battleFormation,cyberKnightLevel:campaign.knightLevel,allianceCombat,battleItems,unitUpgrades:current.unitUpgrades,allianceId,origin,target,...(useDoubleReward?{rewardMultiplier:2}:{})}),now,arrivesAt);
       if(campaign.used>=alienMissionRules.dailyLimit&&Number(campaign.bonusMissions||0)>0)db.prepare("UPDATE alien_rewards SET bonus_missions=MAX(0,bonus_missions-1) WHERE user_id=?").run(userId);
       return {missionId:Number(mission.lastInsertRowid),level,launchedAt:now,arrivesAt,origin,target,remaining:campaign.remaining-1};
     }).immediate();
@@ -4484,8 +4494,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
         const multiplier=armyData.rewardMultiplier===2?2:1;
         const equipped=this.getUserEquipment(userId)?.equippedItems||{};
         const result=this.fightAlienBase(userId,mission.level,armyData.units,armyData.formation,equipped,{
-          allHealth:armyData.allianceCombat?.health || 0,
-          allAttack:armyData.allianceCombat?.attack || 0,
+          allHealth:(armyData.allianceCombat?.health||0)+(armyData.battleItems?.alien_stimulator?20:0),
+          allAttack:(armyData.allianceCombat?.attack||0)+(armyData.battleItems?.alien_stimulator?20:0),
           unitResearch:armyData.allianceCombat?.units,
           unitUpgrades:armyData.unitUpgrades,
           profileVersion:armyData.combatProfileVersion??legacyCombatProfileVersion,
@@ -4498,8 +4508,9 @@ Rewards are distributed per participating player, not once per alliance. / На�
           attacker:this.battleParticipant(userId,armyData.origin),
           defender:{kind:"alien",level:mission.level,coordinates:armyData.target},
         };
-        const wounded=alienMissionRules.woundedTroops(armyData.units,result.survivors);
-        result.wounded=wounded;
+        const recovery=alienMissionRules.battleWounds(armyData.units,result.survivors,armyData.battleItems);
+        Object.assign(result,recovery);
+        const {wounded}=recovery;
         if(multiplier===2)result.rewardMultiplier=2;
         result.xpEarned=result.victory?0:awardHuman(db,userId,xpForKills(result.creditedKills?.attacker)*multiplier);
         if(Object.keys(wounded).length)this.recordHospitalWounds(userId,"alien-base",mission.id,wounded,"waiting",null,mission.arrives_at);
@@ -4554,6 +4565,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
         const result=JSON.parse(mission.result);
         const current=this.syncGame(userId,mission.returns_at);
         for(const [unit,n] of Object.entries(result.survivors||{}))current.army[unit]=(current.army[unit]||0)+n;
+        for(const [unit,n] of Object.entries(result.medicHealed||{}))current.army[unit]=(current.army[unit]||0)+n;
         db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
         db.prepare("UPDATE alien_missions SET returned_at=? WHERE id=?").run(mission.returns_at,mission.id);
       }

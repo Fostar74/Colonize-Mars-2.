@@ -1,3 +1,4 @@
+import {AlienBattleItemReport} from "../shared/AlienBattleItems";
 import VisualCombatReport,{ReportTime} from "../shared/VisualCombatReport";
 import gatherGold from "../images/gold.png";
 import gatherIron from "../images/iron.png";
@@ -165,6 +166,7 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     {Number(m.result.greenCrystals)>0&&<p>🎁 💚 {t("Green crystals","Зелени кристали")}: {Number(m.result.greenCrystals).toLocaleString(locale)}</p>}
     {Number(m.result.redCrystals)>0&&<p>🎁 🔴 {t("Red crystals","Червени кристали")}: {Number(m.result.redCrystals).toLocaleString(locale)}</p>}
 
+    <AlienBattleItemReport result={m.result}/>
     {m.result.alienDefense&&<BattleArmySummary result={m.result} />}
     <DesertionReport report={m.result.report} recorded={!!m.result.traceVersion} unitNames={m.result.alienDefense?.unitNames} />
     <div className="battle-report-actions"><FullBattleReport result={m.result} />{shareControls("alien",m.id)}</div>
