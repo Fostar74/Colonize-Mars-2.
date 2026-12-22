@@ -47,7 +47,7 @@ const levels = Object.fromEntries(garrisonRows.map(([levelText,...values],index)
   validate(level < 10 ? !militaryRow : militaryRow?.length === standardCategories.length, `military row ${level}`);
   const military = Object.fromEntries((militaryRow || []).map((pair,i) => {
     const [attack,defense] = pair.split("/").map(Number);
-    validate(/^\d+\/\d+$/.test(pair) && [attack,defense].every(tier => tier >= 1 && tier <= (level === 20 ? 11 : 10)), `military upgrade ${level}`);
+    validate(/^\d+\/\d+$/.test(pair) && [attack,defense].every(tier => tier >= 1 && tier <= 10), `military upgrade ${level}`);
     return [standardCategories[i],{attack,defense}];
   }));
   const unitUpgrades = Object.fromEntries(Object.entries(military).flatMap(([category,upgrades]) =>
