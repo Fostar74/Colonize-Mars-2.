@@ -4516,7 +4516,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
           const item=alienMissionRules.equipmentReward(mission.level,"alien-"+mission.id);
           const old=this.getUserEquipment(userId);
           const items=[item];
-          if(multiplier===2){
+          if(mission.level===20||multiplier===2){
             result.bonusEquipmentReward=alienMissionRules.equipmentReward(mission.level,item.id+"-bonus",{excludeSlot:item.slot});
             items.push(result.bonusEquipmentReward);
           }
