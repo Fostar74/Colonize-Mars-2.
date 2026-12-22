@@ -4517,7 +4517,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
           const old=this.getUserEquipment(userId);
           const items=[item];
           if(multiplier===2){
-            result.bonusEquipmentReward=alienMissionRules.equipmentReward(mission.level,item.id+"-bonus");
+            result.bonusEquipmentReward=alienMissionRules.equipmentReward(mission.level,item.id+"-bonus",{excludeSlot:item.slot});
             items.push(result.bonusEquipmentReward);
           }
           this.saveUserEquipment(userId,old?.equippedItems||{},[...(old?.gearInventory||[]),...items],old?.craftingPoints||{});

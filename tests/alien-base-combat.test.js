@@ -247,6 +247,7 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
       if(boosted){
         assert.equal(stored.rewardMultiplier,2);
         assert.notEqual(stored.bonusEquipmentReward.id,stored.equipmentReward.id);
+        assert.notEqual(stored.bonusEquipmentReward.slot,stored.equipmentReward.slot);
         assert.equal(stored.bonusEquipmentReward.effects.length,5);
         assert.equal(new Set(stored.bonusEquipmentReward.effects.map(effect=>effect.target)).size,5);
         assert.equal(game.getUserEquipment(user).gearInventory.filter(item=>
