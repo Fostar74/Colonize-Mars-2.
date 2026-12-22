@@ -158,7 +158,8 @@ const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenPr
       const response=await fetch(base+"/daily-login/claim",{method:"POST",headers:headers(),body:JSON.stringify({userId})});
       const data=await response.json();
       if(!response.ok) throw new Error(data.message||"Could not claim reward");
-      setLoginMessage(t("Day "+data.day+" reward collected!","Наградата за ден "+data.day+" е получена!"));
+      const collected=t("Day "+data.day+" reward collected!","Наградата за ден "+data.day+" е получена!","Награда за день "+data.day+" получена!");
+      setLoginMessage(data.reward?.colors?collected+" "+loginRewardText(data.reward):collected);
       window.dispatchEvent(new Event("game-progress-updated"));
       await refresh();
     } catch(error) {setLoginMessage(error.message);}
@@ -170,8 +171,12 @@ const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenPr
     if(reward.type==="equipment")return amount+" × "+localLabel(reward.label)+" ("+localLabel(reward.item.rarity)+")";
     if(reward.type==="item")return amount+" × "+t(marketProducts[reward.key].label,marketProducts[reward.key].bg);
     if(reward.type==="crafting")return amount+" × "+t("Universal Forge","Универсална ковачница");
-    if(reward.type==="green")return amount+" "+t("Green crystals","Зелени кристали");
-    if(reward.type==="red")return amount+" "+t("Red crystals","Червени кристали");
+    if(reward.type==="crystals"){
+      if(!reward.colors)return amount+" "+t("random crystals","кристала със случаен цвят","кристаллов случайного цвета");
+      return [[reward.colors.green,t("Green crystals","Зелени кристали","Зелёные кристаллы")],
+        [reward.colors.red,t("Red crystals","Червени кристали","Красные кристаллы")]]
+        .filter(([count])=>count>0).map(([count,color])=>count.toLocaleString(locale)+" "+color).join(" · ");
+    }
     return amount+" "+localLabel(reward.label);
   };
   const renderLoginRewards = () => (

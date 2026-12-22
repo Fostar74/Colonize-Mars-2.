@@ -64,6 +64,7 @@ function CyberKnightPanel({ onClose }) {
   const [craftingPoints, setCraftingPoints] = useState({});
   const [knightLevel, setKnightLevel] = useState(1);
   const [prestige, setPrestige] = useState(0);
+  const [reserve,setReserve]=useState({level:0,progress:0});
   const itemsForSlot = inventory.filter(item =>
     (item.slot || item.type || "").toUpperCase() === selectedSlot && String(item.rarity).toLowerCase() === rarityTab.toLowerCase()
   ).sort((a,b)=>compareEquipmentStars(a,b)||Number(String(b.id)===String(equippedItems[selectedSlot]?.id))-Number(String(a.id)===String(equippedItems[selectedSlot]?.id)));
@@ -89,6 +90,7 @@ function CyberKnightPanel({ onClose }) {
         setCraftingPoints(equipmentData.craftingPoints || {});
         setKnightLevel(Number(equipmentData.knightLevel)||1);
         setPrestige(Number(equipmentData.prestige)||0);
+        setReserve({level:equipmentData.reserveLevel||0,progress:equipmentData.reserveProgress||0});
       } else {
         const saved = sessionStorage.getItem("equippedItems");
         if (saved) {
@@ -186,7 +188,7 @@ function CyberKnightPanel({ onClose }) {
         </nav>
         <div className="cyber-panel-body">
           {view === "nova" ? <NovaPanel /> : <>
-          <div className="equipment-status"><strong>{t("Cyber Knight level:","Ниво на Cyber Knight:")} {knightLevel}/50 <span>·</span> {t("Prestige:","Престиж:")} {knightLevel>=50?20:prestige%20}/20 {knightLevel<50&&<>{t("to level","до ниво")} {knightLevel+1}</>}</strong><div>{t("Gear inventory:","Екипировка:")} {inventory.length} <span>·</span> {t("Equipped:","Облечени:")} {Object.values(equippedItems).filter(Boolean).length}/6</div><div>{t("Unlocks: Uncommon 10 · Rare 20 · Epic 30 · Legendary 40","Отключване: необикновена 10 · рядка 20 · епична 30 · легендарна 40")}</div>{equipmentNotice&&<div className="equipment-confirmation" role="status">✓ {localLabel(equipmentNotice)}</div>}</div>
+          <div className="equipment-status"><strong>{t("Cyber Knight level:","Ниво на Cyber Knight:")} {knightLevel}/50 {knightLevel<50&&<> · {t("Prestige:","Престиж:")} {prestige%20}/20 {t("to level","до ниво")} {knightLevel+1}</>}</strong>{knightLevel>=50&&<div>{t("Reserve levels","Резервни нива","Резервные уровни")} · {reserve.level} · {t("Progress to next reserve level","Напредък до следващото резервно ниво","Прогресс до следующего резервного уровня")} {reserve.progress}/200</div>}<div>{t("Gear inventory:","Екипировка:")} {inventory.length} <span>·</span> {t("Equipped:","Облечени:")} {Object.values(equippedItems).filter(Boolean).length}/6</div><div>{t("Unlocks: Uncommon 10 · Rare 20 · Epic 30 · Legendary 40","Отключване: необикновена 10 · рядка 20 · епична 30 · легендарна 40")}</div>{equipmentNotice&&<div className="equipment-confirmation" role="status">✓ {localLabel(equipmentNotice)}</div>}</div>
           <div className="equipment-layout">
             {gearColumns.map(column=><section key={column.side} className={`equipment-column ${column.side}`}>
               <h3>{t(column.title,column.titleBg)}</h3>

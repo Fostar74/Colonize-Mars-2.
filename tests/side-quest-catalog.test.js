@@ -51,7 +51,7 @@ const expected=[
   ["Щитът на човечеството","alienVictory",1,18,gear("SHIELD",4)],
   ["Бронята на легендата","alienVictory",1,19,gear("ARMOR",4)],
   ["Последната надежда на Земята","population",100000,null,forge(500)],
-  ["Живот след битката","heal",10000,null,[...all(100000),...forge(100)]],
+  ["Живот след битката","heal",10000,null,[...all(500000),boost("hospital_1h",50)]],
 ];
 const choices={defender:[boost("attack",5),boost("health",5)],conqueror:[boost("protection")]};
 
@@ -126,6 +126,7 @@ test("all 34 quests unlock and pay their exact rewards only once",()=>{
         }
       }else if(kind==="spy"){
         db.prepare("UPDATE users SET created_at=datetime(?,'unixepoch') WHERE id=?").run(Math.floor(now/1000)-8*86400,other);
+        game.awardPlayerXp(other,db.prepare("SELECT xp FROM player_talents WHERE user_id=?").pluck().get(id)||0);
         setArmy({"Rover Scout":2});
         const mission=game.launchPlayerScout(id,{...rival.position,username:"Rival"},1);
         assert.ok(mission.arrivesAt,mission.error);

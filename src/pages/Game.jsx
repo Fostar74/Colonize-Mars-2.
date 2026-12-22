@@ -68,8 +68,7 @@ function readDismissedAttackBanners(storageKey) {
   }
 }
 
-function MarketPanel() {
-  const [mode,setMode]=useState("resources");
+function MarketPanel({mode,setMode}) {
   const [crystals,setCrystals]=useState({});
   const [offeredColor,setOfferedColor]=useState("yellow");
   const [requestedColor,setRequestedColor]=useState("blue");
@@ -720,12 +719,16 @@ function Game() {
   const [showAlliance,setShowAlliance]=useState(false);
   const [allianceTab,setAllianceTab]=useState("members");
   const [showRankings,setShowRankings]=useState(false);
-  const fromVolcano=new URLSearchParams(useLocation().search).get("labyrinth")==="1";
+  const routeQuery=new URLSearchParams(useLocation().search);
+  const fromVolcano=routeQuery.get("labyrinth")==="1";
   const [showEvents,setShowEvents]=useState(fromVolcano);
   const [openLabyrinthFromMission,setOpenLabyrinthFromMission]=useState(fromVolcano);
   const [showTalents,setShowTalents]=useState(false);
   const [showInventory, setShowInventory] = useState(false);
-  const [showMarket,setShowMarket]=useState(()=>window.location.hash.includes("market=1"));
+  const [marketMode,setMarketMode]=useState(()=>{
+    const market=routeQuery.get("market");
+    return market==="crystals"?"crystals":market==="1"?"resources":null;
+  });
   const [showHospital,setShowHospital]=useState(()=>window.location.hash.includes("hospital=1"));
   const [messageRecipient,setMessageRecipient]=useState(null);
   const [supportTarget,setSupportTarget]=useState(null);
@@ -1155,7 +1158,8 @@ function Game() {
         <button onClick={()=>{setOpenLabyrinthFromMission(false);setShowEvents(true);}}>
           {t("Events","Събития")}
         </button>
-        <button onClick={()=>setShowMarket(true)}>{t("Market","Пазар")}</button>
+        <button onClick={()=>setMarketMode("resources")}>{t("Market","Пазар")}</button>
+        <button type="button" className="mobile-crystal-market" onClick={()=>setMarketMode("crystals")}>{t("Crystal Market","Пазар за кристали","Рынок кристаллов")}</button>
         <button className={hospitalWoundedCount>0?"reports-nav-button reports-unread":""} onClick={()=>{
           const userId=sessionStorage.getItem("userId");
           saveHospitalAlertIds(userId,hospitalEntries.map(entry=>entry.id));
@@ -1258,7 +1262,7 @@ function Game() {
       )}
 
       {showHospital&&<div className="popup" style={{zIndex:1006}}><div className="popup-header"><span>{t("HOSPITAL","БОЛНИЦА")}</span><button className="close-button" onClick={()=>setShowHospital(false)}>X</button></div><div className="popup-content"><HospitalPanel/></div></div>}
-      {showMarket&&<div className="popup" style={{zIndex:1005}}><div className="popup-header"><span>{t("INTERBASE MARKET","МЕЖДУБАЗОВ ПАЗАР")}</span><button className="close-button" onClick={()=>setShowMarket(false)}>X</button></div><div className="popup-content"><MarketPanel/></div></div>}
+      {marketMode&&<div className="popup" style={{zIndex:1005}}><div className="popup-header"><span>{t("INTERBASE MARKET","МЕЖДУБАЗОВ ПАЗАР")}</span><button className="close-button" onClick={()=>setMarketMode(null)}>X</button></div><div className="popup-content"><MarketPanel mode={marketMode} setMode={setMarketMode}/></div></div>}
       {showInventory && (
         <div className="popup">
           <div className="popup-header"><span>{t("INVENTORY","ИНВЕНТАР")}</span><button className="close-button" onClick={() => setShowInventory(false)}>X</button></div>

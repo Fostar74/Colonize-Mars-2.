@@ -1,3 +1,5 @@
+const {awardCrystals}=require("./crystalRewards");
+const {forgeConversionRate,maxForgeConversion}=require("../src/shared/forgeConversion");
 const alienBattleItems=require("../src/shared/alienBattleItems");
 const crystalTrade=require("./crystalTrade");
 const {assignableAllianceRoles,canManageAlliance,canAssignAllianceRole} = require("../src/shared/alliancePermissions");
@@ -357,6 +359,7 @@ function initializeDatabase() {
     db.exec("CREATE TABLE IF NOT EXISTS alien_rewards (user_id INTEGER PRIMARY KEY REFERENCES users(id), victories INTEGER NOT NULL DEFAULT 0, knight_level INTEGER NOT NULL DEFAULT 1)");
     const alienRewardColumns=db.prepare("PRAGMA table_info(alien_rewards)").all().map(c=>c.name);
     if(!alienRewardColumns.includes("prestige"))db.exec("ALTER TABLE alien_rewards ADD COLUMN prestige INTEGER NOT NULL DEFAULT 0");
+    if(!alienRewardColumns.includes("reserve_missions"))db.exec("ALTER TABLE alien_rewards ADD COLUMN reserve_missions INTEGER NOT NULL DEFAULT 0");
     if(!alienRewardColumns.includes("bonus_missions"))db.exec("ALTER TABLE alien_rewards ADD COLUMN bonus_missions INTEGER NOT NULL DEFAULT 0");
     db.exec("UPDATE alien_rewards SET prestige=victories WHERE prestige=0 AND victories>0");
     db.exec("UPDATE alien_rewards SET knight_level=MIN(50,knight_level)");
@@ -2096,6 +2099,29 @@ class DatabaseManager {
       return {economy:this.allianceEconomy(userId, member.alliance_id)};
     }).immediate();
   }
+  convertAllianceForge(userId,amount,requestId){
+    if(!Number.isSafeInteger(amount)||amount<1||amount>maxForgeConversion)return {error:"Enter a valid Forge Point quantity."};
+    if(!this.validMobilizationRequest(requestId))return {error:"Invalid conversion request."};
+    return db.transaction(()=>{
+      const origin="alliance:forge-conversion";
+      if(this.hasMobilized(userId,origin,requestId))return {alreadyConverted:true};
+      const member=db.prepare("SELECT alliance_id FROM alliance_members WHERE user_id=?").get(userId);
+      if(!member)return {error:"Join an alliance first."};
+      const gear=db.prepare("SELECT crafting_points FROM user_equipment WHERE user_id=?").get(userId);
+      const points=JSON.parse(gear?.crafting_points||"{}");
+      const balance=points.Universal??0;
+      if(!Number.isSafeInteger(balance)||balance<amount)return {error:"Not enough Universal Forge Points."};
+      const earned=amount*forgeConversionRate;
+      db.prepare("INSERT OR IGNORE INTO alliance_wallets(user_id) VALUES (?)").run(userId);
+      const current=db.prepare("SELECT points FROM alliance_wallets WHERE user_id=?").pluck().get(userId);
+      if(!Number.isFinite(current)||current>Number.MAX_SAFE_INTEGER-earned)return {error:"Alliance Points balance limit exceeded."};
+      points.Universal=balance-amount;
+      db.prepare("UPDATE user_equipment SET crafting_points=?,last_updated=CURRENT_TIMESTAMP WHERE user_id=?").run(JSON.stringify(points),userId);
+      db.prepare("UPDATE alliance_wallets SET points=points+? WHERE user_id=?").run(earned,userId);
+      this.recordMobilization(userId,origin,requestId);
+      return {amount,pointsEarned:earned,universalForgePoints:points.Universal};
+    }).immediate();
+  }
   buyAllianceMarket(userId,item){
     if(!Object.hasOwn(marketProducts,item))return {error:"Unknown market item."};
     const product=marketProducts[item];
@@ -2269,7 +2295,7 @@ class DatabaseManager {
     const bank=db.prepare("SELECT green_balance,red_balance FROM alliance_crystal_bank WHERE alliance_id=?").get(membership.id)||{green_balance:0,red_balance:0};
     const crystals={green:Number(db.prepare("SELECT balance FROM player_green_crystals WHERE user_id=?").get(userId)?.balance||0),red:Number(db.prepare("SELECT balance FROM player_red_crystals WHERE user_id=?").get(userId)?.balance||0)};
     const economy=this.allianceEconomy(userId,membership.id);
-    return {alliance:{...officialAllianceProfile(membership),capacity:research.allianceCapacity(economy.bonuses)},allianceMine:this.getAllianceMine(userId),members,applications,pendingAllianceApplications:applications.length,requests,helpHistory,helpStats,reinforcements,crystals,crystalBank:{green:Number(bank.green_balance||0),red:Number(bank.red_balance||0)},crystalDonations:this.allianceCrystalDonations(userId),economy,...this.allianceDirectory(userId)};
+    return {alliance:{...officialAllianceProfile(membership),capacity:research.allianceCapacity(economy.bonuses)},allianceMine:this.getAllianceMine(userId),members,applications,pendingAllianceApplications:applications.length,requests,helpHistory,helpStats,reinforcements,crystals,crystalBank:{green:Number(bank.green_balance||0),red:Number(bank.red_balance||0)},crystalDonations:this.allianceCrystalDonations(userId),universalForgePoints:Number(JSON.parse(db.prepare("SELECT crafting_points FROM user_equipment WHERE user_id=?").pluck().get(userId)||"{}").Universal||0),economy,...this.allianceDirectory(userId)};
   }
   createAlliance(userId,name){
     if(typeof name!=="string"||name.trim().length<3||name.trim().length>32)return {error:"Alliance name must be 3–32 characters."};
@@ -3497,7 +3523,7 @@ class DatabaseManager {
           inventory.push({id:"mothership-"+event.id+"-"+user_id+"-"+n,name:"Plasma "+slot[0]+slot.slice(1).toLowerCase(),slot,rarity,stars,level:1,stats:rolled.stats,effects:rolled.effects,bonusSlots:stars,rarityBonus:rarityBonusPercent[rarity],maximumBonus:50,obtainedFrom:"Attack the Alien Command Ship · Rank "+rank});
         }
         this.saveUserEquipment(user_id,old?.equippedItems||{},inventory,old?.craftingPoints||{});
-        db.prepare("INSERT INTO player_green_crystals(user_id,balance,total_earned) VALUES (?,1,1) ON CONFLICT(user_id) DO UPDATE SET balance=balance+1,total_earned=total_earned+1").run(user_id);
+        awardCrystals(db,user_id,1);
       }
       // Event troops are held as wounded and return automatically when the event closes.
       for(const [unit,count] of Object.entries(wounded))current.army[unit]=(Number(current.army[unit])||0)+Number(count||0);
@@ -4522,15 +4548,11 @@ Rewards are distributed per participating player, not once per alliance. / На�
           }
           this.saveUserEquipment(userId,old?.equippedItems||{},[...(old?.gearInventory||[]),...items],old?.craftingPoints||{});
           result.equipmentReward=item;
-          const crystals=alienMissionRules.crystalReward(mission.level);
-          const greenCrystals=crystals.green*multiplier,redCrystals=crystals.red*multiplier;
-          if(greenCrystals){
-            db.prepare("INSERT INTO player_green_crystals(user_id,balance,total_earned) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance,total_earned=total_earned+excluded.total_earned").run(userId,greenCrystals,greenCrystals);
-            result.greenCrystals=greenCrystals;
-          }
-          if(redCrystals){
-            db.prepare("INSERT INTO player_red_crystals(user_id,balance,total_earned) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance,total_earned=total_earned+excluded.total_earned").run(userId,redCrystals,redCrystals);
-            result.redCrystals=redCrystals;
+          const crystalQuantity=alienMissionRules.crystalRewardQuantity(mission.level)*multiplier;
+          if(crystalQuantity){
+            const {green,red}=awardCrystals(db,userId,crystalQuantity);
+            result.greenCrystals=green;
+            result.redCrystals=red;
           }
           result.victoryXp=this.awardPlayerXp(userId,mission.level*1000);
           result.xpEarned+=result.victoryXp;
@@ -4556,7 +4578,10 @@ Rewards are distributed per participating player, not once per alliance. / На�
           result.landingTokens=landingTokens;
         }
         db.prepare("INSERT OR IGNORE INTO alien_rewards(user_id) VALUES (?)").run(userId);
-        db.prepare("UPDATE alien_rewards SET prestige=prestige+1,knight_level=MIN(50,1+CAST((prestige+1)/20 AS INTEGER)) WHERE user_id=?").run(userId);
+        if(result.victory)db.prepare(`UPDATE alien_rewards SET
+          reserve_missions=reserve_missions+CASE WHEN knight_level>=50 THEN 1 ELSE 0 END,
+          prestige=prestige+CASE WHEN knight_level<50 THEN 1 ELSE 0 END,
+          knight_level=MAX(knight_level,MIN(50,1+CAST((prestige+1)/20 AS INTEGER))) WHERE user_id=?`).run(userId);
         db.prepare("UPDATE alien_missions SET resolved_at=?,returns_at=?,result=? WHERE id=?").run(mission.arrives_at,mission.arrives_at,JSON.stringify(result),mission.id);
         this.sideQuests.record(userId,"alienAttack",mission.level,1,mission.arrives_at);
         if(result.victory)this.sideQuests.record(userId,"alienVictory",mission.level,1,mission.arrives_at);
@@ -4682,7 +4707,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
       if (!state.availableCount) return {error:"Today's login reward has already been claimed."};
       const progress=this.syncGame(userId);
       if (!progress) return {error:"Player progress not found."};
-      const day=state.nextDay, reward=this.dailyLoginReward(day);
+      const day=state.nextDay;
+      let reward=this.dailyLoginReward(day);
       db.prepare("INSERT INTO daily_login_claims(user_id,day,claimed_date) VALUES (?,?,?)").run(userId,day,state.today);
       if (reward.type==="resources") {
         for(const key of ["Gold","Iron","Water","Solar"]) this.addInventoryReward(userId,"resources",key,reward.amount);
@@ -4692,10 +4718,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
         const {items}=this.getInventory(userId);
         items[reward.key]=(Number(items[reward.key])||0)+reward.amount;
         db.prepare("UPDATE inventory_reserves SET items=? WHERE user_id=?").run(JSON.stringify(items),userId);
-      } else if(reward.type==="green"||reward.type==="red") {
-        const table=reward.type==="green"?"player_green_crystals":"player_red_crystals";
-        db.prepare(`INSERT INTO ${table}(user_id,balance,total_earned) VALUES (?,?,?)
-          ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance,total_earned=total_earned+excluded.total_earned`).run(userId,reward.amount,reward.amount);
+      } else if(reward.type==="crystals") {
+        reward={...reward,colors:awardCrystals(db,userId,reward.amount)};
       } else if(reward.type==="crafting") {
         const gear=this.getUserEquipment(userId);
         const points={...(gear?.craftingPoints||{})};
@@ -4868,7 +4892,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
         return normalizeEquipmentItem(restored);
       });
       const inventoryById=new Map(gearInventory.filter(item=>item?.id).map(item=>[item.id,item]));
-      const knightLevel=Number(db.prepare("SELECT knight_level FROM alien_rewards WHERE user_id=?").get(userId)?.knight_level||1);
+      const knight=db.prepare("SELECT knight_level,prestige,reserve_missions FROM alien_rewards WHERE user_id=?").get(userId);
+      const knightLevel=knight?.knight_level||1;
       const equippedItems=Object.fromEntries(Object.entries(originalEquipped||{}).flatMap(([slot,item])=>{
         if(!item||isLostAlienReward(item))return [];
         const normalized=inventoryById.get(item.id)||normalizeEquipmentItem(item);
@@ -4882,8 +4907,10 @@ Rewards are distributed per participating player, not once per alliance. / На�
         equippedItems,
         gearInventory,
         craftingPoints: JSON.parse(equipment.crafting_points),
-        knightLevel:Number(db.prepare("SELECT knight_level FROM alien_rewards WHERE user_id=?").get(userId)?.knight_level||1),
-        prestige:Number(db.prepare("SELECT prestige FROM alien_rewards WHERE user_id=?").get(userId)?.prestige||0),
+        knightLevel,
+        prestige:knight?.prestige||0,
+        reserveLevel:Math.floor((knight?.reserve_missions||0)/200),
+        reserveProgress:(knight?.reserve_missions||0)%200,
         lastUpdated: equipment.last_updated,
       };
     } catch (error) {

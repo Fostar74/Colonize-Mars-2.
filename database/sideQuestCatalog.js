@@ -38,7 +38,7 @@ const rows = [
   ["Щитът на човечеството","Humanity’s Shield",action("alienVictory",item("SHIELD",4),18)],
   ["Бронята на легендата","Armor of Legend",action("alienVictory",item("ARMOR",4),19)],
   ["Последната надежда на Земята","Earth’s Last Hope",action("population",forge(500),null,100000)],
-  ["Живот след битката","Life After Battle",action("heal",[...resources(100000),...forge(100)],null,10000)],
+  ["Живот след битката","Life After Battle",action("heal",[...resources(500000),boost("hospital_1h",50)],null,10000)],
 ];
 const stories = [
   ["Calibrate the expedition’s rail weapons on Earth before the first launch drills.","Настрой релсовите оръжия на експедицията на Земята преди първите тренировки за изстрелване."],

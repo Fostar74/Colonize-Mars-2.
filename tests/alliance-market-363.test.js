@@ -86,6 +86,18 @@ test("market catch-up, hospital acceleration and weekly VIP use isolated per-pla
     assert.equal(game.syncGame(buyer,now+2000).upgradeJobs[0].endsAt,now+3000);
     assert.equal(game.syncGame(buyer,now+3000).unitUpgrades.Railgunner.attack,2);
 
+    const gear=game.getUserEquipment(buyer);
+    game.saveUserEquipment(buyer,gear?.equippedItems||{},gear?.gearInventory||[],{Universal:100,SHIELD:7});
+    const balanceBefore=points();
+    const conversion=randomUUID();
+    assert.equal(game.allianceState(buyer).universalForgePoints,100);
+    assert.match(game.convertAllianceForge(buyer,101,conversion).error,/Not enough/);
+    assert.equal(points(),balanceBefore);
+    assert.equal(game.convertAllianceForge(buyer,100,conversion).pointsEarned,1000);
+    assert.deepEqual(game.convertAllianceForge(buyer,100,conversion),{alreadyConverted:true});
+    assert.equal(game.allianceState(buyer).universalForgePoints,0);
+    assert.equal(points(),balanceBefore+1000);
+    assert.deepEqual(game.getUserEquipment(buyer).craftingPoints,{Universal:0,SHIELD:7});
     const stocked={Gold:30000};
     assert.equal(unprotectedResources(stocked,20000).Gold,10000);
     assert.equal(calculateLoot(stocked,50000,20000).Gold,5000);

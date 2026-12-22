@@ -347,7 +347,7 @@
 @media (hover: none) and (pointer: coarse) and (max-width: 950px) {
   .bottom-bar {
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
     grid-template-rows: repeat(2, auto);
     gap: 2px;
     padding: 5px 5px calc(5px + env(safe-area-inset-bottom));
@@ -382,4 +382,9 @@
   .top-resource-bar > div { min-width: 0; overflow-wrap: anywhere; }
   .castle-top-bar { flex-wrap: wrap; }
   .bottom-bar button { font-size: 10px; }
+}
+
+.bottom-bar .mobile-crystal-market { display: none; }
+@media (max-width: 600px), (hover: none) and (pointer: coarse) and (max-width: 950px) {
+  .bottom-bar .mobile-crystal-market { display: block; }
 }

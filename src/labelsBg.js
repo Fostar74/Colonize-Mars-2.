@@ -1,4 +1,9 @@
 const labelsBg = {
+  "Enter a valid Forge Point quantity.": "Въведи валиден брой ковашки точки.",
+  "Invalid conversion request.": "Невалидна заявка за обмяна.",
+  "Not enough Universal Forge Points.": "Недостатъчно универсални ковашки точки.",
+  "Alliance Points balance limit exceeded.": "Надвишен лимит на баланса на алианс точки.",
+  "Life After Battle": "Живот след битката",
   "Only the leader or co-leader can place an alliance mine.": "Само лидерът или заместник-лидерът може да постави алиансна мина.",
   "Only the leader or co-leader can unlock an alliance station.": "Само лидерът или заместник-лидерът може да отключи алиансна станция.",
   "Only the leader or co-leader can start alliance station construction.": "Само лидерът или заместник-лидерът може да започне строеж на алиансната станция.",
