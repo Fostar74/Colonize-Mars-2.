@@ -11,9 +11,12 @@ function woundedTroops(army,survivors) {
 }
 const trainingMs=unit=>Math.max(1000,unitTrainingDuration(unit)*1000);
 
-function equipmentReward(level,id) {
+function equipmentReward(level,id,{slot,excludeSlot}={}) {
   const slots=["HELMET","SHIELD","BOOTS","WEAPON","ARMOR","GLOVES"];
-  const slot=slots[randomInt(slots.length)], stars=starsForAlienMission(level), rarity="Common";
+  const eligible=slots.filter(candidate=>candidate!==excludeSlot);
+  slot=slot??eligible[randomInt(eligible.length)];
+  if(!eligible.includes(slot))throw new Error("Invalid equipment reward slot");
+  const stars=starsForAlienMission(level), rarity="Common";
   return {id,name:"Plasma "+slot[0]+slot.slice(1).toLowerCase(),slot,rarity,stars,level:1,
     ...rollEquipmentBonuses(slot,rarity,stars),bonusSlots:stars,rarityBonus:rarityBonusPercent[rarity],
     maximumBonus:50,obtainedFrom:"Alien Base "+level};
