@@ -131,13 +131,6 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     </article>;
   };
   const alienReport=m=>{
-    const reward=m.result.reward;
-    const secondary=reward&&typeof reward==="object"&&!reward.item
-      ?reward.type==="crafting"?t("Forge points","Точки за изковаване")+": "+reward.amount
-      :reward.type==="resources"?t("Resources deposited in Inventory","Ресурси, добавени в Инвентара")+": "+["Gold","Iron","Water","Solar"].map(key=>t(key,{Gold:"Злато",Iron:"Желязо",Water:"Вода",Solar:"Слънчева енергия"}[key])+": "+Number(reward.resources?.[key]??reward.amount??0).toLocaleString(locale)).join(" · ")+" · "+t("Total","Общо")+": "+["Gold","Iron","Water","Solar"].reduce((sum,key)=>sum+Number(reward.resources?.[key]??reward.amount??0),0).toLocaleString(locale)
-      :reward.type==="army"?t("Troops","Войници")+": "+Number(reward.amount||0).toLocaleString(locale)+" "+localLabel(reward.unit)
-      :""
-      :"";
     const returnStatus=m.returned_at?t("Army returned","Армията се прибра"):m.returns_at?`${t("Returning","Връща се")} · ${Math.max(0,Math.ceil((Number(m.returns_at)-clock)/1000))} ${t("sec.","сек.")}`:"";
     return <article key={"alien-"+m.id} style={card}>
     <h3>{t("Attacks against aliens","Атаки срещу извънземни")}{m.target&&<> · {coordinateLink(m.target.x,m.target.y)}</>}</h3>
@@ -146,7 +139,6 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     {m.cyberKnightLevel&&<p>{t("Commander: Cyber Knight level","Командир: Cyber Knight ниво")} {m.cyberKnightLevel}</p>}
     <p>{t("Rounds","Рундове")}: {m.result.rounds??"—"} · {t("Remaining alien defenders","Оставащи извънземни защитници")}: {m.result.defendersRemaining??0}</p>
     <AlienBattleRewards result={m.result}/>
-    {secondary&&<p>🎁 {t("Additional reward","Допълнителна награда")}: {secondary}</p>}
     {m.result.killXp==null&&<p>⭐ <strong>{t("Experience earned (XP)","Получен опит (XP)")}:</strong> {m.result.xpEarned==null?t("Not recorded","Няма данни"):Number(m.result.xpEarned).toLocaleString(locale)}</p>}
     {Number(m.result.landingTokens)>0&&<p>🎁 🚀 {t("Mars Landing Tokens","Жетони за кацане на Марс")}: {Number(m.result.landingTokens).toLocaleString(locale)}</p>}
     {Number(m.result.greenCrystals)>0&&<p>🎁 💚 {t("Green crystals","Зелени кристали")}: {Number(m.result.greenCrystals).toLocaleString(locale)}</p>}

@@ -24,6 +24,13 @@ function secondaryReward(level,missionId) {
   if(type==="resources")return {type,amount:level*750*5};
   return {type,unit:"Explorer Trooper",amount:50*level};
 }
+function secondaryRewards(level,missionId){
+  if(level<11)return [secondaryReward(level,missionId)];
+  return [
+    {type:"resources",amount:level*750*5},
+    {type:"army",unit:"Explorer Trooper",amount:level*50},
+  ];
+}
 const landingTokenReward=level=>level;
 function battleWounds(army,survivors,battleItems={}){
   const wounded=woundedTroops(army,survivors);
@@ -43,4 +50,4 @@ function battleWounds(army,survivors,battleItems={}){
   return result;
 }
 
-module.exports={landingTokenReward,dailyLimit,crystalReward,woundedTroops,battleWounds,trainingMs,equipmentReward,secondaryReward};
+module.exports={landingTokenReward,dailyLimit,crystalReward,woundedTroops,battleWounds,trainingMs,equipmentReward,secondaryReward,secondaryRewards};

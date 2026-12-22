@@ -205,7 +205,7 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     assert.match(game.useInventoryItem(user,"alien_double_reward",1).error,/when sending/);
     assert.match(game.attackAlienBase(user,20,{},null,true,undefined,true).error,/at least one/);
     assert.equal(game.getInventory(user).items.alien_double_reward,2);
-    for (const level of [9,20]) {
+    for (const level of [9,10,11,20]) {
       const fixture=game.getAlienDefense(level);
       // Force a victory with isolated data to exercise the production reward path.
       fixture.army=level===20?{"Alien Overlord":1}:{"Explorer Trooper":1};
@@ -213,6 +213,8 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
       setArmy.run('{"Railgunner":50000}',user);
       const boosted=level===20;
       const beforeTokens=game.getTokens(user).balance;
+      const reserve=game.getInventory(user);
+      const forge=game.getUserEquipment(user)?.craftingPoints?.Universal||0;
       const march=game.attackAlienBase(user,level,{Railgunner:50000},[{unit:"Railgunner",count:50000,row:1}],true,undefined,boosted);
       assert.ok(march.missionId,march.error);
       const raw=report.get(march.missionId).result, stored=JSON.parse(raw);
@@ -223,7 +225,23 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
       assert.equal(stored.killXp,require("../database/combatXp").xpForKills(stored.creditedKills.attacker));
       assert.equal(stored.xpEarned,stored.killXp+stored.victoryXp);
       const baseReward=require("../database/alienMissionRules").secondaryReward(level,march.missionId);
-      assert.equal(stored.reward.amount,baseReward.amount*(boosted?2:1));
+      if(level<=10){
+        assert.equal(stored.reward.amount,baseReward.amount);
+        assert.equal(stored.secondaryRewards,undefined);
+      }else{
+        const multiplier=boosted?2:1;
+        assert.equal(stored.reward,undefined);
+        assert.deepEqual(stored.secondaryRewards,[
+          {type:"resources",amount:level*3750*multiplier},
+          {type:"army",unit:"Explorer Trooper",amount:level*50*multiplier},
+        ]);
+        const after=game.getInventory(user);
+        for(const resource of ["Gold","Iron","Water","Solar"])assert.equal(after.resources[resource]-reserve.resources[resource],level*3750*multiplier);
+        assert.equal((after.army["Explorer Trooper"]||0)-(reserve.army["Explorer Trooper"]||0),level*50*multiplier);
+        assert.equal(game.getUserEquipment(user)?.craftingPoints?.Universal||0,forge);
+        game.resolveAlienMissions(user);
+        assert.deepEqual(game.getInventory(user),after);
+      }
       assert.equal(stored.landingTokens,level*(boosted?2:1));
       assert.equal(game.getTokens(user).balance-beforeTokens,stored.landingTokens);
       if(boosted){
@@ -245,6 +263,7 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
       const shared=game.getSharedBattleReport(reader,message.id);
       assert.deepEqual(shared.alienDefense,stored.alienDefense);
       assert.deepEqual(shared.knights,stored.knights);
+      assert.deepEqual(shared.secondaryRewards,stored.secondaryRewards);
       assert.equal(report.get(march.missionId).result,raw);
     }
     const defeated=game.getAlienDefense(20);
@@ -264,6 +283,7 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     assert.equal(defeat.rewardMultiplier,2);
     assert.equal(game.getInventory(user).items.alien_double_reward,0);
     assert.equal(defeat.reward,undefined);
+    assert.equal(defeat.secondaryRewards,undefined);
     assert.equal(defeat.equipmentReward,undefined);
     assert.equal(defeat.redCrystals,undefined);
     assert.equal(defeat.landingTokens,undefined);
