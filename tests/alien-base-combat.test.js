@@ -146,6 +146,26 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     sql.prepare("UPDATE game_progress SET structures=? WHERE user_id=?").run('{"Combat Simulator":1}',consumableUser);
     game.getInventory(consumableUser);
     sql.prepare("UPDATE inventory_reserves SET items=? WHERE user_id=?").run('{"alien_medic":1,"alien_stimulator":1}',consumableUser);
+    const fixtureL1=JSON.stringify(game.getAlienDefense(1));
+    sql.prepare("UPDATE alien_base_defenses SET snapshot=? WHERE level=1").run(JSON.stringify({army:{"Explorer Trooper":10},knight:false}));
+    const mix={"Explorer Trooper":30,"AI General":10,"Gene Warrior":10};
+    const mixedFormation=Object.entries(mix).map(([unit,count])=>({unit,count,row:1}));
+    const random=Math.random;
+    Math.random=()=>0;
+    try{
+      const preview=selection=>game.simulateAlienBattle(consumableUser,1,mix,mixedFormation,"custom",selection).result.report[0].events;
+      const plain=preview({}),stimulated=preview({alien_stimulator:true});
+      const shot=events=>events.find(event=>event.sourceSide===0&&event.unit==="Explorer Trooper"&&event.targetGroup!=null);
+      const incoming=events=>events.find(event=>event.sourceSide===1&&event.target==="Explorer Trooper");
+      const stats=unitCombatStats("Explorer Trooper");
+      assert.ok(Math.abs(shot(plain).baseDamage/shot(plain).units-stats.attack.infantry*1.01)<1e-8);
+      assert.ok(Math.abs(shot(stimulated).baseDamage/shot(stimulated).units-stats.attack.infantry*1.21)<1e-8);
+      assert.ok(Math.abs(incoming(plain).targetUnitHealth-stats.health*1.01)<1e-8);
+      assert.ok(Math.abs(incoming(stimulated).targetUnitHealth-stats.health*1.21)<1e-8);
+    }finally{
+      Math.random=random;
+      sql.prepare("UPDATE alien_base_defenses SET snapshot=? WHERE level=1").run(fixtureL1);
+    }
     const both={alien_medic:true,alien_stimulator:true};
     const unit="Explorer Trooper", attack={[unit]:30}, formation=[{unit,count:30,row:1}];
     const inventory=()=>game.getInventory(consumableUser).items;
@@ -157,19 +177,19 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     };
     try{
       const preview=game.simulateAlienBattle(consumableUser,1,attack,formation,"current",both).result;
-      assert.deepEqual(preview.medicHealed,{[unit]:4});
+      assert.deepEqual(preview.medicHealed,{[unit]:15});
       assert.deepEqual(inventory(),bothToInventory());
       assert.match(game.attackAlienBase(consumableUser,1,attack,formation,true,undefined,true,both).error,/Double Alien Base/);
       assert.deepEqual(inventory(),bothToInventory());
       const launched=game.attackAlienBase(consumableUser,1,attack,formation,true,undefined,false,both);
       assert.ok(launched.missionId,launched.error);
       const live=JSON.parse(sql.prepare("SELECT result FROM alien_missions WHERE id=?").get(launched.missionId).result);
-      assert.deepEqual(live.medicHealed,{[unit]:4});
-      assert.deepEqual(live.wounded,{[unit]:5});
+      assert.deepEqual(live.medicHealed,{[unit]:15});
+      assert.deepEqual(live.wounded,{[unit]:9});
       assert.equal(live.combatStimulator,true);
       assert.deepEqual(inventory(),{alien_medic:0,alien_stimulator:0});
       game.resolveAlienMissions(consumableUser);
-      assert.equal(JSON.parse(game.runtime(consumableUser).army)[unit],4);
+      assert.equal(JSON.parse(game.runtime(consumableUser).army)[unit],15);
     }finally{game.fightAlienBase=realFight;}
     function bothToInventory(){return {alien_medic:1,alien_stimulator:1};}
     const setArmy=sql.prepare("UPDATE game_runtime SET army=? WHERE user_id=?");
@@ -199,7 +219,9 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
       assert.equal(stored.victory,true);
       assert.deepEqual(stored.knights.defender,fixture.knight);
       assert.deepEqual(stored.alienDefense.unitNames,unitNames);
-      assert.equal(stored.xpEarned,level*1000*(boosted?2:1));
+      assert.equal(stored.victoryXp,level*1000);
+      assert.equal(stored.killXp,require("../database/combatXp").xpForKills(stored.creditedKills.attacker));
+      assert.equal(stored.xpEarned,stored.killXp+stored.victoryXp);
       const baseReward=require("../database/alienMissionRules").secondaryReward(level,march.missionId);
       assert.equal(stored.reward.amount,baseReward.amount*(boosted?2:1));
       assert.equal(stored.landingTokens,level*(boosted?2:1));
@@ -207,6 +229,8 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
       if(boosted){
         assert.equal(stored.rewardMultiplier,2);
         assert.notEqual(stored.bonusEquipmentReward.id,stored.equipmentReward.id);
+        assert.equal(stored.bonusEquipmentReward.effects.length,5);
+        assert.equal(new Set(stored.bonusEquipmentReward.effects.map(effect=>effect.target)).size,5);
         assert.equal(game.getUserEquipment(user).gearInventory.filter(item=>
           [stored.equipmentReward.id,stored.bonusEquipmentReward.id].includes(item.id)).length,2);
         assert.equal(game.getInventory(user).items.alien_double_reward,1);
@@ -225,6 +249,7 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     }
     const defeated=game.getAlienDefense(20);
     defeated.army={Railgunner:50000};
+    defeated.knight=false;
     setDefense.run(JSON.stringify(defeated),20);
     setArmy.run('{"Railgunner":100}',user);
     const beforeXp=sql.prepare("SELECT xp FROM player_talents WHERE user_id=?").pluck().get(user);
@@ -234,7 +259,7 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     const defeat=JSON.parse(report.get(lost.missionId).result);
     assert.equal(defeat.victory,false);
     assert.ok(defeat.xpEarned>0);
-    assert.equal(defeat.xpEarned,2*require("../database/combatXp").xpForKills(defeat.creditedKills.attacker));
+    assert.equal(defeat.xpEarned,require("../database/combatXp").xpForKills(defeat.creditedKills.attacker));
     assert.equal(sql.prepare("SELECT xp FROM player_talents WHERE user_id=?").pluck().get(user)-beforeXp,defeat.xpEarned);
     assert.equal(defeat.rewardMultiplier,2);
     assert.equal(game.getInventory(user).items.alien_double_reward,0);
@@ -254,6 +279,14 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     game.close();
     rmSync(work,{recursive:true,force:true});
   }
+});
+
+test("Medic and hospital calculate independent whole troop counts from original losses",()=>{
+  const {battleWounds}=require("../database/alienMissionRules");
+  const result=battleWounds({a:2,b:100,c:5001,d:49999,e:50000,f:2},{f:1},{alien_medic:true});
+  assert.deepEqual(result.medicHealed,{a:1,b:50,c:2500,d:24999,e:25000});
+  assert.deepEqual(result.wounded,{b:30,c:1500,d:14999,e:15000});
+  assert.deepEqual(result.permanentDeaths,{a:1,b:20,c:1001,d:10001,e:10000,f:1});
 });
 
 test("elite population and actual combat use the same versioned profiles",()=>{

@@ -1,3 +1,5 @@
+import {AlienBattleItemReport} from "./AlienBattleItems";
+import AlienBattleRewards from "./AlienBattleRewards";
 import React,{useState} from "react";
 import {useLanguage} from "../language";
 import {armyPopulation,legacyCombatProfileVersion,profileFor} from "./unitProfiles";
@@ -117,7 +119,7 @@ function StandardCombatReport({battle,forward,children,onNavigate}) {
       {full&&<section className="combat-full">
         <header><strong>{winner}</strong> · <ReportTime at={battle.at}/></header>
         <BattleReportHeader result={{...result,participants:{attacker:people[0],defender:people[1]},report:rounds}} hideWinner onNavigate={onNavigate} lootDisplay={loot==null?null:<ReportLoot loot={loot}/>} stolenDisplay={result.loot?<ReportLoot loot={result.loot} multiplier={-1}/>:null} />
-        <BattleKnights knights={result.knights} alienUnitNames={result.alienDefense?.unitNames}/>
+<AlienBattleRewards result={result}/><AlienBattleItemReport result={result}/>        <BattleKnights knights={result.knights} alienUnitNames={result.alienDefense?.unitNames}/>
         <DesertionReport report={result.report} recorded={!!replay.traceVersion} unitNames={result.alienDefense?.unitNames}/>
         <BattleReplay result={{...replay,alienDefense:result.alienDefense,owners:result.owners,defendingArmies:result.defendingArmies}}/>
         {children&&<details><summary>{t("Additional battle details","Допълнителни данни за битката")}</summary>{children}</details>}

@@ -1694,6 +1694,9 @@ class DatabaseManager {
       })),
       units:JSON.parse(row.army||"{}").units,
       combatXp:result.combatXp,xpEarned:result.xpEarned,
+      killXp:result.killXp,victoryXp:result.victoryXp,equipmentReward:result.equipmentReward,
+      bonusEquipmentReward:result.bonusEquipmentReward,medicHealed:result.medicHealed,
+      permanentDeaths:result.permanentDeaths,wounded:result.wounded,
       victory:result.victory,loot:result.loot,alienDefense:result.alienDefense,defendingArmies:result.defendingArmies,
       ...(result.alienDefense?{survivors:result.survivors,defenderSurvivors:result.defenderSurvivors}:{})
     };
@@ -4145,22 +4148,10 @@ Rewards are distributed per participating player, not once per alliance. / На�
     const nextLevel=Math.min(20,highestDefeated+1);
     const today=new Date().toISOString().slice(0,10);
     const used=db.prepare("SELECT COUNT(*) AS n FROM alien_missions WHERE user_id=? AND launched_at>=? AND launched_at<? AND json_extract(result,'$.reversal') IS NULL").get(userId,Date.parse(today+"T00:00:00Z"),Date.parse(today+"T00:00:00Z")+86400000).n;
-    let equipmentState=this.getUserEquipment(userId);
-    const recentMissionIds=reportHistory?new Set(db.prepare("SELECT id FROM alien_missions WHERE user_id=? ORDER BY id DESC LIMIT 15").pluck().all(userId)):null;
     const missions=db.prepare("SELECT id,level,launched_at,arrives_at,resolved_at,returns_at,returned_at,result,army FROM alien_missions WHERE user_id=@userId AND (@history OR returned_at IS NULL OR id IN (SELECT id FROM alien_missions WHERE user_id=@userId ORDER BY id DESC LIMIT 15)) ORDER BY id DESC").all({userId,history:Number(reportHistory)}).map(({army,result,...m})=>{
       const march=JSON.parse(army);
       const missionResult=result?JSON.parse(result):null;
-      if(missionResult?.equipmentReward){
-        if(missionResult.victory){
-          const itemId="alien-"+m.id;
-          const item=equipmentState?.gearInventory?.find(gear=>gear.id===itemId);
-          if(!item&&(!recentMissionIds||m.returned_at===null||recentMissionIds.has(m.id))){
-            equipmentState=equipmentState||{equippedItems:{},gearInventory:[],craftingPoints:{}};
-            equipmentState.gearInventory.push(normalizeEquipmentItem(missionResult.equipmentReward));
-            this.saveUserEquipment(userId,equipmentState.equippedItems,equipmentState.gearInventory,equipmentState.craftingPoints);
-          }
-        }else delete missionResult.equipmentReward;
-      }
+      if(missionResult&&!missionResult.victory)delete missionResult.equipmentReward;
       return {...m, combatProfileVersion:march.combatProfileVersion, units:march.units, formation:march.formation, cyberKnightLevel:march.cyberKnightLevel, origin:march.origin, target:march.target, result:missionResult};
     });
     const knight=db.prepare("SELECT victories,knight_level,prestige,bonus_missions FROM alien_rewards WHERE user_id=?").get(userId)||{victories:0,knight_level:1,prestige:0,bonus_missions:0};
@@ -4400,6 +4391,9 @@ Rewards are distributed per participating player, not once per alliance. / На�
             unitResearch:Object.fromEntries(Object.keys(selected).map(unit=>[unit,alliance.units?.[unit]||{}])),
           });
           Object.assign(result,alienMissionRules.battleWounds(selected,result.survivors,battleItems));
+          result.killXp=xpForKills(result.creditedKills?.attacker);
+          result.victoryXp=result.victory?Math.floor(level*1000*(1+this.protocolBonus(userId,"Advanced Research")/100)):0;
+          result.xpEarned=result.killXp+result.victoryXp;
           return {selected,result};
         })();
       } finally {
@@ -4512,7 +4506,9 @@ Rewards are distributed per participating player, not once per alliance. / На�
         Object.assign(result,recovery);
         const {wounded}=recovery;
         if(multiplier===2)result.rewardMultiplier=2;
-        result.xpEarned=result.victory?0:awardHuman(db,userId,xpForKills(result.creditedKills?.attacker)*multiplier);
+        result.killXp=awardHuman(db,userId,xpForKills(result.creditedKills?.attacker));
+        result.victoryXp=0;
+        result.xpEarned=result.killXp;
         if(Object.keys(wounded).length)this.recordHospitalWounds(userId,"alien-base",mission.id,wounded,"waiting",null,mission.arrives_at);
         if(result.victory){
           // Alien Base equipment is awarded only for a victory.
@@ -4520,7 +4516,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
           const old=this.getUserEquipment(userId);
           const items=[item];
           if(multiplier===2){
-            result.bonusEquipmentReward={...item,id:item.id+"-bonus"};
+            result.bonusEquipmentReward=alienMissionRules.equipmentReward(mission.level,item.id+"-bonus");
             items.push(result.bonusEquipmentReward);
           }
           this.saveUserEquipment(userId,old?.equippedItems||{},[...(old?.gearInventory||[]),...items],old?.craftingPoints||{});
@@ -4535,7 +4531,8 @@ Rewards are distributed per participating player, not once per alliance. / На�
             db.prepare("INSERT INTO player_red_crystals(user_id,balance,total_earned) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance,total_earned=total_earned+excluded.total_earned").run(userId,redCrystals,redCrystals);
             result.redCrystals=redCrystals;
           }
-          result.xpEarned=this.awardPlayerXp(userId,mission.level*1000*multiplier);
+          result.victoryXp=this.awardPlayerXp(userId,mission.level*1000);
+          result.xpEarned+=result.victoryXp;
           db.prepare("INSERT INTO alien_campaign(user_id,highest_defeated) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET highest_defeated=MAX(highest_defeated,excluded.highest_defeated)").run(userId,mission.level);
           db.prepare("INSERT OR IGNORE INTO alien_rewards(user_id) VALUES (?)").run(userId);
           db.prepare("UPDATE alien_rewards SET victories=victories+1 WHERE user_id=?").run(userId);

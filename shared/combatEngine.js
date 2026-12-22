@@ -249,6 +249,7 @@ function fight(attackerArmy,defenderArmy,formation,bonuses={},options={}){
             sourceSide:side,sourceGroup:group?cellIndex(side,group):null,
             targetSide:1-side,targetGroup:cellIndex(1-side,target),
             appliedDamage,baseDamage:damage,targetLoss:killed,targetIndex,eligibleTargets,
+            ...(alienBaseDefense?{targetUnitHealth:target.hp}:{}),
             ...(effectiveDamage?{effectiveDamage:cappedDamage}:{}),
           }:{})
         });
