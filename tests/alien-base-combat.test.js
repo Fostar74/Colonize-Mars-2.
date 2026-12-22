@@ -205,13 +205,12 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     assert.match(game.useInventoryItem(user,"alien_double_reward",1).error,/when sending/);
     assert.match(game.attackAlienBase(user,20,{},null,true,undefined,true).error,/at least one/);
     assert.equal(game.getInventory(user).items.alien_double_reward,2);
-    for (const level of [9,10,11,20]) {
+    for (const [level,boosted] of [[9,false],[10,false],[11,false],[20,false],[20,true]]) {
       const fixture=game.getAlienDefense(level);
       // Force a victory with isolated data to exercise the production reward path.
       fixture.army=level===20?{"Alien Overlord":1}:{"Explorer Trooper":1};
       setDefense.run(JSON.stringify(fixture),level);
       setArmy.run('{"Railgunner":50000}',user);
-      const boosted=level===20;
       const beforeTokens=game.getTokens(user).balance;
       const reserve=game.getInventory(user);
       const forge=game.getUserEquipment(user)?.craftingPoints?.Universal||0;
@@ -244,15 +243,17 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
       }
       assert.equal(stored.landingTokens,level*(boosted?2:1));
       assert.equal(game.getTokens(user).balance-beforeTokens,stored.landingTokens);
-      if(boosted){
-        assert.equal(stored.rewardMultiplier,2);
+      if(level===20){
+        assert.equal(stored.rewardMultiplier,boosted?2:undefined);
+        assert.equal(stored.equipmentReward.effects.length,5);
+        assert.equal(stored.bonusEquipmentReward.stars,5);
         assert.notEqual(stored.bonusEquipmentReward.id,stored.equipmentReward.id);
         assert.notEqual(stored.bonusEquipmentReward.slot,stored.equipmentReward.slot);
         assert.equal(stored.bonusEquipmentReward.effects.length,5);
         assert.equal(new Set(stored.bonusEquipmentReward.effects.map(effect=>effect.target)).size,5);
         assert.equal(game.getUserEquipment(user).gearInventory.filter(item=>
           [stored.equipmentReward.id,stored.bonusEquipmentReward.id].includes(item.id)).length,2);
-        assert.equal(game.getInventory(user).items.alien_double_reward,1);
+        assert.equal(game.getInventory(user).items.alien_double_reward,boosted?1:2);
       }
       assert.equal(stored.equipmentReward.level,1);
       assert.equal(stored.equipmentReward.rarity,"Common");

@@ -21,28 +21,36 @@ try {
     const bonusId="alien-4371-bonus";
     const gear=db.prepare("SELECT gear_inventory,equipped_items FROM user_equipment WHERE user_id=1").get();
     const inventory=JSON.parse(gear.gear_inventory);
+    const equipped=Object.values(JSON.parse(gear.equipped_items));
+    const original=report.equipmentReward;
+    const ownsOriginal=[...inventory,...equipped].some(item=>item?.id===original.id);
     const matches=inventory.filter(item=>item.id===bonusId);
-    const equipped=Object.values(JSON.parse(gear.equipped_items)).find(item=>item?.id===bonusId);
-    const owned=matches[0]??equipped;
-    assert.ok(owned,"Bonus item missing from inventory and equipped gear");
+    const equippedBonus=equipped.find(item=>item?.id===bonusId);
+    const owned=matches[0]??equippedBonus;
     const bonus=report.bonusEquipmentReward;
     assert.equal(bonus?.id,bonusId);
     assert.equal(bonus.stars,5);
-    assert.equal(owned.stars,5);
-    if (bonus.slot==="SHIELD"&&owned.slot==="SHIELD")return "Mission 4371 bonus shield already present";
-    assert.equal(bonus.slot,"BOOTS");
-    assert.equal(owned.slot,"BOOTS");
-    assert.equal(matches.length,1);
-    assert.ok(!equipped,"Bonus boots are equipped");
-    assert.equal(owned.level,1,"Bonus boots have been upgraded");
-    assert.equal(owned.rarity,"Common");
+    assert.ok(["BOOTS","SHIELD"].includes(bonus.slot));
+    if(owned){
+      assert.equal(owned.stars,5);
+      assert.equal(owned.slot,bonus.slot);
+    }
+    if(ownsOriginal&&owned?.slot==="SHIELD")return "Mission 4371 five-star boots and shield already present";
+    if(owned?.slot==="BOOTS"){
+      assert.equal(matches.length,1);
+      assert.ok(!equippedBonus,"Bonus boots are equipped");
+      assert.equal(owned.level,1,"Bonus boots have been upgraded");
+      assert.equal(owned.rarity,"Common");
+    }
 
-    const shield=equipmentReward(20,bonusId,{slot:"SHIELD"});
-    inventory[inventory.indexOf(owned)]=shield;
+    if(!ownsOriginal)inventory.push(original.effects?.length===5?original:equipmentReward(20,original.id,{slot:"BOOTS"}));
+    const shield=owned?.slot==="SHIELD"?bonus:equipmentReward(20,bonusId,{slot:"SHIELD"});
+    if(owned?.slot==="BOOTS")inventory[inventory.indexOf(owned)]=shield;
+    if(!owned)inventory.push(shield);
     report.bonusEquipmentReward=shield;
     assert.equal(db.prepare("UPDATE user_equipment SET gear_inventory=? WHERE user_id=1").run(JSON.stringify(inventory)).changes,1);
     assert.equal(db.prepare("UPDATE alien_missions SET result=? WHERE id=4371 AND user_id=1").run(JSON.stringify(report)).changes,1);
-    return "Mission 4371 bonus replaced with a five-star Common shield";
+    return "Mission 4371 five-star Common boots and shield verified";
   }).immediate();
   console.log(result);
 } finally {
