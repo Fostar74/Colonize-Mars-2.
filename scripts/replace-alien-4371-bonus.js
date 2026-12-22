@@ -18,6 +18,7 @@ try {
     assert.equal(report.equipmentReward?.slot,"BOOTS");
     assert.equal(report.equipmentReward?.stars,5);
 
+    if(report.equipmentRecovery4371)return {status:"already applied",redCrystals:report.redCrystals??null};
     const bonusId="alien-4371-bonus";
     const gear=db.prepare("SELECT gear_inventory,equipped_items FROM user_equipment WHERE user_id=1").get();
     const inventory=JSON.parse(gear.gear_inventory);
@@ -35,7 +36,6 @@ try {
       assert.equal(owned.stars,5);
       assert.equal(owned.slot,bonus.slot);
     }
-    if(ownsOriginal&&owned?.slot==="SHIELD")return "Mission 4371 five-star boots and shield already present";
     if(owned?.slot==="BOOTS"){
       assert.equal(matches.length,1);
       assert.ok(!equippedBonus,"Bonus boots are equipped");
@@ -48,11 +48,12 @@ try {
     if(owned?.slot==="BOOTS")inventory[inventory.indexOf(owned)]=shield;
     if(!owned)inventory.push(shield);
     report.bonusEquipmentReward=shield;
+    report.equipmentRecovery4371=true;
     assert.equal(db.prepare("UPDATE user_equipment SET gear_inventory=? WHERE user_id=1").run(JSON.stringify(inventory)).changes,1);
     assert.equal(db.prepare("UPDATE alien_missions SET result=? WHERE id=4371 AND user_id=1").run(JSON.stringify(report)).changes,1);
-    return "Mission 4371 five-star Common boots and shield verified";
+    return {status:"five-star boots and shield verified",redCrystals:report.redCrystals??null};
   }).immediate();
-  console.log(result);
+  console.log("Mission 4371 equipment recovery",JSON.stringify(result));
 } finally {
   db.close();
 }
