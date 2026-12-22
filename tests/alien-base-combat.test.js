@@ -53,7 +53,7 @@ test("all twenty bases generate inclusive garrisons and legal formation cells", 
   assert.deepEqual(levels[9].military,{});
   assert.deepEqual(levels[20].military,{
     Ground:{attack:10,defense:10},Ranged:{attack:10,defense:10},
-    Mobile:{attack:10,defense:10},"Heavy Systems":{attack:9,defense:10},
+    Mobile:{attack:9,defense:10},"Heavy Systems":{attack:9,defense:9},
   });
   assert.deepEqual(levels[20].unitUpgrades.Railgunner,{attack:10,defense:10});
   assert.equal(unitUpgradeMaxLevel("Explorer Trooper","attack"),10);
@@ -113,6 +113,18 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     assert.deepEqual(reconnaissance.unitNames,unitNames);
 
     const defense=game.getAlienDefense(20);
+    const {resizeFinalGarrison}=require("../database/alienBaseCombat");
+    const beforeResize={army:before.garrisons[20],knight:defense.knight};
+    sql.prepare("UPDATE alien_base_defenses SET snapshot=? WHERE level=20").run(JSON.stringify(beforeResize));
+    resizeFinalGarrison(sql);
+    const resized=game.getAlienDefense(20);
+    assert.ok(Math.abs(armyPopulation(resized.army)-56500)<30);
+    assert.deepEqual(resized.knight,beforeResize.knight);
+    assert.deepEqual(Object.keys(resized.army),Object.keys(beforeResize.army));
+    assert.equal(resized.army["Alien Overlord"],1);
+    resizeFinalGarrison(sql);
+    assert.deepEqual(game.getAlienDefense(20),resized);
+    assert.equal(levels[20].protocolTiers["Infantry Command"],2);
     const gear=equipmentCombatBonuses(defense.knight.equipped);
     const battle=game.fightAlienBase(user,20,{"Explorer Trooper":1000},null,{});
     const protocols=battle.alienDefense.effectiveProtocols;
@@ -128,6 +140,38 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     assert.equal(counter.alienDefense.effectiveProtocols.desertion,protocols.desertion-2);
 
     sql.prepare("INSERT INTO alien_campaign(user_id,highest_defeated) VALUES (?,19)").run(user);
+    const consumableUser=game.createUser("alien-medic@example.test","AlienMedic","fixture").userId;
+    game.runtime(consumableUser);
+    sql.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run('{"Explorer Trooper":30}',consumableUser);
+    sql.prepare("UPDATE game_progress SET structures=? WHERE user_id=?").run('{"Combat Simulator":1}',consumableUser);
+    game.getInventory(consumableUser);
+    sql.prepare("UPDATE inventory_reserves SET items=? WHERE user_id=?").run('{"alien_medic":1,"alien_stimulator":1}',consumableUser);
+    const both={alien_medic:true,alien_stimulator:true};
+    const unit="Explorer Trooper", attack={[unit]:30}, formation=[{unit,count:30,row:1}];
+    const inventory=()=>game.getInventory(consumableUser).items;
+    const realFight=game.fightAlienBase;
+    game.fightAlienBase=(...args)=>{
+      assert.equal(args[5].allAttack,20);
+      assert.equal(args[5].allHealth,20);
+      return {survivors:{[unit]:0},victory:false,knights:{attacker:{}}};
+    };
+    try{
+      const preview=game.simulateAlienBattle(consumableUser,1,attack,formation,"current",both).result;
+      assert.deepEqual(preview.medicHealed,{[unit]:4});
+      assert.deepEqual(inventory(),bothToInventory());
+      assert.match(game.attackAlienBase(consumableUser,1,attack,formation,true,undefined,true,both).error,/Double Alien Base/);
+      assert.deepEqual(inventory(),bothToInventory());
+      const launched=game.attackAlienBase(consumableUser,1,attack,formation,true,undefined,false,both);
+      assert.ok(launched.missionId,launched.error);
+      const live=JSON.parse(sql.prepare("SELECT result FROM alien_missions WHERE id=?").get(launched.missionId).result);
+      assert.deepEqual(live.medicHealed,{[unit]:4});
+      assert.deepEqual(live.wounded,{[unit]:5});
+      assert.equal(live.combatStimulator,true);
+      assert.deepEqual(inventory(),{alien_medic:0,alien_stimulator:0});
+      game.resolveAlienMissions(consumableUser);
+      assert.equal(JSON.parse(game.runtime(consumableUser).army)[unit],4);
+    }finally{game.fightAlienBase=realFight;}
+    function bothToInventory(){return {alien_medic:1,alien_stimulator:1};}
     const setArmy=sql.prepare("UPDATE game_runtime SET army=? WHERE user_id=?");
     const setDefense=sql.prepare("UPDATE alien_base_defenses SET snapshot=? WHERE level=?");
     const report=sql.prepare("SELECT result FROM alien_missions WHERE id=?");

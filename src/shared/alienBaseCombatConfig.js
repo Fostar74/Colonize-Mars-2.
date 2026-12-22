@@ -17,7 +17,7 @@ const units = {
   TR: ["Orbital Strike Beacon", "Singularity Generator", "Генератор на сингулярност"],
 };
 
-// Inclusive ranges. Zero means absent. L20 uses Khan Wars L21 ranges.
+// Inclusive ranges. Zero means absent. L20 ranges target roughly 56,500 total military population.
 const garrisons = `Level,AX,SW,MC,PK,SB,CB,LB,LA,LC,HA,HC,RA,BA,CA,TR
 1,1-50,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 2,51-100,0,0,0,0,0,0,0,0,0,0,0,0,0,0
@@ -38,7 +38,7 @@ const garrisons = `Level,AX,SW,MC,PK,SB,CB,LB,LA,LC,HA,HC,RA,BA,CA,TR
 17,801-850,801-850,801-850,801-850,3801-4100,3801-4100,3801-4100,1901-2200,1101-1300,601-700,501-700,111-120,401-450,221-290,201-251
 18,851-900,851-900,851-900,851-900,4101-4400,4101-4400,4101-4400,2201-2500,1301-1500,701-800,701-1000,121-130,451-500,291-360,251-300
 19,901-950,901-950,901-950,901-950,4401-4700,4401-4700,4401-4700,2501-2800,1501-1700,801-900,1001-1300,131-140,501-550,361-430,301-350
-20,1001-1200,1001-1200,1001-1200,1001-1200,5001-5200,5001-5200,5001-5200,3101-3200,1901-2000,1001-1100,1601-1700,151-160,601-650,501-550,401-450`;
+20,915-1097,915-1097,915-1097,915-1097,4572-4754,4572-4754,4572-4754,2835-2926,1738-1829,915-1006,1464-1554,138-146,549-594,458-503,367-411`;
 
 // Levels 1–9 have no upgrades. Values are attack/defense, using existing military levels.
 const military = `Level,Ground,Ranged,Mobile,Heavy Systems
@@ -52,12 +52,12 @@ const military = `Level,Ground,Ranged,Mobile,Heavy Systems
 17,9/9,8/9,8/8,7/8
 18,9/10,9/9,8/9,8/8
 19,10/10,9/10,9/9,8/9
-20,10/10,10/10,10/10,9/10`;
+20,10/10,10/10,9/10,9/9`;
 
 // No commander at levels 1–14. Unlisted protocols are tier zero.
 const protocols = `Protocol,15,16,17,18,19,20
 Battle Command,3,3,3,3,3,3
-Infantry Command,2,2,2,2,2,3
+Infantry Command,2,2,2,2,2,2
 Precision Fire,3,3,3,3,3,3
 Mobile Warfare,2,2,2,2,3,3
 Reinforced Armor,3,3,3,3,3,3

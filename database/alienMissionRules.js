@@ -25,4 +25,19 @@ function secondaryReward(level,missionId) {
   return {type,unit:"Explorer Trooper",amount:50*level};
 }
 const landingTokenReward=level=>level;
-module.exports={landingTokenReward,dailyLimit,crystalReward,woundedTroops,trainingMs,equipmentReward,secondaryReward};
+function battleWounds(army,survivors,battleItems={}){
+  const wounded=woundedTroops(army,survivors);
+  const result={wounded};
+  if(battleItems.alien_stimulator)result.combatStimulator=true;
+  if(battleItems.alien_medic){
+    result.medicHealed={};
+    for(const [unit,count] of Object.entries(wounded)){
+      const healed=Math.floor(count/2);
+      if(healed)result.medicHealed[unit]=healed;
+      wounded[unit]-=healed;
+    }
+  }
+  return result;
+}
+
+module.exports={landingTokenReward,dailyLimit,crystalReward,woundedTroops,battleWounds,trainingMs,equipmentReward,secondaryReward};

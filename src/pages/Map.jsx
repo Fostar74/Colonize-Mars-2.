@@ -1,3 +1,4 @@
+import {AlienBattleItemSelection} from "../shared/AlienBattleItems";
 import {canManageAlliance} from "../shared/alliancePermissions";
 import ReportLocation,{reportCoordinates} from "../shared/ReportLocation";
 import HomeTroopRoster from "../shared/HomeTroopRoster";
@@ -844,7 +845,7 @@ function Map() {
         : isGathering
         ? {userId:sessionStorage.getItem("userId"),mineId:marchDraft.target.id,units:selected}
         : isAlienAttack
-        ? {userId:sessionStorage.getItem("userId"),level:marchDraft.target.level,army:selected,formation,includeCyberKnight:knightAdded,useDoubleReward:marchDraft.useDoubleReward===true,target:{x:marchDraft.target.x,y:marchDraft.target.y}}
+        ? {userId:sessionStorage.getItem("userId"),level:marchDraft.target.level,army:selected,formation,includeCyberKnight:knightAdded,useDoubleReward:marchDraft.useDoubleReward===true,battleItems:marchDraft.battleItems,target:{x:marchDraft.target.x,y:marchDraft.target.y}}
         : isMothershipAttack ? {userId:sessionStorage.getItem("userId"),army:selected,formation,includeCyberKnight:knightAdded}
         : isStationDefense ? {userId:sessionStorage.getItem("userId"),stationId:marchDraft.target.stationId,army:selected,includeCyberKnight:knightAdded}
         : {userId:sessionStorage.getItem("userId"),army:selected,formation,includeCyberKnight:knightAdded,target:{username:marchDraft.target.username,x:marchDraft.target.x,y:marchDraft.target.y}};
@@ -1651,6 +1652,9 @@ function Map() {
                 onChange={event=>{const useDoubleReward=event.target.checked;setMarchDraft(draft=>({...draft,useDoubleReward}));}}/>
                 {" "}{t("Use Double Alien Base Reward","Използвай двойна награда от извънземна база")} ({campaign.doubleRewardItems||0})
               </label><br/><small>{t("Consumes one item when the attack is sent, even if you lose.","Изразходва един предмет при изпращане на атаката, дори при загуба.")}</small></p>}
+            {marchDraft.type==="Attack"&&marchDraft.target.type==="alien"&&
+              <AlienBattleItemSelection stock={campaign.battleItems} selection={marchDraft.battleItems}
+                disabled={marchLoading} onChange={battleItems=>setMarchDraft(draft=>({...draft,battleItems}))}/>}
             <p>{t("Travel duration","Продължителност на пътуването")} · {formatDuration(travelMs)} · {t("Estimated arrival","Очаквано пристигане")} · {new Date(clock+travelMs).toLocaleTimeString(locale)}</p>
             <div className="campaign-actions">
               <button type="button" disabled={marchLoading||!selectedSize||overCampaignLimit||(knightAdded&&campaign.knightBusy)||

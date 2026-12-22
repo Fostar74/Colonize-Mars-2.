@@ -1,3 +1,4 @@
+import {keys as alienBattleItemKeys} from "../shared/alienBattleItems";
 import {isBulkConsumable} from "../shared/inventoryActivation";
 import marketProducts from "../shared/allianceMarket";
 import ChangeUsername from "../shared/ChangeUsername";
@@ -25,6 +26,13 @@ const marketItems=[
   {id:"alien_double_reward",label:marketProducts.alien_double_reward.label,bulgarianLabel:marketProducts.alien_double_reward.bg,icon:marketItemIcon,
     description:"Select it when sending an Alien Base attack. One item doubles all earned rewards and is consumed even on defeat.",
     bulgarianDescription:"Избери го при изпращане на атака срещу извънземна база. Един предмет удвоява всички спечелени награди и се изразходва дори при загуба."},
+  ...alienBattleItemKeys.map(id=>({
+    id,label:marketProducts[id].label,bulgarianLabel:marketProducts[id].bg,russianLabel:marketProducts[id].ru,
+    icon:(process.env.PUBLIC_URL||"")+"/alliance-art/market-"+id+".webp",
+    description:"Select this item when sending an Alien Base attack.",
+    bulgarianDescription:"Избери предмета при изпращане на атака срещу извънземна база.",
+    russianDescription:"Выберите предмет при отправке атаки на базу пришельцев.",
+  })),
   ...Object.entries(marketProducts).filter(([,item])=>item.effect).map(([id,item])=>({
     id,label:item.label,bulgarianLabel:item.bg,russianLabel:item.ru,icon:marketItemIcon,
     description:item.hours?"Reduces active hospital treatment time.":item.percent
@@ -132,9 +140,9 @@ export default function Inventory(){
       </p>}
       {!marketItems.some(item=>itemCount(item.id)>0)&&<p>{t("No alliance market items in inventory.","Нямаш предмети от алиансния пазар в инвентара.")}</p>}
       {selectedItem&&(()=>{const item=marketItems.find(entry=>entry.id===selectedItem),count=itemCount(selectedItem);if(!item||count<1)return null;
-        if(item.id==="alien_double_reward")return <section style={{...card,marginTop:14}}>
+        if(item.id==="alien_double_reward"||alienBattleItemKeys.includes(item.id))return <section style={{...card,marginTop:14}}>
           <h3>{t(item.label,item.bulgarianLabel,item.russianLabel)}</h3>
-          <p>{t(item.description,item.bulgarianDescription)}</p>
+          <p>{t(item.description,item.bulgarianDescription,item.russianDescription)}</p>
         </section>;
         if(item.id==="rename_commander")return <section style={{...card,marginTop:14,border:"1px solid #83e6ff"}}>
           <h3>{t(item.label,item.bulgarianLabel,item.russianLabel)}</h3>
@@ -147,7 +155,7 @@ export default function Inventory(){
         return <section style={{...card,marginTop:14,border:"1px solid #83e6ff"}}>
         <div style={{display:"flex",alignItems:"center",gap:12}}>
           <img src={item.icon} alt="" width="72" height="72" style={{objectFit:"contain"}}/>
-          <div><h3 style={{margin:"0 0 6px"}}>{t(item.label,item.bulgarianLabel,item.russianLabel)}</h3><div>{t(item.description,item.bulgarianDescription)}</div></div>
+          <div><h3 style={{margin:"0 0 6px"}}>{t(item.label,item.bulgarianLabel,item.russianLabel)}</h3><div>{t(item.description,item.bulgarianDescription,item.russianDescription)}</div></div>
         </div>
         {bulk&&maximum>0&&<fieldset disabled={busy} style={{margin:"14px 0 0",padding:0,border:0,minWidth:0}}>
           <legend>{t("How many items do you want to activate?","Колко предмета искаш да активираш?")}</legend>
