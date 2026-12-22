@@ -52,7 +52,7 @@ const military = `Level,Ground,Ranged,Mobile,Heavy Systems
 17,9/9,8/9,8/8,7/8
 18,9/10,9/9,8/9,8/8
 19,10/10,9/10,9/9,8/9
-20,11/11,10/11,10/10,9/10`;
+20,10/10,10/10,10/10,9/10`;
 
 // No commander at levels 1–14. Unlisted protocols are tier zero.
 const protocols = `Protocol,15,16,17,18,19,20

@@ -51,8 +51,11 @@ test("all twenty bases generate inclusive garrisons and legal formation cells", 
   assert.deepEqual(unitNames["Alien Overlord"],["Alien Overlord","Извънземен владетел"]);
   assert.equal(Object.keys(unitNames).length,16);
   assert.deepEqual(levels[9].military,{});
-  assert.deepEqual(levels[20].military.Ground,{attack:11,defense:11});
-  assert.deepEqual(levels[20].unitUpgrades.Railgunner,{attack:10,defense:11});
+  assert.deepEqual(levels[20].military,{
+    Ground:{attack:10,defense:10},Ranged:{attack:10,defense:10},
+    Mobile:{attack:10,defense:10},"Heavy Systems":{attack:9,defense:10},
+  });
+  assert.deepEqual(levels[20].unitUpgrades.Railgunner,{attack:10,defense:10});
   assert.equal(unitUpgradeMaxLevel("Explorer Trooper","attack"),10);
 });
 
@@ -73,7 +76,7 @@ test("canonical weapons and shields affect the correct side using flat per-unit 
   ]);
 });
 
-test("NPC attack and defense use level 11 while an identical attacking unit uses its own levels", () => {
+test("NPC attack and defense use level 10 while an identical attacking unit uses its own levels", () => {
   const unit = "Explorer Trooper";
   const player = {[unit]:10}, alien = {[unit]:30};
   const upgrades = levels[20].unitUpgrades[unit];
@@ -86,8 +89,7 @@ test("NPC attack and defense use level 11 while an identical attacking unit uses
   assert.equal(events[0].baseDamage,800);
   assert.equal(events[0].kills,Math.floor(800/stats.health));
   assert.equal(events[1].baseDamage,30*stats.attack.infantry);
-  assert.ok(stats.attack.infantry>unitCombatStats(unit,{attack:10}).attack.infantry);
-  assert.ok(stats.health>unitCombatStats(unit,{defense:10}).health);
+  assert.deepEqual(stats,unitCombatStats(unit,{attack:10,defense:10}));
 });
 
 test("Alien Base snapshots are stable across campaign reads, reconnaissance and permanent reports", () => {
