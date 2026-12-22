@@ -65,6 +65,10 @@ async function start() {
     await notify();
     throw error;
   }
+  if(process.env.RENDER==="true"){
+    try{require("./replace-alien-4371-bonus");}
+    catch(error){console.error("Mission 4371 equipment recovery blocked",error.message);}
+  }
   if(process.env.RENDER==="true" && Date.now()<Date.UTC(2026,11,5)){
     const Database=require("better-sqlite3");
     const db=new Database(process.env.DATABASE_PATH||"/var/data/colonize_mars.db",{fileMustExist:true});
