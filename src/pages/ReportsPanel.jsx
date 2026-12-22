@@ -1,3 +1,4 @@
+import AlienBattleRewards from "../shared/AlienBattleRewards";
 import {AlienBattleItemReport} from "../shared/AlienBattleItems";
 import VisualCombatReport,{ReportTime} from "../shared/VisualCombatReport";
 import gatherGold from "../images/gold.png";
@@ -130,17 +131,6 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     </article>;
   };
   const alienReport=m=>{
-    const equipment=m.result.equipmentReward||m.result.reward?.item;
-    const effectLabel=effect=>{
-      const target=localLabel(effect.target),value=Number(effect.value)||0;
-      if(effect.kind==="unitAttack")return t("Attack of","Атака на")+" "+target+": +"+value+"%";
-      if(effect.kind==="unitHealth")return t("Health of","Живот на")+" "+target+": +"+value+"%";
-      if(effect.kind==="enemyUnitAttack")return t("Enemy attack of","Атака на противниковия")+" "+target+": −"+value+"%";
-      if(effect.kind==="enemyUnitHealth")return t("Enemy health of","Живот на противниковия")+" "+target+": −"+value+"%";
-      if(effect.kind==="protocolBoost")return t("Combat protocol","Боен протокол")+" "+target+": +"+value+"%";
-      if(effect.kind==="enemyProtocol")return t("Opponent combat protocol","Противников боен протокол")+" "+target+": −"+value+"%";
-      return localLabel(effect.target)+": "+value+"%";
-    };
     const reward=m.result.reward;
     const secondary=reward&&typeof reward==="object"&&!reward.item
       ?reward.type==="crafting"?t("Forge points","Точки за изковаване")+": "+reward.amount
@@ -148,10 +138,6 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
       :reward.type==="army"?t("Troops","Войници")+": "+Number(reward.amount||0).toLocaleString(locale)+" "+localLabel(reward.unit)
       :""
       :"";
-    const gearNames={
-      HELMET:t("Plasma Helmet","Плазмен шлем"),ARMOR:t("Plasma Armor","Плазмена броня"),BOOTS:t("Plasma Boots","Плазмени ботуши"),
-      WEAPON:t("Plasma Weapon","Плазмено оръжие"),SHIELD:t("Plasma Shield","Плазмен щит"),GLOVES:t("Plasma Gloves","Плазмени ръкавици")
-    };
     const returnStatus=m.returned_at?t("Army returned","Армията се прибра"):m.returns_at?`${t("Returning","Връща се")} · ${Math.max(0,Math.ceil((Number(m.returns_at)-clock)/1000))} ${t("sec.","сек.")}`:"";
     return <article key={"alien-"+m.id} style={card}>
     <h3>{t("Attacks against aliens","Атаки срещу извънземни")}{m.target&&<> · {coordinateLink(m.target.x,m.target.y)}</>}</h3>
@@ -159,9 +145,9 @@ export default function ReportsPanel({onClose,onRead,initialTab="military"}) {
     <p>{t("Mission #","Мисия №")}{m.id} · {t("Alien Base level","Извънземна база ниво")} {m.level} · {m.result.reversal?t("Reversed","Отменена"):m.result.victory?t("Victory","ПОБЕДА"):t("Defeat","ПОРАЖЕНИЕ")}{returnStatus&&" · "+returnStatus}</p>
     {m.cyberKnightLevel&&<p>{t("Commander: Cyber Knight level","Командир: Cyber Knight ниво")} {m.cyberKnightLevel}</p>}
     <p>{t("Rounds","Рундове")}: {m.result.rounds??"—"} · {t("Remaining alien defenders","Оставащи извънземни защитници")}: {m.result.defendersRemaining??0}</p>
-    {equipment&&<><p>🎁 {t("Cyber Knight gear reward","Получена екипировка за Cyber Knight")}: <strong>{gearNames[String(equipment.slot||equipment.type||"").toUpperCase()]||localLabel(equipment.name)}</strong> · {localLabel(equipment.rarity)} · {"★".repeat(Number(equipment.stars)||1)}{m.result.bonusEquipmentReward&&" ×2"}</p>{(equipment.effects||[]).length>0&&<ul>{equipment.effects.map((effect,index)=><li key={index}>{effectLabel(effect)}</li>)}</ul>}</>}
+    <AlienBattleRewards result={m.result}/>
     {secondary&&<p>🎁 {t("Additional reward","Допълнителна награда")}: {secondary}</p>}
-    <p>⭐ <strong>{t("Experience earned (XP)","Получен опит (XP)")}:</strong> {m.result.xpEarned==null?t("Not recorded","Няма данни"):Number(m.result.xpEarned).toLocaleString(locale)}</p>
+    {m.result.killXp==null&&<p>⭐ <strong>{t("Experience earned (XP)","Получен опит (XP)")}:</strong> {m.result.xpEarned==null?t("Not recorded","Няма данни"):Number(m.result.xpEarned).toLocaleString(locale)}</p>}
     {Number(m.result.landingTokens)>0&&<p>🎁 🚀 {t("Mars Landing Tokens","Жетони за кацане на Марс")}: {Number(m.result.landingTokens).toLocaleString(locale)}</p>}
     {Number(m.result.greenCrystals)>0&&<p>🎁 💚 {t("Green crystals","Зелени кристали")}: {Number(m.result.greenCrystals).toLocaleString(locale)}</p>}
     {Number(m.result.redCrystals)>0&&<p>🎁 🔴 {t("Red crystals","Червени кристали")}: {Number(m.result.redCrystals).toLocaleString(locale)}</p>}

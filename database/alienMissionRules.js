@@ -31,10 +31,13 @@ function battleWounds(army,survivors,battleItems={}){
   if(battleItems.alien_stimulator)result.combatStimulator=true;
   if(battleItems.alien_medic){
     result.medicHealed={};
-    for(const [unit,count] of Object.entries(wounded)){
-      const healed=Math.floor(count/2);
+    result.permanentDeaths={};
+    for(const [unit,count] of Object.entries(army)){
+      const lost=Math.max(0,count-(survivors?.[unit]||0));
+      const healed=Math.floor(lost/2);
       if(healed)result.medicHealed[unit]=healed;
-      wounded[unit]-=healed;
+      const dead=lost-healed-(wounded[unit]||0);
+      if(dead)result.permanentDeaths[unit]=dead;
     }
   }
   return result;

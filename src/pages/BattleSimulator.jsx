@@ -1,3 +1,4 @@
+import AlienBattleRewards from "../shared/AlienBattleRewards";
 import {AlienBattleItemReport,AlienBattleItemSelection} from "../shared/AlienBattleItems";
 import FormationBoard from "../shared/FormationBoard";
 import UnitArtwork from "../shared/UnitArtwork";
@@ -183,7 +184,7 @@ export default function BattleSimulator(){
       {result&&<section style={{padding:12,marginTop:12,border:"1px solid #4f7991",borderRadius:8,background:"#102333"}}>
         <h3>{result.victory?t("Estimated victory","Прогнозна победа"):t("Estimated defeat","Прогнозно поражение")} · {t("Rounds","Рундове")} {result.rounds}</h3>
         <p>{t("Your surviving troops in this simulation:","Твои оцелели войници в симулацията:")} {Object.values(result.survivors||{}).reduce((sum,count)=>sum+Number(count||0),0).toLocaleString(locale)} · {t("Alien defenders remaining:","Оставащи извънземни защитници:")} {result.defendersRemaining}</p>
-        <AlienBattleItemReport result={result}/>
+<AlienBattleRewards result={result}/>        <AlienBattleItemReport result={result}/>
         <AlienDefenseDetails defense={result.alienDefense} />
         <BattleKnights knights={result.knights} alienUnitNames={result.alienDefense?.unitNames} />
         <BattleArmySummary result={result} />
