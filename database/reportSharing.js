@@ -156,6 +156,11 @@ function snapshot(db,game,userId,type,id,language,structured=false){
   equipment(result.bonusEquipmentReward);
   const reward=result.reward;
   if(reward){value(t("Reward","Награда"),reward.amount);equipment(reward.item);}
+  for(const component of result.secondaryRewards||[]){
+    if(component.type==="resources")list(t("Resources","Ресурси"),
+      Object.fromEntries(["Gold","Iron","Water","Solar"].map(key=>[key,component.amount])));
+    if(component.type==="army")list(t("Troops","Войници"),{[component.unit]:component.amount});
+  }
   for(const owner of result.owners||result.defendingArmies||[]){
     if(owner.name)text.push(owner.name);
     value(t("Effective damage","Ефективни щети"),owner.effectiveDamage);

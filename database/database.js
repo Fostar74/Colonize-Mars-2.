@@ -1697,6 +1697,7 @@ class DatabaseManager {
       killXp:result.killXp,victoryXp:result.victoryXp,equipmentReward:result.equipmentReward,
       bonusEquipmentReward:result.bonusEquipmentReward,medicHealed:result.medicHealed,
       permanentDeaths:result.permanentDeaths,wounded:result.wounded,
+      reward:result.reward,secondaryRewards:result.secondaryRewards,
       victory:result.victory,loot:result.loot,alienDefense:result.alienDefense,defendingArmies:result.defendingArmies,
       ...(result.alienDefense?{survivors:result.survivors,defenderSurvivors:result.defenderSurvivors}:{})
     };
@@ -4536,17 +4537,20 @@ Rewards are distributed per participating player, not once per alliance. / На�
           db.prepare("INSERT INTO alien_campaign(user_id,highest_defeated) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET highest_defeated=MAX(highest_defeated,excluded.highest_defeated)").run(userId,mission.level);
           db.prepare("INSERT OR IGNORE INTO alien_rewards(user_id) VALUES (?)").run(userId);
           db.prepare("UPDATE alien_rewards SET victories=victories+1 WHERE user_id=?").run(userId);
-          const reward=alienMissionRules.secondaryReward(mission.level,mission.id);
-          reward.amount*=multiplier;
-          if(reward.type==="crafting"){
-            const old=this.getUserEquipment(userId);
-            const points={...(old?.craftingPoints||{})};
-            points.Universal=(Number(points.Universal)||0)+reward.amount;
-            this.saveUserEquipment(userId,old?.equippedItems||{},old?.gearInventory||[],points);
-          }else if(reward.type==="resources"){
-            for(const key of ["Gold","Iron","Water","Solar"])this.addInventoryReward(userId,"resources",key,reward.amount);
-          }else this.addInventoryReward(userId,"army",reward.unit,reward.amount);
-          result.reward=reward;
+          const rewards=alienMissionRules.secondaryRewards(mission.level,mission.id)
+            .map(reward=>({...reward,amount:reward.amount*multiplier}));
+          for(const reward of rewards){
+            if(reward.type==="crafting"){
+              const old=this.getUserEquipment(userId);
+              const points={...(old?.craftingPoints||{})};
+              points.Universal=(Number(points.Universal)||0)+reward.amount;
+              this.saveUserEquipment(userId,old?.equippedItems||{},old?.gearInventory||[],points);
+            }else if(reward.type==="resources"){
+              for(const key of ["Gold","Iron","Water","Solar"])this.addInventoryReward(userId,"resources",key,reward.amount);
+            }else this.addInventoryReward(userId,"army",reward.unit,reward.amount);
+          }
+          if(mission.level>=11)result.secondaryRewards=rewards;
+          else [result.reward]=rewards;
           const landingTokens=alienMissionRules.landingTokenReward(mission.level)*multiplier;
           this.creditTokens(userId,landingTokens);
           result.landingTokens=landingTokens;
