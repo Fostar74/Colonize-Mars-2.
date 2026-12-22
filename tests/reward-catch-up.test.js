@@ -3,7 +3,7 @@ const {test}=require("node:test");
 const {DatabaseSync}=require("node:sqlite");
 const {initializeDailyLogin,dailyLoginReward,dailyLoginState}=require("../database/dailyLoginCalendar");
 const {extendedLoginReward}=require("../src/shared/extendedLoginRewards");
-const {secondaryReward,landingTokenReward,crystalReward}=require("../database/alienMissionRules");
+const {secondaryReward,landingTokenReward,crystalRewardQuantity}=require("../database/alienMissionRules");
 
 // Exercise the production migration and calendar queries using real SQLite.
 function memoryDatabase(){
@@ -23,7 +23,7 @@ test("every Alien Base level has fivefold secondary rewards and its own landing-
     assert.deepEqual(secondaryReward(level,2),{type:"resources",amount:5*750*level});
     assert.deepEqual(secondaryReward(level,3),{type:"army",unit:"Explorer Trooper",amount:50*level});
     assert.equal(landingTokenReward(level),level);
-    assert.deepEqual(crystalReward(level),{green:level>=9&&level<=19?1:0,red:level===20?1:0});
+    assert.equal(crystalRewardQuantity(level),level>=9?1:0);
   }
 });
 
@@ -31,7 +31,7 @@ test("all calendar cycles multiply the previously configured amount by five",()=
   for(let day=1;day<=120;day++){
     const previous=day>30?extendedLoginReward(day):{amount:day%7===0?5:day%5===0?(5+day)*5:(250+day*100)*5};
     assert.equal(dailyLoginReward(day).amount,previous.amount*5);
-    if(day>30)assert.equal(dailyLoginReward(day).type,previous.type);
+    if(day>30)assert.equal(dailyLoginReward(day).type,["green","red"].includes(previous.type)?"crystals":previous.type);
   }
 });
 

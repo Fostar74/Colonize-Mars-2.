@@ -1,3 +1,4 @@
+const {awardCrystals}=require("./crystalRewards");
 const { createHash, randomInt, randomUUID } = require("node:crypto");
 const tactics = require("../shared/fortressTactics");
 const {migrateCredits,dailyCredits}=require("./fortressAttemptCredits");
@@ -128,13 +129,13 @@ function strengthFraction(army, upgrades, deployed, profileVersion) {
   return initial ? Math.round(remaining * 1000000 / initial) : 0;
 }
 
-function recordRewardReport(db,{week,entrant,userId,rank,amount},now) {
+function recordRewardReport(db,{week,entrant,userId,rank,amount,colors={green:amount,red:0}},now) {
   if(!db.prepare("INSERT OR IGNORE INTO fortress_reward_reports(week,entrant) VALUES (?,?)").run(week,entrant).changes)return;
   const start=new Date(week).toISOString().slice(0,10);
   const end=new Date(week+weekMs).toISOString().slice(0,10);
   const body=["Hidden Fortress · Weekly reward / Скрита крепост · Седмична награда",
     start+" — "+end+" (UTC)",
-    "Rank / Място #"+rank+" · "+amount+" green crystals / зелени кристала"].join("\n");
+    "Rank / Място #"+rank+" · "+[colors.green&&colors.green+" green crystals / зелени кристала",colors.red&&colors.red+" red crystals / червени кристала"].filter(Boolean).join(" · ")].join("\n");
   db.prepare("INSERT INTO player_messages(sender_id,recipient_id,body,sent_at,message_type) VALUES (?,?,?,?,'system')")
     .run(userId,userId,body,now);
   db.prepare("INSERT INTO player_notifications(recipient_id,kind,alliance_name,created_at) VALUES (?,'game_message','',?)")
@@ -159,10 +160,8 @@ function settle(db, currentWeek, now) {
       db.prepare("INSERT INTO fortress_rewards(week,entrant,rank,amount) VALUES (?,?,?,?)")
         .run(week,row.entrant,rank,amount);
       if(amount){
-        db.prepare(`INSERT INTO player_green_crystals(user_id,balance,total_earned) VALUES (?,?,?)
-        ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance,total_earned=total_earned+excluded.total_earned`)
-          .run(row.player_id,amount,amount);
-        recordRewardReport(db,{week,entrant:row.entrant,userId:row.player_id,rank,amount},now);
+        const colors=awardCrystals(db,row.player_id,amount);
+        recordRewardReport(db,{week,entrant:row.entrant,userId:row.player_id,rank,colors},now);
       }
     });
     db.prepare("INSERT INTO fortress_settled_weeks(week) VALUES (?)").run(week);

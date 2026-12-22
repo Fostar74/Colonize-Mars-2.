@@ -239,7 +239,7 @@ export default function HiddenFortress() {
         <section className="fortress-card">
           <img className="fortress-interior" src={art+"earth-map/fortress-battlefield.webp"} alt="" loading="lazy" decoding="async"/>
           <FortressInstructions/>
-          <h3><img src={art+"alliance-art/crystal-green.webp"} width="24" height="24" alt=""/> {t("Green crystal rewards","Награди в зелени кристали")}</h3>
+          <h3><img src={art+"alliance-art/crystal-green.webp"} width="24" height="24" alt=""/> {t("Crystal rewards","Награди в кристали","Награды в кристаллах")}</h3>
           <p>{[1,2,3].map(rank=>`#${rank} · ${rewardForRank(rank)}`).join(" / ")} · {t("Other participants","Други участници")} {rewardForRank(4)}</p>
           {status.priorReward&&<p>{t("Last weekly reward","Последна седмична награда")} · #{status.priorReward.rank} · {status.priorReward.amount}</p>}
         </section>

@@ -32,6 +32,7 @@ function ensureCalendarStart(db) {
 function dailyLoginReward(day) {
   if(day>30){
     const reward=extendedLoginReward(day);
+    if(reward.type==="green"||reward.type==="red")return {type:"crystals",amount:reward.amount*5};
     return {...reward,amount:reward.amount*5};
   }
   // The existing first-month rewards already used a factor of five.

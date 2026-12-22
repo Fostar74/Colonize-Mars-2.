@@ -85,8 +85,8 @@ export default function SideQuests({onRewardDisplayed,onShowMission,player}){
   };
 
   const reward=([kind,name,amount,count])=>{
-    if(kind==="items")return amount+" × "+({attack:t("+10% attack for 1 hour","+10% атака за 1 час"),health:t("+10% defense for 1 hour","+10% защита за 1 час"),protection:t("24h attack and espionage protection","24 ч. защита от атаки и шпионаж")}[name]);
-    if(kind==="allResources")return amount.toLocaleString(locale)+" "+t("of each resource","от всеки ресурс");
+    if(kind==="items")return amount+" × "+({attack:t("+10% attack for 1 hour","+10% атака за 1 час"),health:t("+10% defense for 1 hour","+10% защита за 1 час"),hospital_1h:t("Hospital speedup (1h)","Ускорител за болницата (1 ч.)","Ускорение лечения (1 ч.)"),protection:t("24h attack and espionage protection","24 ч. защита от атаки и шпионаж")}[name]);
+    if(kind==="allResources")return amount.toLocaleString(locale)+" "+t("of each resource","от всеки ресурс","каждого ресурса");
     if(kind==="forge")return amount+" "+t("Universal Forge","Универсални ковашки точки");
     if(kind==="missions")return amount+" "+t("extra Alien Base missions","допълнителни мисии срещу извънземни бази");
     if(kind==="equipment"){
@@ -111,11 +111,11 @@ export default function SideQuests({onRewardDisplayed,onShowMission,player}){
       </div>
       <ol className="side-quest-list">
         {completed.map(quest=><li key={quest.id} className="quest-box side-quest-claimed">
-          <strong className="quest-title">{quest.title[language]}</strong>
+          <strong className="quest-title">{t(quest.title.en,quest.title.bg)}</strong>
           <span>{t("Reward claimed","Наградата е взета")}</span>
         </li>)}
         {available.map((quest,index)=><li key={quest.id} ref={index===0?activeCard:null} className="quest-box side-quest-active" aria-current="step">
-          <h4 className="quest-title">{quest.title[language]}</h4>
+          <h4 className="quest-title">{t(quest.title.en,quest.title.bg)}</h4>
           {quest.story&&<p>{quest.story[language]}</p>}
           <p><strong>{t("Objective","Цел")}</strong> · {condition(quest)}</p>
           <div className="quest-progress">{quest.progress.toLocaleString(locale)} / {quest.target.toLocaleString(locale)}</div>

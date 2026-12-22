@@ -1,5 +1,10 @@
 {
   "labels": {
+    "Enter a valid Forge Point quantity.": "Укажите допустимое количество очков кузницы.",
+    "Invalid conversion request.": "Недействительный запрос на обмен.",
+    "Not enough Universal Forge Points.": "Недостаточно универсальных очков кузницы.",
+    "Alliance Points balance limit exceeded.": "Превышен лимит баланса очков альянса.",
+    "Life After Battle": "Жизнь после битвы",
     "Mars Landing Tokens": "Жетоны высадки на Марс",
     "Available rewards": "Доступные награды",
     "One reward unlocks every UTC day. Missed rewards remain available to collect, even for new players.": "Каждый день по UTC открывается одна награда. Пропущенные награды остаются доступными, в том числе для новых игроков.",

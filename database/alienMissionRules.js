@@ -2,8 +2,8 @@ const {randomInt}=require("node:crypto");
 const {starsForAlienMission,rarityBonusPercent,rollEquipmentBonuses}=require("../src/shared/cyberKnightEquipment");
 const {unitTrainingDuration}=require("../src/shared/unitEconomy");
 const dailyLimit=20;
-function crystalReward(level) {
-  return {green:level>=9&&level<=19?1:0,red:level===20?1:0};
+function crystalRewardQuantity(level) {
+  return level>=9&&level<=20?1:0;
 }
 function woundedTroops(army,survivors) {
   return Object.fromEntries(Object.entries(army||{}).map(([unit,count])=>
@@ -53,4 +53,4 @@ function battleWounds(army,survivors,battleItems={}){
   return result;
 }
 
-module.exports={landingTokenReward,dailyLimit,crystalReward,woundedTroops,battleWounds,trainingMs,equipmentReward,secondaryReward,secondaryRewards};
+module.exports={landingTokenReward,dailyLimit,crystalRewardQuantity,woundedTroops,battleWounds,trainingMs,equipmentReward,secondaryReward,secondaryRewards};

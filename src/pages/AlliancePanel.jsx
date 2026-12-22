@@ -1,3 +1,4 @@
+import {forgeConversionRate,maxForgeConversion} from "../shared/forgeConversion";
 import {assignableAllianceRoles,canManageAlliance,canManageMember,canAssignAllianceRole} from "../shared/alliancePermissions";
 import InvasionStartButton, {canLeadInvasion} from "../shared/InvasionStartButton";
 import PlayerAvatar from "../shared/PlayerAvatar";
@@ -113,11 +114,41 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
  const [loadError,setLoadError]=useState(""),[state,setState]=useState(null),[name,setName]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[description,setDescription]=useState("");
  const [exchangeFrom,setExchangeFrom]=useState("Gold"),[exchangeTo,setExchangeTo]=useState("Iron"),[exchangeAmount,setExchangeAmount]=useState("100");
  const [crystalKind,setCrystalKind]=useState("green"),[crystalAmount,setCrystalAmount]=useState("");
+ const [forgeAmount,setForgeAmount]=useState("");
+ const [forgeNotice,setForgeNotice]=useState("");
+ const forgeRequest=useRef(null);
  const stateRevision=useRef(0);
  const refresh=useCallback(async()=>{const revision=++stateRevision.current;try{if(!getUserId()||!sessionStorage.getItem("authToken"))throw Error("Session missing. Please log in again.");const r=await fetch(api+"/alliance/"+encodeURIComponent(getUserId()),{headers:headers(),cache:"no-store"});const d=await r.json().catch(()=>null);if(!r.ok)throw Error((d&&d.message)||(r.status===401?"Session expired. Please log in again.":"Alliance unavailable (HTTP "+r.status+")."));if(revision===stateRevision.current){setState(d);setLoadError("");}}catch(e){if(revision===stateRevision.current)setLoadError(e.message);}},[]);
  useEffect(()=>{refresh();const t=setInterval(refresh,10000);return()=>clearInterval(t);},[refresh]);
  useEffect(()=>{if(state?.alliance)setDescription(state.alliance.description||"");},[state?.alliance?.id,state?.alliance?.description]);
  const action=async(path,extra={})=>{setBusy(true);setMessage("");try{const r=await fetch(api+"/alliance/"+path,{method:"POST",headers:headers(),body:JSON.stringify({userId:getUserId(),...extra})});const d=await r.json();if(!r.ok)throw Error(d.message||"Action failed");setMessage(d.message||(path==="help"?"Construction accelerated! +1 wheel token.":path==="request-help"?"Alliance help requested.":path==="market/buy"?"Purchase added to your Inventory.":"Success!"));if(path==="application"){stateRevision.current++;setState(d);setLoadError("");onApplicationsResolved?.(d.pendingAllianceApplications);}else await refresh();}catch(e){setMessage(e.message);}finally{setBusy(false);}};
+ const forgeBalance=Number(state?.universalForgePoints||0);
+ const forgeMaximum=Math.min(forgeBalance,maxForgeConversion,Math.floor((Number.MAX_SAFE_INTEGER-Number(state?.economy?.points||0))/forgeConversionRate));
+ const forgeQuantity=Number(forgeAmount);
+ const validForgeQuantity=Number.isSafeInteger(forgeQuantity)&&forgeQuantity>0&&forgeQuantity<=forgeMaximum;
+ const convertForge=async event=>{
+   event.preventDefault();
+   if(busy||!validForgeQuantity||forgeRequest.current?.pending)return;
+   if(forgeRequest.current?.amount!==forgeQuantity)forgeRequest.current={amount:forgeQuantity,id:crypto.randomUUID()};
+   const request=forgeRequest.current;
+   request.pending=true;
+   setBusy(true);
+   setForgeNotice("");
+   try{
+     const response=await fetch(api+"/alliance/market/forge-conversion",{method:"POST",headers:headers(),
+       body:JSON.stringify({userId:getUserId(),amount:request.amount,requestId:request.id})});
+     const data=await response.json();
+     if(!response.ok)throw Error(data.message);
+     setForgeNotice(data.alreadyConverted
+       ?t("Conversion already completed.","Обмяната вече е извършена.","Обмен уже выполнен.")
+       :t("Forge Points converted.","Ковашките точки са обменени.","Очки кузницы обменены."));
+     forgeRequest.current=null;
+     setForgeAmount("");
+     await refresh();
+     window.dispatchEvent(new Event("game-progress-updated"));
+   }catch(error){setForgeNotice(localLabel(error.message));}
+   finally{request.pending=false;setBusy(false);}
+ };
  const recallAllArmies=async(mineId)=>{
    if(busy||!window.confirm(t("Recall all armies currently gathering at this alliance mine?","Да върнем ли всички армии, които добиват в тази алиансна мина?")))return;
    setBusy(true);
@@ -294,6 +325,17 @@ export default function AlliancePanel({supportTarget,playerAction,tab,setTab,mar
     </div>
     {Number.isSafeInteger(Number(exchangeAmount))&&Number(exchangeAmount)>0&&Number(exchangeAmount)%5===0&&<p>{t("You receive","Получаваш")}: {Number(exchangeAmount)*0.8} {localLabel(exchangeTo)} · {t("Alliance donation","Дарение за алианса")}: {Number(exchangeAmount)*0.2} {localLabel(exchangeFrom)}</p>}
     <h4>{t("Alliance Market","Пазар на алианса")}</h4>
+    <form className="alliance-card" onSubmit={convertForge}>
+      <h5>{t("Convert Universal Forge Points","Обмени универсални ковашки точки","Обмен универсальных очков кузницы")}</h5>
+      <p>{t("Available Universal Forge Points","Налични универсални ковашки точки","Доступные универсальные очки кузницы")} · {forgeBalance.toLocaleString(locale)}</p>
+      <p>{t("1 Universal Forge Point = 10 Alliance Points","1 универсална ковашка точка = 10 алианс точки","1 универсальное очко кузницы = 10 очков альянса")}</p>
+      <label>{t("Quantity","Количество","Количество")} <input type="number" min="1" max={forgeMaximum} step="1"
+        inputMode="numeric" value={forgeAmount} disabled={busy} onChange={event=>setForgeAmount(event.target.value)}/></label>
+      <button type="button" disabled={busy||forgeMaximum<1} onClick={()=>setForgeAmount(String(forgeMaximum))}>{t("MAX","МАКС","МАКС")}</button>
+      <p>{t("Alliance Points to receive","Ще получиш алианс точки","Вы получите очки альянса")} · <strong>{(validForgeQuantity?forgeQuantity*forgeConversionRate:0).toLocaleString(locale)}</strong></p>
+      <button type="submit" disabled={busy||!validForgeQuantity}>{t("Confirm conversion","Потвърди обмяната","Подтвердить обмен")}</button>
+      {forgeNotice&&<p role="status">{forgeNotice}</p>}
+    </form>
     <div className="alliance-market-grid">{Object.entries(marketProducts).map(([item,{label,bg,ru,cost}])=><article className="alliance-market-card" key={item}>
       <MarketArt name={"market-"+(item==="rename_commander"?"protocol_reset":item==="alien_double_reward"?"alien_attempt":item==="fortress_attempt"?"labyrinth_attempt":item.startsWith("hospital_")?"health":item==="vip"?"protection":item)}/>
       <strong>{t(label,bg,ru)}</strong>

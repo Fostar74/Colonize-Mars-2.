@@ -205,6 +205,8 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     assert.match(game.useInventoryItem(user,"alien_double_reward",1).error,/when sending/);
     assert.match(game.attackAlienBase(user,20,{},null,true,undefined,true).error,/at least one/);
     assert.equal(game.getInventory(user).items.alien_double_reward,2);
+    sql.prepare("INSERT INTO alien_rewards(user_id,knight_level,prestige) VALUES (?,49,979) ON CONFLICT(user_id) DO UPDATE SET knight_level=49,prestige=979").run(user);
+    let verifiedWins=0;
     for (const [level,boosted] of [[9,false],[10,false],[11,false],[20,false],[20,true]]) {
       const fixture=game.getAlienDefense(level);
       // Force a victory with isolated data to exercise the production reward path.
@@ -258,7 +260,13 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
       assert.equal(stored.equipmentReward.level,1);
       assert.equal(stored.equipmentReward.rarity,"Common");
       assert.equal(stored.equipmentReward.stars,level===20?5:3);
-      assert.equal(level===20?stored.redCrystals:stored.greenCrystals,boosted?2:1);
+      assert.equal(stored.greenCrystals+stored.redCrystals,boosted?2:1);
+      const gear=game.getUserEquipment(user);
+      assert.equal(gear.knightLevel,50);
+      assert.equal(gear.reserveLevel,verifiedWins===0?0:1);
+      assert.equal(gear.reserveProgress,verifiedWins===0?0:verifiedWins-1);
+      if(verifiedWins===0)sql.prepare("UPDATE alien_rewards SET reserve_missions=199 WHERE user_id=?").run(user);
+      verifiedWins++;
       setDefense.run(JSON.stringify(generateDefense(level)),level);
       assert.ok(game.shareBattleReport(user,"alien",march.missionId,"private","AlienReader").success);
       const message=game.listMessages(reader,"private").messages[0];
@@ -279,6 +287,7 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     assert.ok(lost.missionId,lost.error);
     const defeat=JSON.parse(report.get(lost.missionId).result);
     assert.equal(defeat.victory,false);
+    assert.equal(game.getUserEquipment(user).reserveProgress,3);
     assert.ok(defeat.xpEarned>0);
     assert.equal(defeat.xpEarned,require("../database/combatXp").xpForKills(defeat.creditedKills.attacker));
     assert.equal(sql.prepare("SELECT xp FROM player_talents WHERE user_id=?").pluck().get(user)-beforeXp,defeat.xpEarned);

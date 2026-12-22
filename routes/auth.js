@@ -461,6 +461,11 @@ for(const [path,method,key] of [["donate","donateAlliance","resource"],["market/
     catch(e){console.error(e);res.status(500).json({message:"Alliance economy action failed."});}
   });
 }
+router.post("/alliance/market/forge-conversion",requireSession,(req,res)=>{
+  const result=db.convertAllianceForge(Number(req.body.userId),req.body.amount,req.body.requestId);
+  if(result.error)return res.status(400).json({message:result.error});
+  res.json(result);
+});
 router.post("/alliance/market/exchange",requireSession,(req,res)=>{
   try{
     const result=db.exchangeAllianceResource(Number(req.body.userId),req.body.from,req.body.to,Number(req.body.amount));
