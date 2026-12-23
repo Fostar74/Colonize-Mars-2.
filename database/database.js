@@ -4558,7 +4558,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
           result.equipmentReward=item;
           const crystalQuantity=alienMissionRules.crystalRewardQuantity(mission.level)*multiplier;
           if(crystalQuantity){
-            const {green,red}=awardCrystals(db,userId,crystalQuantity);
+            const {green,red}=awardCrystals(db,userId,crystalQuantity,alienMissionRules.crystalRewardColor(mission.level));
             result.greenCrystals=green;
             result.redCrystals=red;
           }

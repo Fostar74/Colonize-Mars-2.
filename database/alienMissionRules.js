@@ -5,6 +5,9 @@ const dailyLimit=20;
 function crystalRewardQuantity(level) {
   return level>=9&&level<=20?1:0;
 }
+function crystalRewardColor(level) {
+  return crystalRewardQuantity(level)?(Number(level)===20?"red":"green"):null;
+}
 function woundedTroops(army,survivors) {
   return Object.fromEntries(Object.entries(army||{}).map(([unit,count])=>
     [unit,Math.floor(Math.max(0,count-Number(survivors?.[unit]||0))*.30)]).filter(([,count])=>count>0));
@@ -53,4 +56,4 @@ function battleWounds(army,survivors,battleItems={}){
   return result;
 }
 
-module.exports={landingTokenReward,dailyLimit,crystalRewardQuantity,woundedTroops,battleWounds,trainingMs,equipmentReward,secondaryReward,secondaryRewards};
+module.exports={landingTokenReward,dailyLimit,crystalRewardQuantity,crystalRewardColor,woundedTroops,battleWounds,trainingMs,equipmentReward,secondaryReward,secondaryRewards};

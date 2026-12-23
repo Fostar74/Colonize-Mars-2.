@@ -196,18 +196,21 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     const setDefense=sql.prepare("UPDATE alien_base_defenses SET snapshot=? WHERE level=?");
     const report=sql.prepare("SELECT result FROM alien_missions WHERE id=?");
     assert.equal(game.createAlliance(user,"Alien Test Fleet").error,undefined);
-    sql.prepare("INSERT INTO alliance_wallets(user_id,points) VALUES (?,20000) ON CONFLICT(user_id) DO UPDATE SET points=excluded.points").run(user);
-    for(let copies=1;copies<=2;copies++){
+    sql.prepare("INSERT INTO alliance_wallets(user_id,points) VALUES (?,30000) ON CONFLICT(user_id) DO UPDATE SET points=excluded.points").run(user);
+    for(let copies=1;copies<=3;copies++){
       const purchase=game.buyAllianceMarket(user,"alien_double_reward");
       assert.equal(purchase.inventory.items.alien_double_reward,copies);
-      assert.equal(purchase.economy.points,20000-copies*10000);
+      assert.equal(purchase.economy.points,30000-copies*10000);
     }
     assert.match(game.useInventoryItem(user,"alien_double_reward",1).error,/when sending/);
     assert.match(game.attackAlienBase(user,20,{},null,true,undefined,true).error,/at least one/);
-    assert.equal(game.getInventory(user).items.alien_double_reward,2);
+    assert.equal(game.getInventory(user).items.alien_double_reward,3);
     sql.prepare("INSERT INTO alien_rewards(user_id,knight_level,prestige) VALUES (?,49,979) ON CONFLICT(user_id) DO UPDATE SET knight_level=49,prestige=979").run(user);
-    let verifiedWins=0;
-    for (const [level,boosted] of [[9,false],[10,false],[11,false],[20,false],[20,true]]) {
+    let verifiedWins=0,boostsUsed=0;
+    const crystalWallet=color=>sql.prepare("SELECT balance,total_earned FROM player_"+color+"_crystals WHERE user_id=?").get(user)||{balance:0,total_earned:0};
+    for (const [level,boosted] of [[9,false],[10,false],[11,false],[16,false],[16,true],[19,false],[20,false],[20,true]]) {
+      const beforeCrystals={green:crystalWallet("green"),red:crystalWallet("red")};
+      if(boosted)boostsUsed++;
       const fixture=game.getAlienDefense(level);
       // Force a victory with isolated data to exercise the production reward path.
       fixture.army=level===20?{"Alien Overlord":1}:{"Explorer Trooper":1};
@@ -255,12 +258,22 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
         assert.equal(new Set(stored.bonusEquipmentReward.effects.map(effect=>effect.target)).size,5);
         assert.equal(game.getUserEquipment(user).gearInventory.filter(item=>
           [stored.equipmentReward.id,stored.bonusEquipmentReward.id].includes(item.id)).length,2);
-        assert.equal(game.getInventory(user).items.alien_double_reward,boosted?1:2);
+
       }
       assert.equal(stored.equipmentReward.level,1);
       assert.equal(stored.equipmentReward.rarity,"Common");
-      assert.equal(stored.equipmentReward.stars,level===20?5:3);
-      assert.equal(stored.greenCrystals+stored.redCrystals,boosted?2:1);
+      assert.equal(stored.equipmentReward.stars,level===20?5:level>=16?4:3);
+      assert.equal(game.getInventory(user).items.alien_double_reward,3-boostsUsed);
+      const count=boosted?2:1;
+      assert.equal(stored.greenCrystals,level===20?0:count);
+      assert.equal(stored.redCrystals,level===20?count:0);
+      for(const color of ["green","red"]){
+        const earned=color==="green"?stored.greenCrystals:stored.redCrystals;
+        const expected={balance:beforeCrystals[color].balance+earned,total_earned:beforeCrystals[color].total_earned+earned};
+        assert.deepEqual(crystalWallet(color),expected);
+        game.resolveAlienMissions(user);
+        assert.deepEqual(crystalWallet(color),expected);
+      }
       const gear=game.getUserEquipment(user);
       assert.equal(gear.knightLevel,50);
       assert.equal(gear.reserveLevel,verifiedWins===0?0:1);
@@ -287,7 +300,7 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
     assert.ok(lost.missionId,lost.error);
     const defeat=JSON.parse(report.get(lost.missionId).result);
     assert.equal(defeat.victory,false);
-    assert.equal(game.getUserEquipment(user).reserveProgress,3);
+    assert.equal(game.getUserEquipment(user).reserveProgress,verifiedWins-2);
     assert.ok(defeat.xpEarned>0);
     assert.equal(defeat.xpEarned,require("../database/combatXp").xpForKills(defeat.creditedKills.attacker));
     assert.equal(sql.prepare("SELECT xp FROM player_talents WHERE user_id=?").pluck().get(user)-beforeXp,defeat.xpEarned);
