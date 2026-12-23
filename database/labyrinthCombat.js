@@ -4,7 +4,8 @@ const attackMultipliers = [
   1.96,1.92,1.88,1.84,1.80,1.76,1.72,1.68,1.64,1.60,
   1.56,1.52,1.48,1.44,1.40,1.36,1.32,1.28,1.24,1.20,
 ];
-const COMBAT_VERSION=5;
+const COMBAT_VERSION=6;
+const FINAL_DOORS=Object.freeze({left:"Void Sentinel",center:"Helen of Troy",right:"Alien Overlord"});
 const BALANCE={knightHealMaxPercent:50,knightHealMinRatio:0.92,knightHealMaxRatio:0.99,monsterHealCapFromStage:6,monsterHealCapMultiplier:0.85,monsterHealSoftCapRatio:0.80};
 function knightHealSoftCapRatio(stage){return Math.min(0.99,0.92+(stage-1)*(0.07/24));}
 
@@ -26,7 +27,11 @@ function labyrinthMonster(room,version=COMBAT_VERSION) {
   const floorStart=originalAttack(stage,1);
   const nextFloorStart=originalAttack(Math.min(30,stage+1),1);
   const ceiling=floorStart+Math.floor((nextFloorStart-floorStart)*(chamber-1)/10);
-  const damage=stage===30?originalDamage:Math.min(originalDamage,ceiling);
+  // The old floor 30 was exempt from the smooth attack curve, producing huge
+  // spikes. Extrapolate one floor using the established 1.22 scaling and -0.04 multiplier.
+  const projectedNext=Math.round(Math.round(82*8*Math.pow(1.22,29))*1.16);
+  const finalCeiling=floorStart+Math.floor((projectedNext-floorStart)*(chamber-1)/10);
+  const damage=stage===30?(version>=6?Math.min(originalDamage,finalCeiling):originalDamage):Math.min(originalDamage,ceiling);
   const rewardHp=Math.floor((legacyHp+(chamber===10&&!legacyFinalBoss?4500:0))/100);
   const heal=stage<4?0:Math.min(15,2+Math.floor((stage-4)/3)*2+(legacyFinalBoss?1:0));
   const names=["Spore Mutant","Xeno Stalker","Plasma Beast","Cave Reaper","Void Sentinel","Alien Warden","Abyss Predator","Crystal Devourer","Nightmare Guardian","Alien Overlord"];
@@ -45,9 +50,14 @@ function counterattackPower(monster,knight){
   return Math.max(1,Math.round(monster.damage*2*(1-(knight.enemyAttackReduction||0)/100)));
 }
 
+function finalDoorMonster(monster,door){
+  if(monster.room!==300||!Object.hasOwn(FINAL_DOORS,door))throw Error("Choose one of the three doors.");
+  return {...monster,door,name:FINAL_DOORS[door]};
+}
+
 function createBattle(monster,knight,startedAt) {
   const monsterMaxHp=adjustedMonsterHp(monster,knight);
-  return {room:monster.room,monster,knight,knightHp:knight.maxHp,monsterHp:monsterMaxHp,monsterMaxHp,round:0,log:[],startedAt,combatVersion:COMBAT_VERSION,criticalUsed:false,regenUsed:false};
+  return {room:monster.room,monster,knight,knightHp:knight.maxHp,monsterHp:monsterMaxHp,monsterMaxHp,round:0,log:[],startedAt,combatVersion:monster.stage===30?COMBAT_VERSION:5,criticalUsed:false,regenUsed:false};
 }
 
 function strikeV1(active) {
@@ -112,14 +122,26 @@ function strikeV3(active,action="attack"){
   active.log.push({round:active.round,actor:"knight",action,damage,heal,regen:0,knightHp:active.knightHp,monsterHp:active.monsterHp});
   if(active.monsterHp<=0)return {victory:true,defeat:false};
   const incoming=counterattackPower(monster,knight);
-  const monsterDamage=Math.min(active.knightHp,incoming);
-  active.knightHp-=monsterDamage;
+  const beforeHp=active.knightHp;
+  const simultaneous=active.combatVersion>=6;
+  const boots=Math.min(50,Math.max(0,knight.healing||0));
+  let monsterDamage=Math.min(beforeHp,incoming);
   let knightRegen=0,monsterRegen=0;
+  if(simultaneous){
+    // Passive regeneration and damage resolve as a single net HP change, not a
+    // lethal intermediate hit. True death remains possible if net loss exhausts HP.
+    knightRegen=Math.min(Math.floor(knight.maxHp*boots/100),Math.floor(incoming*knightHealSoftCapRatio(monster.stage)));
+    monsterDamage=incoming;
+    active.knightHp=Math.max(0,beforeHp-(incoming-knightRegen));
+  }else{
+    active.knightHp-=monsterDamage;
+  }
   if(active.knightHp>0){
-    const boots=Math.min(50,knight.healing||0);
     const healRatio=usesV4Rules?0.55*boots/50:knightHealSoftCapRatio(monster.stage);
-    knightRegen=Math.min(Math.floor(knight.maxHp*boots/100),Math.floor(incoming*healRatio),knight.maxHp-active.knightHp);
-    active.knightHp+=knightRegen;
+    if(!simultaneous){
+      knightRegen=Math.min(Math.floor(knight.maxHp*boots/100),Math.floor(incoming*healRatio),knight.maxHp-active.knightHp);
+      active.knightHp+=knightRegen;
+    }
     const mitigation=1-(knight.enemyHealingReduction||0)/100;
     const healing=active.monsterMaxHp*monster.heal/100;
     monsterRegen=usesV4Rules
@@ -128,9 +150,17 @@ function strikeV3(active,action="attack"){
     active.monsterHp+=monsterRegen;
   }
   active.log.push({round:active.round,actor:"monster",damage:monsterDamage,regen:monsterRegen,knightRegen,knightHp:active.knightHp,monsterHp:active.monsterHp,
-    ...(usesV4Rules?{grossDamage:incoming,netHpLost:monsterDamage-knightRegen}:{})});
+    ...((usesV4Rules||simultaneous)?{grossDamage:incoming,netHpLost:beforeHp-active.knightHp}:{})});
   return {victory:false,defeat:active.knightHp<=0};
 }
+function repairFinalFloorBattle(active){
+  if(!active||active.combatVersion!==5||active.room<291||active.room>300)return false;
+  active.combatVersion=6;
+  active.monster={...active.monster,damage:labyrinthMonster(active.room,6).damage};
+  if(active.room===300)active.monster=finalDoorMonster(active.monster,"center");
+  return true;
+}
+
 function strike(active,action="attack"){
   if(active.monsterHp<=0||active.knightHp<=0)return {victory:active.monsterHp<=0,defeat:active.knightHp<=0};
   if(active.combatVersion>=3)return strikeV3(active,action);
@@ -144,4 +174,4 @@ function strikeAutomatically(active){
   }
   return strike(active);
 }
-module.exports={attackMultipliers,COMBAT_VERSION,BALANCE,knightHealSoftCapRatio,labyrinthMonster,createBattle,counterattackPower,strike,strikeAutomatically,strikeV1,strikeV2,strikeV3};
+module.exports={FINAL_DOORS,finalDoorMonster,repairFinalFloorBattle,attackMultipliers,COMBAT_VERSION,BALANCE,knightHealSoftCapRatio,labyrinthMonster,createBattle,counterattackPower,strike,strikeAutomatically,strikeV1,strikeV2,strikeV3};

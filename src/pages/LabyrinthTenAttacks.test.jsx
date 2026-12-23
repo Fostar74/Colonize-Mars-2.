@@ -96,3 +96,28 @@ test("stops on a stale-state error and displays the returned round",async()=>{
   expect(actions).toHaveLength(2);
   expect(dialog.getByRole("button",{name:/Round 8/}).disabled).toBe(false);
 });
+
+test("final chamber renders three ordered doors and submits the selected door",async()=>{
+  localStorage.setItem("colonize-mars-language","en");
+  sessionStorage.setItem("userId","1");
+  const finalStatus={...status,room:300,stage:30,chamber:10,bonusBattles:6,finalDoors:[
+    {id:"left",name:"Void Sentinel"},{id:"center",name:"Helen of Troy"},{id:"right",name:"Alien Overlord"}]};
+  const actions=[];
+  global.fetch=jest.fn(async(url,options)=>{
+    if(String(url).endsWith("/events/1"))return response({saturdayInvasion:{alliances:[],players:[]},labyrinth:finalStatus});
+    if(!String(url).endsWith("/events/labyrinth/battle"))return response({reports:[]});
+    const body=JSON.parse(options.body);
+    if(body.action==="status")return response({status:finalStatus,battle:null});
+    actions.push(body);
+    return response({status:finalStatus,battle:{...battle,room:300,monster:{...monster,name:"Helen of Troy",door:"center"},combatVersion:6}});
+  });
+  render(<LanguageProvider><MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><EventsPanel/></MemoryRouter></LanguageProvider>);
+  fireEvent.click(await screen.findByRole("button",{name:/ENTER THE LABYRINTH/}));
+  const dialog=within(screen.getByRole("dialog"));
+  fireEvent.click(dialog.getByRole("button",{name:/OPEN GATE AND ENTER/}));
+  const choices=dialog.getAllByRole("button").filter(b=>["Void Sentinel","Helen of Troy","Alien Overlord"].includes(b.textContent));
+  expect(choices.map(b=>b.textContent)).toEqual(["Void Sentinel","Helen of Troy","Alien Overlord"]);
+  fireEvent.click(choices[1]);
+  expect(actions).toEqual([{userId:1,action:"start",room:300,door:"center"}]);
+  expect(await dialog.findByRole("button",{name:/ATTACK/})).toBeTruthy();
+});

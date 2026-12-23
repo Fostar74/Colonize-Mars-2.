@@ -25,7 +25,7 @@ const {isBulkConsumable}=require("../src/shared/inventoryActivation");
 const marketProducts = require("../src/shared/allianceMarket");
 const {initializeDailyLogin,dailyLoginReward,dailyLoginState}=require("./dailyLoginCalendar");
 const {boostedDuration} = require("./marketBoosts");
-const {labyrinthMonster,createBattle,strike,strikeAutomatically} = require("./labyrinthCombat");
+const {FINAL_DOORS,finalDoorMonster,repairFinalFloorBattle,labyrinthMonster,createBattle,strike,strikeAutomatically} = require("./labyrinthCombat");
 const {replenishMissingMines,releaseMine,refillIdleMines} = require("./externalMines");
 const {legacyShipSite}=require("../src/shared/mothershipSite");
 const {terrainAt,suitableBase} = require("../src/shared/earthGeography");
@@ -4023,7 +4023,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
     if(!alreadySynced)db.prepare("INSERT OR IGNORE INTO labyrinth_green_wallet_sync(user_id,synced_at) VALUES (?,?)").run(userId,Date.now());
     const crystals=JSON.parse(row.crystals||"{}");
     const room=Math.max(1,Math.min(301,Number(row.combat_room)||1));
-    return {unlocked:true,version:4,knightLevel,room,stage:Math.min(30,Math.ceil(room/10)),chamber:((room-1)%10)+1,monster:room<=300?this.labyrinthMonster(room):null,knight:this.labyrinthKnight(userId),missionsToday:Number(row.missions_today||0),missionsPerDay:10,bonusBattles:Number(row.bonus_battles),nextMissionAt:Number(row.last_mission_at||0)+1000,crystals,dailyRewardClaimed:row.combat_reward_day===today,levelCompletedToday:row.combat_level_day===today,medicineFound:room>300,combatLog:JSON.parse(row.combat_log||"[]"),rankings};
+    return {unlocked:true,version:4,knightLevel,room,stage:Math.min(30,Math.ceil(room/10)),chamber:((room-1)%10)+1,monster:room<=300?this.labyrinthMonster(room):null,finalDoors:room===300?Object.entries(FINAL_DOORS).map(([id,name])=>({id,name})):null,knight:this.labyrinthKnight(userId),missionsToday:Number(row.missions_today||0),missionsPerDay:10,bonusBattles:Number(row.bonus_battles),nextMissionAt:Number(row.last_mission_at||0)+1000,crystals,dailyRewardClaimed:row.combat_reward_day===today,levelCompletedToday:row.combat_level_day===today,medicineFound:room>300,combatLog:JSON.parse(row.combat_log||"[]"),rankings};
   }
 
   labyrinthBattle(userId,action="status",options={}){
@@ -4033,6 +4033,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
       const today=new Date().toISOString().slice(0,10);
       const row=db.prepare("SELECT * FROM labyrinth_players WHERE user_id=?").get(userId);
       let active;try{active=JSON.parse(row.combat_active||"null");}catch(e){active=null;}
+      if(repairFinalFloorBattle(active))db.prepare("UPDATE labyrinth_players SET combat_active=? WHERE user_id=?").run(JSON.stringify(active),userId);
       if(action==="status")return {battle:active,status};
       const expected=options.expectedBattle;
       const {strikes}=options;
@@ -4058,7 +4059,9 @@ Rewards are distributed per participating player, not once per alliance. / На�
         const requested=Number(options.room);
         const room=Number.isInteger(requested)&&requested>=1&&requested<progress?requested:progress;
 
-        const monster=this.labyrinthMonster(room),knight=this.labyrinthKnight(userId);
+        if(room===300&&!Object.hasOwn(FINAL_DOORS,options.door))return {error:"Choose one of the three doors."};
+        const baseMonster=this.labyrinthMonster(room),knight=this.labyrinthKnight(userId);
+        const monster=room===300?finalDoorMonster(baseMonster,options.door):baseMonster;
         const now=Date.now(),multiplier=1+this.vipBonus(userId,now)/100;
         active=createBattle(monster,{...knight,attack:Math.round(knight.attack*multiplier),maxHp:Math.round(knight.maxHp*multiplier)},now);
         active.battleId=require("crypto").randomUUID();
@@ -4091,9 +4094,10 @@ Rewards are distributed per participating player, not once per alliance. / На�
         return {battle:active,status:this.getLabyrinthStatus(userId)};
       }
       const progress=Math.max(1,Math.min(301,Number(row.combat_room)||1));
-      const nextRoom=victory&&active.room===progress?Math.min(301,progress+1):progress;
+      const advances=victory&&active.room===progress&&(active.room!==300||!monster.door||monster.door==="center");
+      const nextRoom=advances?Math.min(301,progress+1):progress;
       const gainedHp=victory?Math.max(1,monster.rewardHp??Math.floor(monster.hp/100)):0;
-      const completedLevel=victory&&active.room===progress&&monster.chamber===10;
+      const completedLevel=advances&&monster.chamber===10;
       const finished=nextRoom>300;
       // One random colored crystal for every victory, including replayed rooms.
       // Defeats and retreats do not grant crystals. Green daily rewards stay separate.
@@ -4110,7 +4114,7 @@ Rewards are distributed per participating player, not once per alliance. / На�
   runLabyrinthMission(userId,options={}){
     let automaticId=options.automaticId;
     if(!automaticId){
-      const start=this.labyrinthBattle(userId,"start",{room:options.room,automatic:true});
+      const start=this.labyrinthBattle(userId,"start",{room:options.room,door:options.door,automatic:true});
       if(start.error)return start;
       automaticId=start.battle.automaticId;
     }
