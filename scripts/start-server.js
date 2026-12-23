@@ -66,6 +66,8 @@ async function start() {
     throw error;
   }
   if(process.env.RENDER==="true"){
+    try{require("./restore-labyrinth-30-attempts").run();}
+    catch(error){console.error("Labyrinth 30-5 attempt compensation blocked",error.message);}
     try{require("./replace-alien-4371-bonus");}
     catch(error){console.error("Mission 4371 equipment recovery blocked",error.message);}
   }
