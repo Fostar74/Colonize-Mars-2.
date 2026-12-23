@@ -402,6 +402,8 @@ const labelsBg = {
   "Xeno Stalker": "Ксенопреследвач",
   "Plasma Beast": "Плазмен звяр",
   "Cave Reaper": "Пещерен жътвар",
+  "Helen of Troy": "Хелена от Троя",
+  "Choose one of the three doors.": "Избери една от трите врати.",
   "Void Sentinel": "Пазител на пустотата",
   "Alien Warden": "Извънземен надзирател",
   "Abyss Predator": "Хищник от бездната",
