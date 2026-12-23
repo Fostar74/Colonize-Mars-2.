@@ -3,7 +3,7 @@ const {test}=require("node:test");
 const {DatabaseSync}=require("node:sqlite");
 const {initializeDailyLogin,dailyLoginReward,dailyLoginState}=require("../database/dailyLoginCalendar");
 const {extendedLoginReward}=require("../src/shared/extendedLoginRewards");
-const {secondaryReward,landingTokenReward,crystalRewardQuantity}=require("../database/alienMissionRules");
+const {secondaryReward,landingTokenReward,crystalRewardQuantity,crystalRewardColor}=require("../database/alienMissionRules");
 
 // Exercise the production migration and calendar queries using real SQLite.
 function memoryDatabase(){
@@ -24,6 +24,7 @@ test("every Alien Base level has fivefold secondary rewards and its own landing-
     assert.deepEqual(secondaryReward(level,3),{type:"army",unit:"Explorer Trooper",amount:50*level});
     assert.equal(landingTokenReward(level),level);
     assert.equal(crystalRewardQuantity(level),level>=9?1:0);
+    assert.equal(crystalRewardColor(level),level===20?"red":level>=9?"green":null);
   }
 });
 

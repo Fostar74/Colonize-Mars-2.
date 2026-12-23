@@ -2,9 +2,10 @@ const {randomInt}=require("node:crypto");
 
 const colors=["green","red"];
 
-function awardCrystals(db,userId,quantity){
+function awardCrystals(db,userId,quantity,fixedColor=null){
+  if(fixedColor!==null&&!colors.includes(fixedColor))throw new Error("Invalid reward crystal color");
   const rewards={green:0,red:0};
-  for(let index=0;index<quantity;index++)rewards[colors[randomInt(colors.length)]]++;
+  for(let index=0;index<quantity;index++)rewards[fixedColor??colors[randomInt(colors.length)]]++;
   for(const color of colors){
     const amount=rewards[color];
     if(amount)db.prepare(`INSERT INTO player_${color}_crystals(user_id,balance,total_earned) VALUES (?,?,?)
