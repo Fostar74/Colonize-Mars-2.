@@ -588,7 +588,10 @@ export function EventsPanel({onOpenInventory,initialLabyrinth=false}) {
       {!labyrinth?<p>{t("Loading…","Зареждане…")}</p>:!labyrinth.unlocked?<p>{t("Unlocks at Cyber Knight level 7.","Отключва се на ниво 7 на Cyber Knight.")} · {labyrinth.knightLevel}/7</p>:<>
         <div style={{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:10,marginBottom:14}}>
           <strong>🛡️ {t("Stage","Ниво")} {labyrinth.stage} / 30 · {t("Chamber","Зала")} {labyrinth.chamber} / 10</strong>
-          <strong>⚔️ {t("Daily battles","Дневни битки")}: {labyrinth.missionsToday} / {labyrinth.missionsPerDay} · {t("Extra battles","Допълнителни битки")}: {labyrinth.bonusBattles||0}</strong>
+          <div>
+            <strong>⚔️ {t("Available battles","Налични опити","Доступные попытки")}: {Math.max(0,labyrinth.missionsPerDay-labyrinth.missionsToday)+Number(labyrinth.bonusBattles||0)}</strong>
+            <div>{t("Daily battles used","Използвани дневни опити","Использованные дневные попытки")}: {labyrinth.missionsToday} / {labyrinth.missionsPerDay} · {t("Extra battles","Допълнителни битки")}: {labyrinth.bonusBattles||0}</div>
+          </div>
           <span>💚 {t("Green crystals","Зелени кристали")}: {labyrinth.crystals?.green||0}</span>
           <LabyrinthCrystals balances={labyrinth.crystals} />
         </div>

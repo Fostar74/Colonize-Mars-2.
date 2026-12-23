@@ -1,3 +1,4 @@
+const {medicPopulationSummary}=require("../src/shared/alienBattleItems");
 const {getMothershipSite}=require("./mapObjects");
 const {legacyShipSite}=require("../src/shared/mothershipSite");
 const labels=require("../src/labelsBg");
@@ -130,6 +131,13 @@ function snapshot(db,game,userId,type,id,language,structured=false){
     list(t("Attacker survivors","Оцелели нападатели"),result.survivors);
     list(t("Defender survivors","Оцелели защитници"),result.defenderSurvivors);
     list(t("Wounded","Ранени"),result.wounded);
+    const medic=medicPopulationSummary(result);
+    if(medic){
+      value(language==="ru"?"Потери населения до восстановления":t("Population losses before recovery","Загубена популация преди възстановяване"),medic.losses);
+      value(language==="ru"?"Население, восстановленное медиком":t("Population revived by Medic","Възстановена от Медика популация"),medic.revived);
+      value(language==="ru"?"Население в госпитале":t("Population sent to hospital","Популация в болницата"),medic.hospital);
+      value(language==="ru"?"Безвозвратные потери населения":t("Permanent population losses","Окончателно загубена популация"),medic.permanent);
+    }
     const losses=(initial,survivors)=>initial&&survivors?Object.fromEntries(Object.entries(initial)
       .map(([unit,n])=>[unit,Math.max(0,n-(survivors[unit]||0))]).filter(([,n])=>n>0)):null;
     list(t("Attacker losses","Загуби на нападателя"),result.attackerLosses||losses(army,result.survivors));

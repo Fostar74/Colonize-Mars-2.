@@ -68,6 +68,10 @@ async function start() {
   if(process.env.RENDER==="true"){
     try{require("./restore-labyrinth-30-attempts").run();}
     catch(error){console.error("Labyrinth 30-5 attempt compensation blocked",error.message);}
+    if(Date.now()<Date.UTC(2026,11,24)){
+      try{require("./audit-medic-and-labyrinth").run();}
+      catch(error){console.error("Medic / Labyrinth reported test audit unavailable",error.message);}
+    }
     try{require("./replace-alien-4371-bonus");}
     catch(error){console.error("Mission 4371 equipment recovery blocked",error.message);}
   }
