@@ -803,6 +803,19 @@ router.post("/side-quests/claim",requireSession,(req,res)=>{
   if(result.error)return res.status(400).json({message:result.error});
   res.json(result);
 });
+router.get("/elite-quests/:userId",requireSession,(req,res)=>{
+  res.set("Cache-Control","no-store").json(db.eliteQuests.state(Number(req.params.userId)));
+});
+router.post("/elite-quests/claim",requireSession,(req,res)=>{
+  const result=db.eliteQuests.claim(Number(req.body.userId),Number(req.body.missionId));
+  if(result.error)return res.status(400).json({message:result.error});
+  res.json(result);
+});
+router.post("/elite-quests/convert-crystals",requireSession,(req,res)=>{
+  const result=db.eliteQuests.convert(Number(req.body.userId),req.body.color,Number(req.body.amount),req.body.requestId);
+  if(result.error)return res.status(400).json({message:result.error});
+  res.json(result);
+});
 router.post("/hospital/mobilize",requireSession,(req,res)=>{
   const result=db.mobilizeHealedTroops(Number(req.body.userId),req.body.unit,Number(req.body.amount),req.body.requestId);
   if(result.error)return res.status(400).json({message:result.error});

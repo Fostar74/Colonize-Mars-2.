@@ -57,6 +57,7 @@ const Database = require("better-sqlite3");
 const path = require("path");
 const fs = require("fs");
 const migrateSideQuests = require("./sideQuestSchema");
+const {EliteQuests,migrate:migrateEliteQuests}=require("./eliteQuests");
 const SideQuests = require("./sideQuests");
 const {playerLevelFromXp,nextPlayerLevelXp,hasPvpLevelGap,maxPlayerLevel}=require("../src/shared/playerTargeting");
 
@@ -614,6 +615,7 @@ class DatabaseManager {
     this.initializeQueries();
     this.mineProductionCutover = require("./mineSynthesis").productionCutover(db);
     migrateSideQuests(db);
+    migrateEliteQuests(db);
     orangeEmpire.migrate(db);
     imperialRally.migrate(db);
     genesisPlanning.migrate(db);
@@ -637,6 +639,7 @@ class DatabaseManager {
     orangeEmpireMines.migrate(db);
     db.transaction(()=>{reserveMothershipSite(db);refillIdleMines(db);replenishMissingMines(db);}).immediate();
     this.sideQuests = new SideQuests(db,this);
+    this.eliteQuests = new EliteQuests(db,this);
     if(process.env.RENDER==="true"&&Date.now()>=novaInvasionTestStart&&Date.now()<novaInvasionTestEnd){
       const alliance=db.prepare("SELECT id,name FROM alliances WHERE name='NOVA LEGION' COLLATE NOCASE").get();
       const test=novaInvasionTestState(alliance,Date.now());
@@ -3394,6 +3397,7 @@ class DatabaseManager {
       current.army[unit]=(Number(current.army[unit])||0)+amount;
       db.prepare("UPDATE game_runtime SET army=? WHERE user_id=?").run(JSON.stringify(current.army),userId);
       this.sideQuests.record(userId,"heal",null,amount);
+      this.eliteQuests.recordHeal(userId,amount);
       this.recordMobilization(userId,"hospital",requestId);
       return {army:current.army,ready:this.healedTroops(userId)};
     }).immediate();

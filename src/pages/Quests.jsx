@@ -5,6 +5,7 @@ import { useLanguage } from "../language";
 import React, { useState, useEffect } from "react";
 import "./Quests.css";
 import SideQuests from "./SideQuests";
+import EliteQuests from "./EliteQuests";
 import ActivityWheel from "./ActivityWheel";
 import goldIcon from "../images/gold.png";
 import ironIcon from "../images/iron.png";
@@ -206,12 +207,14 @@ const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenPr
       <div className="quest-tabs">
         <button onClick={() => setActiveTab("main")}>{t("Main Quests","Основни мисии")}</button>
         <button onClick={() => setActiveTab("side")}>{t("Side Quests","Странични мисии")}</button>
+        <button className="elite-quest-tab" onClick={() => setActiveTab("elite")}>{t("Elite Quests","Елитни мисии","Элитные задания")}</button>
         <button onClick={() => setActiveTab("activity")}>{t("Activity Rewards","Награди за активност")}</button>
         <button onClick={() => setActiveTab("login")}>{t("Login Rewards","Дневни награди")}</button>
       </div>
 
       {activeTab === "main" && renderMainQuests()}
       {activeTab === "side" && renderSideQuests()}
+      {activeTab === "elite" && <EliteQuests player={player} onShowMission={onShowMission} />}
       {activeTab === "activity" && renderActivityRewards()}
       {activeTab === "login" && renderLoginRewards()}
     </div>
