@@ -155,3 +155,10 @@
 
 .quest-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .side-quest-list .quest-box { overflow-wrap: anywhere; }
+
+.quest-tabs .elite-quest-tab { color:#ffe3a1; border:1px solid #c7a052; }
+.elite-quests .side-quest-active { border-color:#eac576; box-shadow:0 0 12px #eac57645; }
+.elite-white-crystal { color:#fff; text-shadow:0 0 5px #abddff,0 0 10px #fff; }
+.elite-converter input,.elite-converter select { background:#101b30;color:#fff;border:1px solid #72849b;padding:7px;border-radius:5px;font:inherit;max-width:100%;min-width:0; }
+.elite-converter input { width:85px; }
+.elite-converter button:disabled { opacity:.6;cursor:default; }

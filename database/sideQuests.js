@@ -89,6 +89,7 @@ class SideQuests {
       if(catalog[missionId]){
         db.prepare("INSERT INTO player_notifications(recipient_id,kind,created_at) VALUES (?,'side_quest_unlocked',?)").run(userId,now);
       }
+      if(missionId===catalog.length)game.eliteQuests?.unlock(userId,now);
       return this.state(userId);
     }).immediate();
   }
