@@ -1,7 +1,7 @@
 import React from "react";
 import {useLanguage} from "../language";
 import marketProducts from "./allianceMarket";
-import {keys} from "./alienBattleItems";
+import {keys,medicPopulationSummary} from "./alienBattleItems";
 
 export function AlienBattleItemSelection({stock,selection={},onChange,disabled,preview=false}){
   const {t}=useLanguage();
@@ -24,11 +24,16 @@ export function AlienBattleItemSelection({stock,selection={},onChange,disabled,p
 
 export function AlienBattleItemReport({result}){
   const {t,locale}=useLanguage();
-  const total=army=>Object.values(army||{}).reduce((sum,count)=>sum+count,0).toLocaleString(locale);
+  const medic=medicPopulationSummary(result);
+  const number=value=>value.toLocaleString(locale);
   return <>
-    {result.permanentDeaths&&<p>{t("Permanent losses (troops)","Окончателни загуби (войници)","Безвозвратные потери (бойцов)")} · {total(result.permanentDeaths)}</p>}
+
     {result.combatStimulator&&<p>{t("Combat Stimulator","Боен стимулатор","Боевой стимулятор")} · {t("+20% army attack and health","Армията получава +20% атака и живот","+20% атаки и здоровья армии")}</p>}
-    {result.medicHealed&&<p>{t("Revived by Medic (troops)","Възкресени от Медика (войници)","Воскрешено медиком (бойцов)")} · {total(result.medicHealed)}
-      {" / "}{t("Sent to hospital","Изпратени в болницата","Отправлено в госпиталь")} · {total(result.wounded)}</p>}
+    {medic&&<>
+      <p>{t("Population losses before recovery","Загубена популация преди възстановяване","Потери населения до восстановления")} · {number(medic.losses)}</p>
+      <p>{t("Population revived by Medic","Възстановена от Медика популация","Население, восстановленное медиком")} · {number(medic.revived)}</p>
+      <p>{t("Population sent to hospital","Популация в болницата","Население в госпитале")} · {number(medic.hospital)}</p>
+      <p>{t("Permanent population losses","Окончателно загубена популация","Безвозвратные потери населения")} · {number(medic.permanent)}</p>
+    </>}
   </>;
 }

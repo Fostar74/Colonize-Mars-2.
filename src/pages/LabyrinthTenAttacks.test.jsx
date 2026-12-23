@@ -100,7 +100,7 @@ test("stops on a stale-state error and displays the returned round",async()=>{
 test("final chamber renders three ordered doors and submits the selected door",async()=>{
   localStorage.setItem("colonize-mars-language","en");
   sessionStorage.setItem("userId","1");
-  const finalStatus={...status,room:300,stage:30,chamber:10,bonusBattles:6,finalDoors:[
+  const finalStatus={...status,room:300,stage:30,chamber:10,missionsToday:10,bonusBattles:6,finalDoors:[
     {id:"left",name:"Void Sentinel"},{id:"center",name:"Helen of Troy"},{id:"right",name:"Alien Overlord"}]};
   const actions=[];
   global.fetch=jest.fn(async(url,options)=>{
@@ -115,6 +115,8 @@ test("final chamber renders three ordered doors and submits the selected door",a
   fireEvent.click(await screen.findByRole("button",{name:/ENTER THE LABYRINTH/}));
   const dialog=within(screen.getByRole("dialog"));
   fireEvent.click(dialog.getByRole("button",{name:/OPEN GATE AND ENTER/}));
+  expect(dialog.getByText("⚔️ Available battles: 6")).toBeTruthy();
+  expect(dialog.getByText(/Daily battles used: 10 \/ 10 · Extra battles: 6/)).toBeTruthy();
   const choices=dialog.getAllByRole("button").filter(b=>["Void Sentinel","Helen of Troy","Alien Overlord"].includes(b.textContent));
   expect(choices.map(b=>b.textContent)).toEqual(["Void Sentinel","Helen of Troy","Alien Overlord"]);
   fireEvent.click(choices[1]);

@@ -333,6 +333,23 @@ test("Medic and hospital calculate independent whole troop counts from original 
   assert.deepEqual(result.permanentDeaths,{a:1,b:20,c:1001,d:10001,e:10000,f:1});
 });
 
+test("mixed army Medic recovery and all report totals use weighted population",()=>{
+  const {battleWounds}=require("../database/alienMissionRules");
+  const {medicPopulationSummary}=require("../src/shared/alienBattleItems");
+  // Same reported totals as the bug, in a representative mixed army (not production data).
+  const army={Railgunner:5103,"Hoverbike Rider":1858,"Hover Drone Rider":1500};
+  const recovery=battleWounds(army,{}, {alien_medic:true});
+  assert.equal(armyPopulation(army),21535);
+  assert.equal(Object.values(recovery.medicHealed).reduce((sum,n)=>sum+n,0),4230);
+  assert.deepEqual(medicPopulationSummary({...recovery,combatProfileVersion:2}),{losses:21535,revived:10767,hospital:6458,permanent:4310});
+  for(const [unit,n] of Object.entries(army)){
+    assert.equal((recovery.medicHealed[unit]||0)+(recovery.wounded[unit]||0)+(recovery.permanentDeaths[unit]||0),n);
+  }
+  const elite=battleWounds({"Gene Warrior":100},{},{"alien_medic":true});
+  assert.equal(medicPopulationSummary({...elite,combatProfileVersion:2}).revived,500);
+  assert.equal(medicPopulationSummary({...elite,combatProfileVersion:1}).revived,50);
+});
+
 test("elite population and actual combat use the same versioned profiles",()=>{
   const {fight}=require("../shared/combatEngine");
   const {proportionalArmy}=require("../src/shared/campaignArmy");
