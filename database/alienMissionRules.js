@@ -1,7 +1,8 @@
 const {randomInt}=require("node:crypto");
 const {starsForAlienMission,rarityBonusPercent,rollEquipmentBonuses}=require("../src/shared/cyberKnightEquipment");
-const {unitTrainingDuration}=require("../src/shared/unitEconomy");
+const {unitTrainingDuration,categories}=require("../src/shared/unitEconomy");
 const dailyLimit=20;
+const regularTroops=[...categories.Ground,...categories.Ranged,...categories.Mobile,...categories["Heavy Systems"]];
 function crystalRewardQuantity(level) {
   return level>=9&&level<=20?1:0;
 }
@@ -34,7 +35,7 @@ function secondaryRewards(level,missionId){
   if(level<11)return [secondaryReward(level,missionId)];
   return [
     {type:"resources",amount:level*750*5},
-    {type:"army",unit:"Explorer Trooper",amount:level*50},
+    {type:"army",unit:level===20?regularTroops[randomInt(regularTroops.length)]:"Explorer Trooper",amount:level*50},
   ];
 }
 const landingTokenReward=level=>level;

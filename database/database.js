@@ -653,6 +653,8 @@ class DatabaseManager {
 
   genesisPreview(userId) { return genesisPlanning.preview(db,userId); }
 
+  trainGenesis(userId,defender) { return genesisPlanning.train(db,this,userId,defender); }
+
   saveGenesisPlan(userId,defender) { return genesisPlanning.savePlan(db,userId,defender); }
 
   initializeQueries() {

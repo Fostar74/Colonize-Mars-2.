@@ -276,7 +276,7 @@ function StructurePanel({ upgradesOnly = false, onOpenUpgrades, onOpenSimulator,
                   <div style={{fontSize:12,marginTop:3}}>{level>=3?t("Inter-base trading unlocked · capacity 15,000 per trade","Междубазовата търговия е отключена · капацитет 15 000 на сделка"):t("Upgrade the Cargo Depot to develop this module and unlock inter-base trade at level 3.","Надграждай Товарното депо, за да развиеш модула и отключиш търговията между бази на ниво 3.")}</div>
                 </div>}
                 {name === "Bio-Lab" && <button type="button" className="upgrade-btn" onClick={()=>setActiveTab("genesis")}>
-                  {t("Open GENESIS planning","Отвори планирането в GENESIS")}
+                  {t("Open GENESIS","Отвори GENESIS","Открыть GENESIS")}
                 </button>}
                 {name === "Upgrade Lab" && level > 0 && <button onClick={onOpenUpgrades}>{t("Upgrade Center","Център за подобрения")}</button>}
                 {name === "Combat Simulator" && <button type="button" disabled={level < 1} onClick={onOpenSimulator} style={{marginTop:6}}>

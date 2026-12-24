@@ -21,7 +21,7 @@ const dailyResetCountdown = () => {
   return hours + ":" + minutes + ":" + seconds;
 };
 
-function LoginRegister() {
+function LoginRegister({holiday}) {
   const { t, label: localLabel, language, choose, applyPlayerLanguage } = useLanguage();
   const navigate = useNavigate();
   const {state} = useLocation();
@@ -174,7 +174,15 @@ function LoginRegister() {
             <p>{requestingReset ? t("Enter the email you registered with.", "Въведи имейла, с който се регистрира.") : isRegister ? t("Create your account and take your place on Mars.", "Създай акаунт и заеми мястото си на Марс.") : t("Your colony is waiting for you.", "Колонията те очаква.")}</p>
           </div>
 
-          {requestingReset ? <form onSubmit={requestPasswordReset} className="login-form">
+          {holiday?.closed&&<p role="status" className="login-message">{t(
+            "HOLIDAY VACATION. Gameplay reopens January 2, 2027 at 00:00 UTC. All your progress is saved. Happy holidays, commanders!",
+            "ПРАЗНИЧНА ВАКАНЦИЯ. Играта ще отвори отново на 2 януари 2027 г. в 00:00 UTC. Целият ви прогрес е запазен. Весели празници, командири!",
+            "ПРАЗДНИЧНЫЕ КАНИКУЛЫ. Игра снова откроется 2 января 2027 года в 00:00 UTC. Весь ваш прогресс сохранён. С праздниками, командиры!")}</p>}
+          {holiday?.upcoming&&<p role="status" className="login-message">{t(
+            "Holiday schedule: closes December 25, 2026 at 00:00 UTC and reopens January 2, 2027 at 00:00 UTC.",
+            "Празнична ваканция: затваряме на 25 декември 2026 г. в 00:00 UTC и отваряме на 2 януари 2027 г. в 00:00 UTC.",
+            "Праздничные каникулы: закрытие 25 декабря 2026 года в 00:00 UTC, открытие 2 января 2027 года в 00:00 UTC.")}</p>}
+          {!holiday?.closed&&(requestingReset ? <form onSubmit={requestPasswordReset} className="login-form">
             <label htmlFor="recovery-email">{t("Registered email", "Имейл за регистрация")}</label>
             <input id="recovery-email" type="email" autoComplete="email" required maxLength={254}
               value={email} onChange={event => setEmail(event.target.value)} />
@@ -210,7 +218,7 @@ function LoginRegister() {
               setPassword("");
               setMessage("");
             }}>{t("Forgot password?", "Забравена парола?")}</button>}
-          </form>}
+          </form>)}
           {!requestingReset && message && <p role="status" className="login-message">{localLabel(message)}</p>}
         </section>
       </div>
