@@ -24,7 +24,7 @@ const privateTables=[
   "inventory_reserves","player_formations","player_tokens","player_green_crystals","player_red_crystals",
   "user_equipment","player_profiles","player_avatar_images","alien_campaign","alien_rewards",
   "beginner_protection_forfeits","ranking_points","alliance_wallets","alliance_market_buffs","market_boost_windows",
-  "password_resets","password_reset_sends","player_side_quests","side_quest_reward_reads",
+  "password_resets","password_reset_sends","player_side_quests","side_quest_reward_reads","elite_quest_reward_reads",
   "mobilization_requests","hospital_mobilization","alien_recon","alien_side_quests",
   "labyrinth_players","labyrinth_green_wallet_sync","tutorial_claims","daily_login_claims",
 ];

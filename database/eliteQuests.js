@@ -31,6 +31,11 @@ function migrate(db,now=Date.now()){
         progress INTEGER NOT NULL DEFAULT 0,
         unlocked_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS elite_quest_reward_reads (
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        mission INTEGER NOT NULL,
+        PRIMARY KEY(user_id,mission)
+      );
       CREATE TABLE IF NOT EXISTS player_universal_crystals (
         user_id INTEGER PRIMARY KEY REFERENCES users(id),
         balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0)
@@ -80,6 +85,18 @@ class EliteQuests {
       }
       default:return row.progress;
     }
+  }
+  unreadReward(userId){
+    const row=this.row(userId),quest=row&&catalog[row.mission-1];
+    if(!quest||this.db.prepare("SELECT 1 FROM elite_quest_reward_reads WHERE user_id=? AND mission=?").get(userId,quest.id))return null;
+    return this.progress(userId,quest,row)>=quest.target?quest.id:null;
+  }
+  acknowledgeReward(userId,ids){
+    this.db.transaction(()=>{
+      const mission=this.unreadReward(userId);
+      if(mission!==null&&ids.includes(mission))
+        this.db.prepare("INSERT OR IGNORE INTO elite_quest_reward_reads(user_id,mission) VALUES (?,?)").run(userId,mission);
+    }).immediate();
   }
   state(userId){
     const row=this.row(userId);

@@ -12,7 +12,7 @@ import ironIcon from "../images/iron.png";
 import waterIcon from "../images/water.png";
 import solarIcon from "../images/solar.png";
 
-const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenProtocols, onOpenAlliance, onShowMission }) => {
+const Quests = ({ initialTab="main", onSideRewardDisplayed, onEliteRewardDisplayed, onShowBase, onOpenProtocols, onOpenAlliance, onShowMission }) => {
   const {locale, t , label: localLabel} = useLanguage();
   const [activeTab, setActiveTab] = useState(initialTab);
   const [loginRewards, setLoginRewards] = useState(null);
@@ -214,7 +214,7 @@ const Quests = ({ initialTab="main", onSideRewardDisplayed, onShowBase, onOpenPr
 
       {activeTab === "main" && renderMainQuests()}
       {activeTab === "side" && renderSideQuests()}
-      {activeTab === "elite" && <EliteQuests player={player} onShowMission={onShowMission} />}
+      {activeTab === "elite" && <EliteQuests focusReward={initialTab==="elite"} onRewardDisplayed={onEliteRewardDisplayed} player={player} onShowMission={onShowMission} />}
       {activeTab === "activity" && renderActivityRewards()}
       {activeTab === "login" && renderLoginRewards()}
     </div>

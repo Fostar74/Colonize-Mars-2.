@@ -7,6 +7,7 @@ const bcrypt = require("bcrypt");
 const {maxBytes,normalizeAvatar} = require("../database/playerAvatars");
 const DatabaseManager = require("../database/database");
 const {firstFutureSlot}=require("../database/imperialRally");
+const {catalog:eliteCatalog}=require("../database/eliteQuests");
 const {validCategory}=require("../database/reportReads");
 
 const db = new DatabaseManager();
@@ -808,6 +809,16 @@ router.post("/side-quests/claim",requireSession,(req,res)=>{
   const result=db.sideQuests.claim(Number(req.body.userId),Number(req.body.missionId));
   if(result.error)return res.status(400).json({message:result.error});
   res.json(result);
+});
+router.get("/elite-quests/:userId/reward",requireSession,(req,res)=>{
+  res.set("Cache-Control","no-store").json({id:db.eliteQuests.unreadReward(Number(req.params.userId))});
+});
+router.post("/elite-quests/:userId/read",requireSession,(req,res)=>{
+  const ids=req.body?.ids;
+  if(!Array.isArray(ids)||ids.length>eliteCatalog.length||!ids.every(id=>Number.isInteger(id)&&id>=1&&id<=eliteCatalog.length))
+    return res.status(400).json({message:"Invalid elite quest IDs."});
+  db.eliteQuests.acknowledgeReward(Number(req.params.userId),ids);
+  res.json({success:true});
 });
 router.get("/elite-quests/:userId",requireSession,(req,res)=>{
   res.set("Cache-Control","no-store").json(db.eliteQuests.state(Number(req.params.userId)));

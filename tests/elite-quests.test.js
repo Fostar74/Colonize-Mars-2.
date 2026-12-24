@@ -23,6 +23,15 @@ test("all 16 elite missions: sequential, persistent, cumulative, exact rewards, 
     const claim=id=>{
       assert.equal(current().id,id);
       assert.equal(current().status,"complete");
+      assert.equal(game.eliteQuests.unreadReward(user),id);
+      assert.equal(game.eliteQuests.unreadReward(other),null);
+      game.eliteQuests.acknowledgeReward(user,[id+1]);
+      assert.equal(game.eliteQuests.unreadReward(user),id);
+      game.eliteQuests.acknowledgeReward(user,[id]);
+      game.eliteQuests.acknowledgeReward(user,[id]);
+      migrate(db,now);
+      assert.equal(game.eliteQuests.unreadReward(user),null);
+      assert.equal(current().status,"complete");
       assert.equal(game.eliteQuests.claim(user,id).error,undefined);
       assert.ok(game.eliteQuests.claim(user,id).error);
       now+=100;
@@ -31,6 +40,7 @@ test("all 16 elite missions: sequential, persistent, cumulative, exact rewards, 
     const win=(level=20,victory=true,at=now,u=user)=>alien.run(u,level,at,at,at,at,JSON.stringify({victory}));
     win(20,true,now-10);
     assert.equal(state().unlocked,false);
+    assert.equal(game.eliteQuests.unreadReward(user),null);
     assert.ok(game.eliteQuests.claim(user,1).error);
     db.prepare("INSERT INTO player_side_quests(user_id,mission,progress) VALUES (?,34,10000)").run(user);
     assert.equal(game.sideQuests.claim(user,34).error,undefined);
