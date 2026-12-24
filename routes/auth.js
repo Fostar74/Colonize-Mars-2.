@@ -603,6 +603,12 @@ router.get("/genesis/plan/:userId",requireAuthenticatedPlayer,(req,res)=>{
   res.set("Cache-Control","no-store").json(db.genesisPreview(Number(req.params.userId)));
 });
 
+router.post("/genesis/train/:userId",requireAuthenticatedPlayer,(req,res)=>{
+  const result=db.trainGenesis(Number(req.params.userId),req.body?.defender);
+  if(result.error)return res.status(400).json({message:result.error});
+  res.set("Cache-Control","no-store").json(result);
+});
+
 router.post("/genesis/plan/:userId",requireAuthenticatedPlayer,(req,res)=>{
   const result = db.saveGenesisPlan(Number(req.params.userId),req.body?.defender);
   if (result.error) return res.status(400).json({message:result.error});

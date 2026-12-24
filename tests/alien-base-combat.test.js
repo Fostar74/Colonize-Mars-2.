@@ -235,13 +235,18 @@ test("Alien Base snapshots are stable across campaign reads, reconnaissance and 
       }else{
         const multiplier=boosted?2:1;
         assert.equal(stored.reward,undefined);
+        const troop=stored.secondaryRewards[1].unit;
+        const {categories}=require("../src/shared/unitEconomy");
+        assert.ok(level===20
+          ? [...categories.Ground,...categories.Ranged,...categories.Mobile,...categories["Heavy Systems"]].includes(troop)
+          : troop==="Explorer Trooper");
         assert.deepEqual(stored.secondaryRewards,[
           {type:"resources",amount:level*3750*multiplier},
-          {type:"army",unit:"Explorer Trooper",amount:level*50*multiplier},
+          {type:"army",unit:troop,amount:level*50*multiplier},
         ]);
         const after=game.getInventory(user);
         for(const resource of ["Gold","Iron","Water","Solar"])assert.equal(after.resources[resource]-reserve.resources[resource],level*3750*multiplier);
-        assert.equal((after.army["Explorer Trooper"]||0)-(reserve.army["Explorer Trooper"]||0),level*50*multiplier);
+        assert.equal((after.army[troop]||0)-(reserve.army[troop]||0),level*50*multiplier);
         assert.equal(game.getUserEquipment(user)?.craftingPoints?.Universal||0,forge);
         game.resolveAlienMissions(user);
         assert.deepEqual(game.getInventory(user),after);
