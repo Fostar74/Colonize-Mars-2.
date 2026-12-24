@@ -757,8 +757,12 @@ function Game() {
   const api=useMemo(()=> (process.env.REACT_APP_API_URL || (window.location.hostname==="localhost"?"http://localhost:3001":window.location.origin)).replace(/\/$/,""),[]);
   const notificationUserId=sessionStorage.getItem("userId");
   const [sideReward,setSideReward]=useState(null);
+  const [eliteReward,setEliteReward]=useState(null);
   const [mainRewards,setMainRewards]=useState([]);
   const sideQuestEndpoint="/side-quests/"+encodeURIComponent(notificationUserId);
+  const eliteQuestEndpoint="/elite-quests/"+encodeURIComponent(notificationUserId);
+  const {unreadCount:eliteQuestUnread,markDisplayed:acknowledgeEliteRewards}=useNotificationReads(
+    api,notificationUserId,eliteReward?[eliteReward]:[],"colonize-mars-pending-elite-quest-reads:"+notificationUserId,eliteQuestEndpoint+"/read");
   const {unreadCount:sideQuestUnread,markDisplayed:acknowledgeSideRewards}=useNotificationReads(
     api,notificationUserId,sideReward?[sideReward]:[],"colonize-mars-pending-side-quest-reads:"+notificationUserId,sideQuestEndpoint+"/read");
   useEffect(()=>{
@@ -776,6 +780,7 @@ function Game() {
           if(!controller.signal.aborted&&current===revision)apply(data);
         }catch{}
       };
+      void read(eliteQuestEndpoint+"/reward",({id})=>setEliteReward(id));
       void read(sideQuestEndpoint+"/reward",({id})=>setSideReward(id));
       void read("/tutorial/"+encodeURIComponent(notificationUserId)+"/rewards",({ids})=>setMainRewards(ids||[]));
     };
@@ -789,7 +794,7 @@ function Game() {
       window.removeEventListener("online",refresh);
       window.removeEventListener("game-progress-updated",refresh);
     };
-  },[api,notificationUserId,sideQuestEndpoint]);
+  },[api,notificationUserId,sideQuestEndpoint,eliteQuestEndpoint]);
   const {notifications,dismiss:dismissNotification,allianceUnreadIds,allianceUnread:allianceReceipts,pendingAllianceApplications,
     applyPendingAllianceApplications}=usePlayerNotifications(api,notificationUserId);
   const {unreadCount:allianceUnread,markDisplayed:markAllianceMessagesDisplayed,seen:seenAllianceReceipts}=useAllianceMessageReads(api,notificationUserId,allianceUnreadIds);
@@ -1124,7 +1129,7 @@ function Game() {
     setDismissedAttackBanners(next);
     try { localStorage.setItem(attackBannerStorageKey,JSON.stringify([...next])); } catch {}
   };
-  const questRewardCount=mainRewards.length+sideQuestUnread;
+  const questRewardCount=mainRewards.length+sideQuestUnread+eliteQuestUnread;
 
   return (
     <div className="game-container earth-chapter">
@@ -1166,8 +1171,8 @@ function Game() {
         <button onClick={() => setShowCyberKnight(true)}>{t("Cyber Knight","Cyber Knight")}</button>
         <button onClick={()=>setShowTalents(true)}>{t("Commander Protocols","Протоколи на командира")}</button>
         <button className={questRewardCount>0?"messages-nav-button messages-unread":""} onClick={()=>{
-          if(sideQuestUnread)acknowledgeSideRewards([sideReward]);
-          setQuestTab(sideQuestUnread?"side":"main");
+          if(!eliteQuestUnread&&sideQuestUnread)acknowledgeSideRewards([sideReward]);
+          setQuestTab(eliteQuestUnread?"elite":sideQuestUnread?"side":"main");
           setShowQuests(true);
         }}>{t("Quests","Мисии")}{questRewardCount>0&&<span className="messages-badge"
           aria-label={t(`Unclaimed quest rewards: ${questRewardCount}`,`Неполучени награди за мисии: ${questRewardCount}`)}>{questRewardCount}</span>}</button>
@@ -1350,7 +1355,7 @@ function Game() {
             </button>
           </div>
           <div className="popup-content">
-            <Quests onSideRewardDisplayed={acknowledgeSideRewards} initialTab={questTab} onShowBase={openQuestTarget} onShowMission={openMissionDestination} onOpenProtocols={() => {setShowQuests(false);setShowTalents(true);}} onOpenAlliance={() => {setShowQuests(false);openAlliance();}} />
+            <Quests onEliteRewardDisplayed={acknowledgeEliteRewards} onSideRewardDisplayed={acknowledgeSideRewards} initialTab={questTab} onShowBase={openQuestTarget} onShowMission={openMissionDestination} onOpenProtocols={() => {setShowQuests(false);setShowTalents(true);}} onOpenAlliance={() => {setShowQuests(false);openAlliance();}} />
           </div>
         </div>
       )}

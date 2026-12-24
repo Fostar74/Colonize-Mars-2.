@@ -10,7 +10,7 @@ const colorNames={
   orange:["Orange","Оранжев","Оранжевый"],purple:["Purple","Лилав","Фиолетовый"]
 };
 
-export default function EliteQuests({player,onShowMission}){
+export default function EliteQuests({player,onShowMission,onRewardDisplayed,focusReward}){
   const {t,locale}=useLanguage();
   const userId=sessionStorage.getItem("userId");
   const headers=()=>({"Content-Type":"application/json",Authorization:"Bearer "+sessionStorage.getItem("authToken")});
@@ -38,6 +38,16 @@ export default function EliteQuests({player,onShowMission}){
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[userId]);
   const current=state?.missions?.find(q=>q.status==="active"||q.status==="complete");
+  const readyId=current?.status==="complete"?current.id:null;
+  const initialRewardScrolled=useRef(false);
+  useEffect(()=>{
+    if(!readyId)return;
+    if(focusReward&&!initialRewardScrolled.current){
+      activeCard.current?.scrollIntoView?.({block:"nearest"});
+      initialRewardScrolled.current=true;
+    }
+    onRewardDisplayed?.([readyId]);
+  },[readyId,focusReward,onRewardDisplayed]);
   useEffect(()=>{
     if(scrollNext.current){scrollNext.current=false;activeCard.current?.scrollIntoView?.({block:"nearest"});}
   },[current?.id]);
